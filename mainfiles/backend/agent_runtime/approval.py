@@ -493,7 +493,9 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       # RAU judge: hint/recovery-email/balance
                       # compounds rode verbatim.
                       "passwordhint", "recoveryemail",
-                      "accountbalance")
+                      "accountbalance",
+                      # RAV-C: offer-letter compound likewise.
+                      "offerletter")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -566,7 +568,18 @@ _SECRET_IN_TEXT_RES = (
                r"|credit[_-]?score|bank[_-]?balance"
                r"|account[_-]?balance|recovery[_-]?email"
                r"|hometown|mother[_-]?name|spouse[_-]?name"
-               r"|employer|school[_-]?name))([=])"
+               r"|employer|school[_-]?name"
+               # RAV-C: family/health/legal/employment query
+               # secrets rode verbatim like sid.
+               r"|mother[_-]?maiden|hiv|cancer|vehicle"
+               r"|home[_-]?address|permanent[_-]?address"
+               r"|spouse|father[_-]?name"
+               r"|emergency[_-]?contact|next[_-]?of[_-]?kin"
+               r"|loan[_-]?account|bonus|appraisal"
+               r"|offer[_-]?letter|resignation|termination"
+               r"|court|case[_-]?number|fir"
+               r"|mental[_-]?health|adoption|ivf|abortion"
+               r"|genetic[_-]?test))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -1159,8 +1172,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             return []
         found = []
         for attr, quoted, bare in re.findall(
+                # RAV-C: data-url/data-href/data-src beside
+                # href hid the same way.
                 r"(?is)\b(href|src|action|poster|data|cite|"
-                r"background|formaction|srcset|ping|longdesc)"
+                r"background|formaction|srcset|ping|longdesc|"
+                r"data-url|data-href|data-src)"
                 r"\s*=\s*(?:[\"']([^\"']+)[\"']|([^\s>]+))",
                 text):
             dest = quoted or bare
@@ -1191,6 +1207,18 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         for pattern in (
                 r"!?\[[^\]]*\]\(<?[^\s)>]+>?"
                 r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)",
+                # RAV-C: reference/footnote definitions and
+                # reference-style uses name their destination;
+                # a definition alone hid it entirely.
+                r"!?\[[^\]]*\]\[[^\]]*\]",
+                r"\[\^?[^\]]+\]:\s*<?[^\s>]+>?",
+                # RAV-C: CSS url()/@import destinations, with
+                # an optional background: property spelling.
+                r"(?i)(?:background(?:-image)?\s*:\s*)?"
+                r"url\(\s*[\"']?[^\s\"')]+[\"']?\s*\)",
+                r"(?i)@import\s+(?:url\(\s*)?[\"']?[^\s\"');]+"
+                r"[\"']?\s*\)?\s*;?",
+                r"(?i)@import\b\s*;?",
                 r"(?is)\[(?:url|img)(?:=[^\]]+)?\].*?"
                 r"\[/(?:url|img)\]",
                 r"\\(?:href|url|includegraphics)"
@@ -1206,6 +1234,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         patterns = (
             r"!?\[[^\]]*\]\(<?([^\s)>]+)>?"
             r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)",
+            r"\[\^?[^\]]+\]:\s*<?([^\s>]+)>?",
+            r"(?i)url\(\s*[\"']?([^\s\"')]+)[\"']?\s*\)",
+            r"(?i)@import\s+[\"']([^\s\"']+)[\"']",
             r"\\(?:href|url|includegraphics)"
             r"(?:\[[^\]]*\])?\{([^}]+)\}",
             r"\.\.\s+(?:image|figure)::\s*(\S+)",
@@ -1226,6 +1257,29 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             if dest and dest not in found and (
                     _exact_address(dest)
                     or _address_shaped(dest)):
+                found.append(dest)
+        return found
+
+    def _nested_destinations(value: str) -> list[str]:
+        # RAV-C: a redirect parameter names a second
+        # destination (?redirect=/?url=/?next= plain or
+        # percent-encoded, #redirect=) — only the outer
+        # host was named, so the real landing hid.
+        found: list[str] = []
+        for raw in re.findall(
+                r"(?i)[?&#](?:redirect|redirect_uri|url|next|"
+                r"return_to|return|callback|continue|dest|"
+                r"destination|target)=([^&\s\"'<>]+)", value):
+            dest = raw
+            for _ in range(2):
+                if "://" in dest:
+                    break
+                from urllib.parse import unquote
+
+                dest = unquote(dest)
+            if "://" in dest and _exact_address(dest) \
+                    and dest not in found \
+                    and dest != value.strip():
                 found.append(dest)
         return found
 
@@ -1287,8 +1341,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             if dests:
                 for dest in dests:
                     _note(dest)
+                    for nested in _nested_destinations(dest):
+                        _note(nested)
             elif _exact_address(node):
                 _note(node)
+                for dest in _nested_destinations(node):
+                    _note(dest)
             return
         if depth > 6:
             # RAL judge: an exact address nested deeper than
@@ -1383,10 +1441,23 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     # the tag is judged (ping beside href).
                     for dest in _html_destinations(value):
                         _note(dest)
+                        for nested in _nested_destinations(dest):
+                            _note(nested)
+                elif isinstance(value, str) \
+                        and _markup_destinations(value):
+                    # RAV-C: a CSS url()/@import or reference
+                    # definition read as an exact scheme
+                    # spelling and named no site.
+                    for dest in _markup_destinations(value):
+                        _note(dest)
+                        for nested in _nested_destinations(dest):
+                            _note(nested)
                 elif isinstance(value, str) \
                         and _exact_address(value):
                     # RAL-C: exact address, unlisted key.
                     _note(value)
+                    for nested in _nested_destinations(value):
+                        _note(nested)
                 else:
                     _collect(value, depth + 1)
         elif isinstance(node, (list, tuple, set, frozenset)):
@@ -1721,7 +1792,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                      parsed.query)
                     if _num:
                         _special = f"{host}/{_num.group(1) if _num.lastindex else _num.group(0)}"
-                elif host in ("t.me", "telegram.me"):
+                elif host in ("t.me", "telegram.me",
+                              # RAV-C: invite-code hosts name
+                              # their room the same way.
+                              "discord.gg",
+                              "chat.whatsapp.com"):
                     # RAU-C: the channel is the destination.
                     _chan = parsed.path.strip("/").split("/")[0]
                     if _chan:

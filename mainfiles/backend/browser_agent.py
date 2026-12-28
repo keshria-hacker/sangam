@@ -606,6 +606,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "gender", "latitude", "longitude", "coordinates",
     "conviction", "foreclosure", "birthplace", "disease",
     "illness",
+    # RAV-C: netbanking/bday fields showed their values.
+    "netbanking", "bday",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -887,6 +889,9 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"health", "condition"} <= set(segments)
                 or {"doctor", "name"} <= set(segments)
                 or {"national", "origin"} <= set(segments)
+                # RAV-C: customer-id is a bank login id;
+                # customer-name stays readable.
+                or {"customer", "id"} <= set(segments)
                 or {"pattern", "lock"} <= set(segments)):
             return True
         joined = "".join(segments)
@@ -2442,7 +2447,14 @@ def build_fill_plan(actions: list[dict]) -> dict:
             redacted = _is_credential_field(
                 selector, str(a11y.get("name") or ""),
                 *(str(action.get(field) or "")
-                  for field in _CLICK_LABEL_FIELDS))
+                  for field in _CLICK_LABEL_FIELDS)) or any(
+                # RAV-C: type/input_type/inputType=password
+                # beside an opaque selector is the credential
+                # spelling itself.
+                str(action.get(field) or "").lower()
+                == "password"
+                for field in ("type", "input_type",
+                              "inputType"))
             secret = action.get("secret")
             fill: dict = {"selector": selector or None,
                           "value": None if redacted else action.get("text"),
