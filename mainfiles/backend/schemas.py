@@ -619,6 +619,7 @@ def clean_username_paste(value: str) -> str:
             # and low quotes on both sides too.
             ("»", "«"), ("›", "‹"), ("‘", '"'), ('"', "‘"),
             ("《", "》"),  # RAW judge double-angle wrap
+            ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
@@ -670,7 +671,16 @@ def clean_username_paste(value: str) -> str:
         r"|login\s+user|name"
         # RAW judge: enter-username/student/employee/nickname.
         r"|enter\s+username|student\s+name|employee\s+name"
-        r"|nickname)\s*"
+        r"|nickname"
+        # RAX-B: user-handle/account-login/member-username,
+        # customer/student/employee-id, roll-number,
+        # candidate/applicant-name, login-account,
+        # profile-handle, chat-name, display-username labels.
+        r"|user\s+handle|account\s+login|member\s+username"
+        r"|customer\s+id|student\s+id|employee\s+id"
+        r"|roll\s+number|candidate\s+name|applicant\s+name"
+        r"|login\s+account|profile\s+handle|chat\s+name"
+        r"|display\s+username)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
         # RAP judge: label|value, label>value and unicode
@@ -698,7 +708,10 @@ def clean_username_paste(value: str) -> str:
              # username character; _name_ stays a real name).
              "~": "~", "»": "«", "›": "‹",  # RAW-B
              # RAQ-B: CJK corner brackets.
-             "「": "」", "『": "』", "〈": "〉", "《": "》"}
+             "「": "」", "『": "』", "〈": "〉", "《": "》",
+             # RAX-B: tortoise/lenticular/heavy/math/CJK-prime.
+             "〔": "〕", "〖": "〗", "❝": "❞", "⟨": "⟩",
+             "〝": "〞"}
     while len(text) >= 2:
         if len(text) >= 4 and text[:2] in ("**", "~~", "==", "||") \
                 and text.endswith(text[:2]):

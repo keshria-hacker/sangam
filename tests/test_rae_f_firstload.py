@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 419_486, total  # RAW judge re-pin (dead eager CSS reclaim) (budget 455,000, headroom 35,514 B)
+    assert total == 420_127, total  # RAX-B re-pin (budget 455,000, headroom 34,873 B)
     assert 455_000 - total >= 20_000, total
 
 

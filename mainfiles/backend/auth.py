@@ -303,6 +303,11 @@ def _clean_reset_code(raw: str) -> str:
             # RAW judge: new/secret/one-time/temp pin+code.
             r"|new\s+pin|secret\s+pin|one[\s-]+time\s+pin"
             r"|temporary\s+code|temp\s+pin|new\s+code"
+            # RAX-B: change/account-recovery/security/
+            # verification pin, email/mail/inbox code labels.
+            r"|change\s+pin|account\s+recovery\s+pin"
+            r"|security\s+pin|verification\s+pin"
+            r"|email\s+code|mail\s+code|inbox\s+code"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -339,6 +344,7 @@ def _clean_reset_code(raw: str) -> str:
                                ("‘", '"'), ('"', "‘"),
                                ("“", "'"), ("'", "”"),
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
+                               ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

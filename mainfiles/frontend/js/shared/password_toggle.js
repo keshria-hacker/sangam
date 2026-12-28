@@ -26,15 +26,24 @@ export function addPasswordShowHide(input, noun = 'password') {
   btn.addEventListener('click', () => {
     const show = input.type === 'password';
     // RAW-B: keep caret/selection (focus alone dropped it).
+    // RAX-B: direction + horizontal scroll too — a backwards
+    // selection or a long key checked in the middle jumped.
     const start = input.selectionStart;
     const end = input.selectionEnd;
+    const direction = input.selectionDirection;
+    const scrollLeft = input.scrollLeft;
     input.type = show ? 'text' : 'password';
     btn.textContent = show ? 'Hide' : 'Show';
     btn.setAttribute('aria-label', show ? `Hide ${noun}` : `Show ${noun}`);
     btn.setAttribute('aria-pressed', String(show));
     input.focus({ preventScroll: true });
     if (typeof start === 'number' && typeof end === 'number') {
-      try { input.setSelectionRange(start, end); } catch { /* ok */ }
+      try {
+        input.setSelectionRange(start, end, direction || undefined);
+      } catch { /* ok */ }
+    }
+    if (typeof scrollLeft === 'number') {
+      input.scrollLeft = scrollLeft;
     }
   });
   wrap.append(btn);
@@ -48,12 +57,20 @@ export function addPasswordShowHide(input, noun = 'password') {
   capsNote.textContent = 'Caps Lock is on — letters you type '
     + 'will be capitals, so it may not match.';
   wrap.after(capsNote);
+  // RAX-B: clicking Show blurs the box and hid the note for
+  // good, though Caps Lock was still on — remember the last
+  // seen state and restore the note on refocus; the next
+  // key press re-reads the real state either way.
+  let capsOn = false;
   const paintCaps = (event) => {
-    const on = Boolean(event.getModifierState?.('CapsLock'));
-    capsNote.classList.toggle('hidden', !on);
+    capsOn = Boolean(event.getModifierState?.('CapsLock'));
+    capsNote.classList.toggle('hidden', !capsOn);
   };
   input.addEventListener('keydown', paintCaps);
   input.addEventListener('keyup', paintCaps);
+  input.addEventListener('focus', () => {
+    capsNote.classList.toggle('hidden', !capsOn);
+  });
   input.addEventListener('blur', () => capsNote.classList.add('hidden'));
 }
 
