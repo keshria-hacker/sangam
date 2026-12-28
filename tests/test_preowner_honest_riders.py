@@ -280,6 +280,7 @@ def test_first_load_within_budget():
     # re-measured 454,502 (498 B headroom); budget unchanged.
     assert source_gz <= 455_000, source_gz
     assert source_gz == 422_750, source_gz  # RAP judge re-pin (budget 455,000, headroom 32,250 B)
+    assert source_gz == 422_197, source_gz  # RAQ lane F re-pin (budget 455,000, headroom 32,803 B)
 
 
 def test_docs_record_riders():

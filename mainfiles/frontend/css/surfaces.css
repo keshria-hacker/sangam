@@ -1002,9 +1002,9 @@
 .kn-edge{stroke:var(--border); stroke-width:1;}
 .kn-edge-inferred{stroke-dasharray:6 4;}
 .kn-edge-ambiguous{stroke-dasharray:2 3; opacity:.6;}
-.kn-prov-extracted{background:var(--success-bg); color:var(--success);}
-.kn-prov-inferred{background:var(--warning-bg); color:var(--warning);}
-.kn-prov-ambiguous{background:var(--danger-bg); color:var(--danger);}
+.kn-prov-extracted{background:var(--success-bg); color:color-mix(in srgb,var(--success) 85%,var(--text-primary));}
+.kn-prov-inferred{background:var(--warning-bg); color:color-mix(in srgb,var(--warning) 85%,var(--text-primary));}
+.kn-prov-ambiguous{background:var(--danger-bg); color:color-mix(in srgb,var(--danger) 85%,var(--text-primary));}
 .kn-node{stroke:var(--surface-raised); stroke-width:2;} .kn-node-hit{fill:transparent; cursor:pointer;} .kn-node:focus-visible{stroke:var(--focus-ring); stroke-width:3; outline:none;}
 .kn-node.selected{stroke:var(--text-primary); stroke-width:3;}
 .kn-label{fill:var(--text-secondary); font-size:var(--text-xs); pointer-events:none;}
@@ -3360,10 +3360,14 @@ details.sg-panel-collapse > summary,
 .doc-check-body { flex: 1; }
 .doc-check-head { display: flex; align-items: center; gap: var(--space-5); margin-bottom: var(--space-2); }
 .doc-check-detail { margin: 0; font-size: var(--text-meta); color: var(--text-secondary); line-height: 1.5; }
+/* RAQ-F: raw status words on their own 15% tint fell to
+   4.49:1 (dark danger, dark deuteranopia success); chip
+   words mix 85% status + 15% primary. Knowledge
+   provenance chips above got the same mix (4.41:1). */
 .doc-pill { font-size: var(--text-xs); font-weight: 700; padding: var(--space-1) var(--space-4); border-radius:var(--radius-pill); }
-.doc-ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
-.doc-warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); }
-.doc-fail { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+.doc-ok { background: color-mix(in srgb, var(--success) 15%, transparent); color:color-mix(in srgb,var(--success) 85%,var(--text-primary)); }
+.doc-warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color:color-mix(in srgb,var(--warning) 85%,var(--text-primary)); }
+.doc-fail { background: color-mix(in srgb, var(--danger) 15%, transparent); color:color-mix(in srgb,var(--danger) 85%,var(--text-primary)); }
 .doc-fix { flex-shrink: 0; }
 
 /* Settings sub-nav (Providers/General decomposition). */
@@ -3611,3 +3615,63 @@ details.sg-panel-collapse > summary,
 @media (pointer:coarse){
 .approval-option,.ca-plan-skip{min-height:44px}
 .sheet-fill-handle::after{content:"";position:absolute;inset:-18px}}
+/* RAQ-F: moved from eager style.css — settings import/
+   diagnostics dialogs, knowledge graph/reserve/stats,
+   poster snap guides, slide present/block, create-new
+   cap, palette empty/hint, hub time/date, workflow head
+   hint and email/about CLS reserves only render after
+   sign-in + interaction, by which time this sheet is
+   media="all". Later overrides re-asserted after the
+   bases so sheet order cannot clobber them (palette hint
+   size, calendar prev/next width). */
+.settings-import-dialog{inline-size:min(32rem, calc(100% - 2rem));}
+.diagnostics-dialog{inline-size:min(36rem, calc(100% - 2rem));}
+.diagnostics-dialog pre{max-block-size:min(24rem, 45vh); overflow:auto; overscroll-behavior:contain; padding:var(--space-6);}
+.diagnostics-dialog .confirm-actions{flex-wrap:wrap;}
+.settings-import-changes{max-block-size:min(21rem, 45vh); overflow:auto; overscroll-behavior:contain;}
+.settings-import-changes ul{padding-inline-start:var(--space-11);}
+.settings-import-changes li{margin-block-end:var(--space-5); overflow-wrap:anywhere;}
+.settings-import-changes li span{display:block; color:var(--text-secondary);}
+.kn-graph-wrap .sg-skeleton{position:absolute; inset:0; justify-content:center;}
+.kn-graph-wrap.is-loading .kn-graph{visibility:hidden;}
+.kn-graph-wrap.is-empty .kn-graph{height:calc(var(--space-24) * 2);}
+.kn-graph-wrap.is-empty .kn-graph-controls{display:none;}
+.kn-tabs-reserve{height:2.5rem;}
+@media (pointer:coarse){
+  .kn-tabs-reserve{height:2.75rem;}
+  #knStats{min-height:4.1rem;}
+}
+.kn-stats{flex:1 1 auto;min-width:0;}
+.poster-guide{position:absolute; z-index:var(--z-raised-2); pointer-events:none;
+  background:var(--accent-text); opacity:0.85;}
+.poster-guide-x{top:0; bottom:0; width:calc(2px / var(--poster-scale));}
+.poster-guide-y{left:0; right:0; height:calc(2px / var(--poster-scale));}
+.slide-present-bar{flex-wrap:wrap;justify-content:center;}
+.slide-block:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
+.create-new-menu{max-width:calc(100vw - 2rem)}
+.palette-list:empty{display:none;}
+.palette-hint{font-size:var(--text-meta);}
+.palette-hint{font-size:var(--text-xs)}
+[data-cal="prev"],[data-cal="next"]{min-width:36px;}
+[data-cal="prev"],[data-cal="next"]{min-width:40px}
+.hub-form input[type="time"],.hub-form input[type="date"]{
+  display:block;width:12rem;max-width:100%;margin-top:var(--space-2);}
+.wf-canvas-head>.settings-hint{display:block; margin:var(--space-2) 0 var(--space-4);}
+[data-email-list]:has(>p:only-child){min-height:9rem;}
+[data-email-list-status],[data-email-drafts-status],[data-email-count]{min-height:1.2em;}
+[data-about-body]:has(>p:only-child){min-height:16.6rem;}
+@media (max-width:760px){
+  [data-about-body]:has(>p:only-child){min-height:23rem;}
+}
+/* RAQ-F: coarse drag handles under the 24px floor
+   (sidebar strip 10px, panel divider 12px, sheet column
+   strip 7px, poster handles 16px on screen). Strips widen
+   to 24 centred, paint lines unchanged; poster hit areas
+   expand to 44 like the sheet fill handle. Last, coarse
+   only; fine-pointer geometry unchanged. */
+@media (pointer:coarse){
+.sidebar-resize{width:24px}
+.panel-divider{width:24px;margin-inline-start:-12px}
+.panel-divider::after{inset-inline-start:11px}
+.sheet-col-resize{width:24px;right:-12px}
+.poster-handle-resize::after,.poster-handle-rotate::after{content:"";position:absolute;inset:calc(-14px / var(--poster-scale))}}

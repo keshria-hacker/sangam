@@ -141,4 +141,5 @@ def test_first_load_within_budget():
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
     assert total == 422_750, total  # RAP judge re-pin (budget 455,000, headroom 32,250 B)
+    assert total == 422_197, total  # RAQ lane F re-pin (budget 455,000, headroom 32,803 B)
     assert total <= 455_000

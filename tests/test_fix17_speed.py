@@ -371,4 +371,5 @@ def test_first_load_unchanged_within_budget():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
     assert source_gz == 422_750, source_gz  # RAP judge re-pin (budget 455,000, headroom 32,250 B)
+    assert source_gz == 422_197, source_gz  # RAQ lane F re-pin (budget 455,000, headroom 32,803 B)
     assert source_gz <= 455_000

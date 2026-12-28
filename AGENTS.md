@@ -140,6 +140,8 @@ instruction; earlier push/delivery orders have expired.
    before any ZIP or ready claim. First-load budget
    455,000 B gz (422,750 B gz after RAQ lane B
    2026-12-28, 32,250 B headroom; never
+   455,000 B gz (422,197 B gz after RAQ lane F
+   2026-12-28, 32,803 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after
