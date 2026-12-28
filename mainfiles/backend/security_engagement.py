@@ -336,7 +336,8 @@ def fix_verification_record(*, before_validated: int,
 
         text = unquote(text.split("#", 1)[0].split("?", 1)[0])
         text = re.sub(r":\d+(?::\d+)?$", "", text)
-        text = text.rstrip(".,;")
+        # RAL judge: trailing colon / unmatched paren too.
+        text = text.rstrip(".,;:)")
         cleaned = posixpath.normpath(unicodedata.normalize(
             "NFC", text).replace("\\", "/"))
         # RAK-C: /src/app.py names the same file the file://

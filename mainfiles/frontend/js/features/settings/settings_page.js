@@ -183,7 +183,7 @@ const CUSTOM_SECTIONS = [
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
-    terms: 'share publish page public link embed widget website agent prompt package annotation eval dataset thumbs correction collaborate invite team' },
+    terms: 'share chat share publish page public link embed widget website agent prompt package annotation eval dataset thumbs correction collaborate invite team' },
 ];
 
 // P7-UI-2 settings decomposition: the two worst categories split into

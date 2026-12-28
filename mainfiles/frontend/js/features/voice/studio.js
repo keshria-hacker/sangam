@@ -481,10 +481,14 @@ export function renderVoiceStudio(bodyEl) {
     }
     if (btn.disabled) return;
     btn.disabled = true;
+    // RAL judge: words edited while subtitles were made
+    // downloaded silently stale (diagram/document exports
+    // name the earlier words).
+    const submittedSubtitles = output.value;
     try {
       const res = await apiFetch('/everyday/text', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'subtitles', text: output.value }),
+        body: JSON.stringify({ action: 'subtitles', text: submittedSubtitles }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(plainApiMessage(res.status, data.detail));
@@ -492,7 +496,9 @@ export function renderVoiceStudio(bodyEl) {
       const link = document.createElement('a');
       link.href = url; link.download = 'subtitles.srt'; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      recStatus.textContent = data.note;
+      recStatus.textContent = output.value !== submittedSubtitles
+        ? `${data.note} It holds the earlier words — you typed more while it was made.`
+        : data.note;
     } catch (err) {
       recStatus.textContent = `Could not make subtitles. ${err.message}`;
     } finally {

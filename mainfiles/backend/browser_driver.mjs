@@ -341,6 +341,12 @@ const TRACKER_HOST_SUFFIXES = [
   'chartbeat.com', 'criteo.net', 'hm.baidu.com',
   'tealiumiq.com', 'tiqcdn.com', 'appsflyer.com',
   'adjust.com', 'branch.io',
+  // RAL judge: more well-known ad/tracker subresource
+  // hosts that still loaded.
+  'adnxs.com', 'pubmatic.com', 'rubiconproject.com',
+  'openx.net', 'adsrvr.org', 'indexww.com', 'mathtag.com',
+  'rlcdn.com', 'bluekai.com', 'moatads.com', 'krxd.net',
+  'casalemedia.com', 'smartadserver.com', 'agkn.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');
