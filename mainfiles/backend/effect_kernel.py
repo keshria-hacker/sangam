@@ -2998,6 +2998,13 @@ _PAIRED_REFUSALS = (
     (frozenset({"PUT", "PATCH", "DELETE"}), re.compile(
         r"^/eval-suites/[^/]+/(cases|proposals)/[^/]+$"),
      "edit or delete evaluation cases or proposals"),
+    # RAP-C: exporting a whole suite/run (prompts + expected
+    # answers) is the export twin every other export door
+    # refuses; single reads and creating a suite stay
+    # ordinary.
+    (_ANY, re.compile(
+        r"^/eval-suites/[^/]+/(export|runs/[^/]+/export)$"),
+     "export evaluation suites or runs"),
 )
 
 

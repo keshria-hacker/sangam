@@ -1,5 +1,20 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AP lane C, local `rap/c`, base
+35ad17781; no file/push/merge; blocked sangam-rai-d/raj-c/
+ral-a/ral-b/ram-c untouched): defensive only — approval
+preview unwraps [email]/[[email]] recipients, names the
+tel/sms/whatsapp number, redacts tin/upi/vpa/esn/iccid;
+fill plan hides tin/gstin/esn/iccid/vpa; batch read no
+longer merges /a//b with /a/b; fix-verify accepts :10,20;
+paired phone cannot export eval suites/runs; tracker hosts
+rudderlabs/snowplowanalytics/statcounter/getclicky/woopra/
+evergage/blueconic/webengage/moengage/clevertap/useinsider/
+optimove/goatcounter/simpleanalyticscdn blocked; SSRF
+driver judges hex mapped IPv6 by its embedded IPv4.
+test_rap_c 8 failed-first then passed, lane-C neighbours
+96 passed isolated. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AO seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c
