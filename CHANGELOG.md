@@ -1,5 +1,19 @@
 # Sangam changelog
 
+- Round AT lane A (2026-12-28, local `rat/a`, base
+  RAS seam `557d3361d`; no file/push/merge; owner
+  approved reading blocked sangam-ral-a, 9 staged groups
+  re-probed, still-real subset + fresh variants fixed
+  failing-first, test_rat_a 9 failed-first then 9
+  passed; RAS A/judge + RAR A neighbours 34 passed
+  incl. rat isolated): dynamic/joined consequential
+  family, shell/code spellings, browser/computer
+  labels, refusal apps/windows, MCP junk/env/scrub
+  (public_key allowed again), paired/PAT doors, secret
+  stores, Auto local engines/needs; test_fix28 PAT
+  same-value browserVoiceOutput pin fixed truthfully
+  (change either way still 403); RAR urlopen re-pinned.
+  No frontend change. Gate not passed, not perfect.
 - Round AS seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + independent judge
   merged serially; evidence RAS A-F+judge+docs-drift

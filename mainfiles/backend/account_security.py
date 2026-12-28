@@ -878,6 +878,16 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # RAN judge: deleting an eval case removes attestation
     # material like deleting the suite; creating/reading stay.
     re.compile(r"^/eval-suites/[^/]+/cases/[^/]+$"),
+    # RAT-A: the paired-phone floor already refuses these
+    # classes — creating an eval dataset from feedback,
+    # opening a code-agent browser pane, planting an SSH
+    # machine (host+key path), mining improvement proposals
+    # and clearing inaccessible-model flags. Reads, dry-run
+    # plans and ordinary admin-lite writes unchanged.
+    re.compile(r"^/distribution/eval-loop/datasets$"),
+    re.compile(r"^/code-agent/depth/(panes|machines)$"),
+    re.compile(r"^/ledgers/improvement/mine$"),
+    re.compile(r"^/models/inaccessible/clear$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

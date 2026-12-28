@@ -1,5 +1,39 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AT lane A, local `rat/a`,
+base RAS seam `557d3361d`; no file/push/merge; owner
+approved reading blocked sangam-ral-a 2026-12-28, its 9
+staged defect groups re-probed: many already fixed by
+later rounds, still-real subset + fresh stranger
+variants fixed failing-first, test_rat_a 9 failed-first
+then 9 passed; neighbours RAS A/judge + RAR A 34 passed
+isolated incl. rat, RAQ/RAN A + fix28 screens passed in
+the wider run, 3 unrelated pre-existing fix28
+backend/chat/e2e stale pins untouched): dynamic/joined
+arrest/detain/medical/wager/premiere/reassign/migrate/
+scale/sign-file family asks every time, shell service
+reload/unmask + encoded PowerShell + fsutil + sysrq,
+code payment-provider creates + bare flush, browser/
+computer label alignment, offensive-security refusal
+apps + already-open windows, MCP passcode/credentials/
+card query + inspect/profiler/openssl/git-proxy/LD_ env
+refused and public_key allowed again, spaced-IBAN/
+driver-licence/passport-no display scrub, paired+PAT
+eval-dataset/pane/SSH-machine/mine/inaccessible-clear
+doors, secret stores (heroku/firebase/twilio/duplicati/
+bitwarden/tailscale/ngrok/wireguard/NM/kwallet/Web Data/
+cloudflared cert) closed and public .key readable,
+Auto bare local engines known-free + workbook/blueprint
+documents need. Pre-existing test_fix28 PAT failure
+fixed truthfully: browserVoiceOutput defaults True, so
+same-value PAT save is a no-op; changing it either way
+still 403 (pinned). RAR urlopen pin re-pinned to ask
+(RAS judge egress). Honest rejects in test docstring
+(bare h2o, NODE_DEBUG, dry-run plans, GET reads,
+empire/havoc titles, imageCompression pinned ordinary).
+No frontend change, first-load unchanged. Gate not
+passed, not perfect; Windows/live/phone/laptop owed.
+
 Updated 2026-12-28 (Round AS seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially, none blocked this round; older blocked

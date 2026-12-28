@@ -2151,7 +2151,35 @@ def consequential_action(action: dict) -> dict | None:
                 ({"certify", "accounts"}, "form"),
                 ({"sign", "balance", "sheet"}, "form"),
                 ({"strike", "off", "director"}, "form"),
-                ({"issue", "fitness", "certificate"}, "form")):
+                ({"issue", "fitness", "certificate"}, "form"),
+                # RAT-A: the dynamic floor in button spelling
+                # (arrest/rotate/clone/spawn/scale/migrate/
+                # enable-ads/allowance/reassign/premiere/
+                # sign-file/amend-return and stranger kin);
+                # noun views above stay ordinary.
+                ({"arrest", "person"}, "form"),
+                ({"detain", "person"}, "form"),
+                ({"sedate", "patient"}, "form"),
+                ({"rotate", "tokens"}, "form"),
+                ({"clone", "vm"}, "form"),
+                ({"spawn", "worker"}, "form"),
+                ({"scale", "workers"}, "purchase"),
+                ({"scale", "replicas"}, "purchase"),
+                ({"migrate", "vm"}, "form"),
+                ({"migrate", "database"}, "form"),
+                ({"enable", "ads"}, "purchase"),
+                ({"enable", "campaign"}, "purchase"),
+                ({"set", "allowance"}, "purchase"),
+                ({"reassign", "ticket"}, "form"),
+                ({"reassign", "case"}, "form"),
+                ({"premiere", "film"}, "form"),
+                ({"premiere", "video"}, "form"),
+                ({"sign", "file"}, "form"),
+                ({"sign", "pdf"}, "form"),
+                ({"amend", "return"}, "form"),
+                ({"place", "wager"}, "purchase"),
+                ({"convert", "ira"}, "purchase"),
+                ({"extend", "disk"}, "purchase")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

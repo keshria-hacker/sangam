@@ -204,7 +204,16 @@ LOCAL_PROVIDERS = frozenset({
     # RAS judge: the same local model families (incl.
     # Indian-language llama spellings) are known-free
     # too. A cloud twin is not known-free.
-    "bloom-local", "gpt2-local", "bert-local", "t5-local", "glm-local", "orca-local", "starling-local", "nous-hermes-local", "openhermes-local", "samantha-local", "airoboros-local", "mythomax-local", "kunoichi-local", "toppy-local", "xwin-local", "bagel-local", "capybara-local", "mixtral-local", "aya-local", "sealion-local", "meralion-local", "krutrim-local", "sarvam-local", "airavata-local", "open-hathi-local", "hindi-llama-local", "tamil-llama-local", "telugu-llama-local", "kannada-llama-local", "malayalam-llama-local", "bengali-llama-local", "marathi-llama-local", "gujarati-llama-local", "punjabi-llama-local", "odia-llama-local", "assamese-llama-local", "urdu-llama-local"})
+    "bloom-local", "gpt2-local", "bert-local", "t5-local", "glm-local", "orca-local", "starling-local", "nous-hermes-local", "openhermes-local", "samantha-local", "airoboros-local", "mythomax-local", "kunoichi-local", "toppy-local", "xwin-local", "bagel-local", "capybara-local", "mixtral-local", "aya-local", "sealion-local", "meralion-local", "krutrim-local", "sarvam-local", "airavata-local", "open-hathi-local", "hindi-llama-local", "tamil-llama-local", "telugu-llama-local", "kannada-llama-local", "malayalam-llama-local", "bengali-llama-local", "marathi-llama-local", "gujarati-llama-local", "punjabi-llama-local", "odia-llama-local", "assamese-llama-local", "urdu-llama-local",
+    # RAT-A: the same local engines in their bare provider
+    # ids (xinference/fastchat/openwebui/anythingllm/
+    # privategpt/llamafile/ramalama/msty/librechat/h2ogpt)
+    # are known-free too. A cloud twin (openwebui-cloud)
+    # and bare h2o (also a cloud service) stay unknown.
+    "xinference", "fastchat", "openwebui", "open-webui",
+    "anythingllm", "privategpt", "llamafile", "ramalama",
+    "msty", "librechat", "xinference-local",
+    "fastchat-local", "h2ogpt", "h2o-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1161,7 +1170,12 @@ def _needs_from_request(
                                          "certificate",
                                          "marksheet",
                                          "passport",
-                                         "aadhaar")
+                                         "aadhaar",
+                                         # RAT-A: workbook/
+                                         # blueprint parts are
+                                         # documents too.
+                                         "workbook",
+                                         "blueprint")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts

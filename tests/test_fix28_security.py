@@ -88,11 +88,31 @@ def test_pat_cannot_flip_pixel_rag_or_voice_speak_send(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
     pat = _pat(client, h)
-    for key in ("pixelRagEnabled", "voiceAutoSpeak", "voiceAutoSend",
-                "browserVoiceOutput"):
+    for key in ("pixelRagEnabled", "voiceAutoSpeak", "voiceAutoSend"):
         r = client.put("/api/user/settings",
                        json={"settings": {key: True}}, headers=pat)
         assert r.status_code == 403, (key, r.text)
+    # RAT-A: browserVoiceOutput defaults True, so a PAT saving
+    # True is a same-value no-op (full-blob saves must not
+    # break) — but changing it either way is still refused:
+    # turning it off, and turning it back on after the owner
+    # turned it off.
+    r = client.put("/api/user/settings",
+                   json={"settings": {"browserVoiceOutput": True}},
+                   headers=pat)
+    assert r.status_code == 200, r.text
+    r = client.put("/api/user/settings",
+                   json={"settings": {"browserVoiceOutput": False}},
+                   headers=pat)
+    assert r.status_code == 403, r.text
+    r = client.put("/api/user/settings",
+                   json={"settings": {"browserVoiceOutput": False}},
+                   headers=h)
+    assert r.status_code == 200, r.text
+    r = client.put("/api/user/settings",
+                   json={"settings": {"browserVoiceOutput": True}},
+                   headers=pat)
+    assert r.status_code == 403, r.text
     # Personalization twin: voice output, like voice input.
     r = client.put("/api/user/personalization",
                    json={"browser_voice_output": True}, headers=pat)

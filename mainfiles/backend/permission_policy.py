@@ -1974,6 +1974,11 @@ _SECRET_FILE_BASENAMES = frozenset({
     "age-key.txt", ".bash_history", ".zsh_history",
     ".python_history", ".node_repl_history", ".psql_history",
     ".rediscli_history", ".mysql_history", ".sqlite_history",
+    # RAT-A: password-manager/db-cli/tunnel/wifi/browser
+    # credential stores read whole beside .netrc.
+    "1password.sqlite", ".redis.conf", ".cqlshrc",
+    "cqlshrc", "rclone.conf", "wifi.psk",
+    "wpa_supplicant.conf", "ngrok.yml", "web data",
 })
 _SECRET_FILE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx",
                          ".keystore", ".jks",
@@ -1981,7 +1986,10 @@ _SECRET_FILE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx",
                          ".ppk", ".ovpn",
                          # RAJ-A: Apple signing keys and saved
                          # remote-desktop sessions.
-                         ".p8", ".rdp", ".remmina")
+                         ".p8", ".rdp", ".remmina",
+                         # RAT-A: NetworkManager connection,
+                         # kwallet and pre-shared-key stores.
+                         ".nmconnection", ".kwl", ".psk")
 _SECRET_DIR_PARTS = frozenset({
     ".gnupg",
     # RAI judge: password-store and svn/hg auth stores are
@@ -2022,6 +2030,16 @@ def is_secret_file_path(path: str) -> bool:
     # ca/cert/public .pem is a public certificate — they read
     # like a public key, not like private key material.
     if name in ("known_hosts", "known_hosts2", "known_hosts.old"):
+        return False
+    # RAT-A: a cloudflared cert.pem carries the tunnel
+    # origin private key — location wins over the public
+    # certificate exception below. A public .key is public
+    # material like a public .pem.
+    if ".cloudflared" in lowered[:-1] or \
+            "cloudflared" in lowered[:-1]:
+        return True
+    if name in ("public.key", "public_key.key",
+                "public-key.key"):
         return False
     if name.endswith(".pem") and (
             name[:-4] in ("ca", "cert", "certificate", "public",
@@ -2139,6 +2157,30 @@ def is_secret_file_path(path: str) -> bool:
                     "config", "data", "hosts", "oauth", "token",
                     "kaggle", "work", "cli", "rclone",
                     "settings")))):
+        return True
+    # RAT-A: heroku/firebase/twilio/duplicati/bitwarden/
+    # tailscale/ngrok/wireguard/NetworkManager/cassandra
+    # credential stores by location, like .docker/config.
+    if len(lowered) >= 2 and (
+            lowered[-2] in ("heroku", ".firebase", ".twilio",
+                            ".duplicati")
+            and name.startswith("config")
+            or lowered[-2] == ".render"
+            and name in ("cli.yaml", "config.yaml",
+                         "config.json")
+            or lowered[-2] in (".bitwarden", "bitwarden")
+            and name.startswith("data")
+            or lowered[-2] in (".tailscale", "tailscale")
+            and name == "state.json"
+            or lowered[-2] in (".ngrok2", ".ngrok")
+            or lowered[-2] == "wireguard"
+            and name.endswith(".conf")
+            or lowered[-2] == ".cassandra"
+            and name == "cqlshrc"
+            or "system-connections" in lowered[:-1]):
+        return True
+    if name.startswith("wg") and name.endswith(".conf") \
+            and name[2:-5].isdigit():
         return True
     if name in _SECRET_FILE_BASENAMES:
         return True
@@ -2396,7 +2438,11 @@ def is_secret_file_path(path: str) -> bool:
         (len(lowered) >= 2 and lowered[-2] == "electrum" and
          name == "wallet") or \
         name.endswith(("-keys.txt", "-key.txt", "-token.txt",
-                       "_keys.txt", "_key.txt", "_token.txt")) or \
+                       "_keys.txt", "_key.txt", "_token.txt",
+                       # RAT-A: *-password(s).txt likewise.
+                       "-password.txt", "_password.txt",
+                       "-passwords.txt",
+                       "_passwords.txt")) or \
         name in (
                  # RAN judge: a whole backup/database file
                  # carries every secret inside it.

@@ -144,7 +144,9 @@ _LABELLED_SECRET_RE = re.compile(
     r"verification code|reset code|unlock code|"
     r"activation code|sim code|esim code|security code|"
     r"card expiry|ein|employer id|passport number|"
-    r"driving licence|driving license|bank account|"
+    r"driving licence|driving license|drivers license|"
+    r"drivers licence|driver license|driver licence|"
+    r"passport no|passport number|bank account|"
     r"account number|swift code|ifsc|iban|"
     r"wallet address|seed|passphrase|"
     # RAP-A: pin/otp code, gpg/gcp key, identity/insurance
@@ -272,6 +274,12 @@ _JWT_RE = re.compile(
     r"[A-Za-z0-9_-]{4,}\b")
 _CARD_RE = re.compile(r"\b(?:\d[ -]?){12,18}\d\b")
 _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b")
+# RAT-A: the spaced IBAN spelling (GB29 NWBK 6016 ...) is
+# the same bank credential; checksum-checked like the
+# joined form, so an ordinary grouped number stays readable.
+_IBAN_SPACED_RE = re.compile(
+    r"\b[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}"
+    r"(?: [A-Z0-9]{1,3})?\b")
 
 
 def _luhn_ok(digits: str) -> bool:
@@ -307,6 +315,13 @@ def _scrub_uri_credentials(text: str) -> str:
     text = _SSN_RE.sub("[REDACTED]", text)
     text = _URI_USERINFO_RE.sub(r"\1[REDACTED]@", text)
     text = _URI_CREDENTIAL_PARAM_RE.sub(r"\1[REDACTED]", text)
+    # RAT-A: spaced IBAN first — the labelled pass would
+    # eat only its first group ("iban: DE89") and leave
+    # the rest of the account number behind.
+    text = _IBAN_SPACED_RE.sub(
+        lambda match: "[REDACTED]" if _iban_ok(
+            match.group(0).replace(" ", ""))
+        else match.group(0), text)
     text = _LABELLED_SECRET_RE.sub(r"\1\2[REDACTED]", text)
     text = _BEARER_RE.sub("Bearer [REDACTED]", text)
     text = _BASIC_RE.sub("Basic [REDACTED]", text)
@@ -318,6 +333,10 @@ def _scrub_uri_credentials(text: str) -> str:
         lambda match: "[REDACTED]" if _luhn_ok(
             re.sub(r"\D", "", match.group(0))) else match.group(0),
         text)
+    text = _IBAN_SPACED_RE.sub(
+        lambda match: "[REDACTED]" if _iban_ok(
+            match.group(0).replace(" ", ""))
+        else match.group(0), text)
     return _IBAN_RE.sub(
         lambda match: "[REDACTED]" if _iban_ok(match.group(0))
         else match.group(0), text)
@@ -653,8 +672,17 @@ class MCPClient:
                         # pointers redirect credentials/data.
                         "OPENAI_BASE_URL", "ANTHROPIC_BASE_URL",
                         "OLLAMA_HOST", "HF_HOME",
-                        "TRANSFORMERS_CACHE", "TORCH_HOME"}
+                        "TRANSFORMERS_CACHE", "TORCH_HOME",
+                        # RAT-A: interpreter-inspect/profiler/
+                        # openssl-engine/git-proxy/glibc and
+                        # locale/module-path hijacks run or
+                        # redirect planted code like LD_PRELOAD.
+                        "PYTHONINSPECT", "CORECLR_PROFILER",
+                        "OPENSSL_ENGINES", "OPENSSL_MODULES",
+                        "GIT_PROXY_COMMAND", "GLIBC_TUNABLES",
+                        "GCONV_PATH", "LOCPATH", "PERL5DB"}
                     or k.upper().startswith("DYLD_")
+                    or k.upper().startswith("LD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
                     or k.upper().startswith("GIT_CONFIG"))
@@ -915,13 +943,19 @@ class MCPClient:
                         "criminal_history", "bankruptcy_status",
                         "biometric_id", "genetic_data",
                         "face_embedding", "retina_pattern",
-                        "fingerprint_hash"} \
-                    or any(k.endswith((
+                        "fingerprint_hash",
+                        # RAT-A: passcode/credentials and the
+                        # joined card/auth-code spellings leak
+                        # like the token spellings.
+                        "passcode", "credentials",
+                        "cardnumber", "creditcard",
+                        "authcode"} \
+                    or any(k != "public_key" and k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",
                         "_cvv", "_cvc"))
                         or k in {"expiry_date", "card_expiry",
-                                 "backup_codes", "public_key"}
+                                 "backup_codes"}
                         for k in _query_keys):
                 raise ValueError(
                     "MCP url must be an http or https address")
