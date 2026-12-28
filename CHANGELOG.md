@@ -53,6 +53,38 @@
   RAQ/RAP/RAO/RAN A+judge 84 passed isolated; earlier
   A/judge neighbours 117 passed, 6 pre-existing seam
   failures unchanged. Gate not passed, not perfect.
+- Round AR lane C (2026-12-28, local `rar/c`, base RAQ
+  seam `61cbc37a6`; no file/push/merge; blocked sangam-
+  rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+  defensive only, fresh variants beyond AQ fixed
+  failing-first (test_rar_c 11 failed-first, 13 passed;
+  lane-C neighbours 127 and browser/security neighbours
+  58 passed isolated) — approval preview 【】/〈〉/‹› wraps,
+  markdown parenthesised title, reference markdown, HTML
+  anchors, slash/plus/and-also joined recipients,
+  imessage/viber/paytmmp/phonepe/gpay/filesystem/geo
+  destinations, tel:0091… plain, ?mfa= scrubbed; identity/
+  financial redaction + fill-plan twins (cnic/mykad/
+  emirates/resident/green-card/visa/blood-group/bank-
+  statement/tax-return/payslip/credit-report/demat/
+  broker/ppf/nps/uan/tan/cin/din/fssai/udyam/rera/khata/
+  electricity, invite/gift/voucher/licence codes,
+  webhook/database/connection-string/dsn/jwt, magic/reset/
+  invite/share/signed/presigned links, name-labelled
+  Password field; coupon/promo/public-key stay readable);
+  robots "5; comment", Request-rate per/multi slowest,
+  &/+ group lists, * pause fallback; fix-verify same
+  wraps, :10-, :10:5-20:3, placeholder filename unnamed;
+  paired/PAT whole-project + workflow-run export refused
+  (single exports ordinary); tracker hosts serving-sys/
+  adform/triplelift/33across/lijit/sonobi/flashtalking/
+  innovid/eyeota/tapad/lotame/id5-sync/uidapi/
+  imrworldwide/gemius/yadro blocked; browser review binds
+  name/text-labelled consequential clicks and navigate/
+  download artefact names, consumed once; batch canonical/
+  distinct spellings and SSRF special ranges pinned.
+  Rejects reasoned in test_rar_c docstring. Gate not
+  passed, not perfect.
 - Round AQ seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + independent judge merged
   serially, blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

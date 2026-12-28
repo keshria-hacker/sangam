@@ -570,6 +570,13 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # tint/coupon readable).
     "voter", "vin", "nino", "medicare", "medical", "imsi",
     "esim",
+    # RAR-C: cnic/mykad/emirates/resident identity, payslip/
+    # demat/broker/ppf/nps/uan/tan/cin/din/fssai/udyam/rera/
+    # khata/electricity and dsn/jwt fields showed values.
+    "cnic", "mykad", "emirates", "resident", "payslip",
+    "demat", "broker", "ppf", "nps", "uan", "tan", "cin",
+    "din", "fssai", "udyam", "rera", "khata", "electricity",
+    "dsn", "jwt",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -648,7 +655,11 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAO-C: unlock/activation/esim/sim codes.
                 "unlock", "activation", "esim", "sim",
                 # RAQ-C: redeem codes, the gift/voucher twin.
-                "redeem"}:
+                "redeem",
+                # RAR-C: invite/gift/voucher/licence codes
+                # likewise (coupon/promo stay readable).
+                "invite", "gift", "voucher", "license",
+                "licence"}:
             return True
         # RAN-C: backup/key phrase twins of seed/recovery phrase.
         if "phrase" in segments and set(segments) & {
@@ -722,7 +733,27 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"license", "number"} <= set(segments)
                 or {"licence", "number"} <= set(segments)
                 or {"license", "no"} <= set(segments)
-                or {"licence", "no"} <= set(segments)):
+                or {"licence", "no"} <= set(segments)
+                # RAR-C: pair-shaped identity/financial and
+                # credential-link fields whose halves are
+                # ordinary alone.
+                or {"green", "card"} <= set(segments)
+                or {"visa", "number"} <= set(segments)
+                or {"visa", "no"} <= set(segments)
+                or {"blood", "group"} <= set(segments)
+                or {"bank", "statement"} <= set(segments)
+                or {"tax", "return"} <= set(segments)
+                or {"credit", "report"} <= set(segments)
+                or {"webhook", "url"} <= set(segments)
+                or {"database", "url"} <= set(segments)
+                or {"connection", "string"} <= set(segments)
+                or {"oauth", "code"} <= set(segments)
+                or {"magic", "link"} <= set(segments)
+                or {"reset", "link"} <= set(segments)
+                or {"invite", "link"} <= set(segments)
+                or {"share", "link"} <= set(segments)
+                or {"signed", "url"} <= set(segments)
+                or {"presigned", "url"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -762,6 +793,16 @@ def consequential_action(action: dict) -> dict | None:
         # against the raw name AND its hyphen/underscore-normalised
         # forms — otherwise no a11y click would ever be gated.
         candidates = [lowered]
+        # RAR-C: a click whose own name/text labels it
+        # ("Delete account" beside #x7) is judged by that
+        # label too, like the a11y name below.
+        for label_field in ("name", "text"):
+            label_value = str(action.get(label_field) or "")
+            if label_value:
+                lowered_label = label_value.lower()
+                candidates += [lowered_label,
+                               lowered_label.replace(" ", "-"),
+                               lowered_label.replace(" ", "_")]
         if a11y is not None:
             # RAC judge: judge the accessible name too, even
             # beside an opaque selector — "#x7" + "Delete
@@ -788,7 +829,9 @@ def consequential_action(action: dict) -> dict | None:
 
         label = unicodedata.normalize(
             "NFKC", selector + " " + str(
-                (a11y or {}).get("name") or ""))
+                (a11y or {}).get("name") or "") + " " + str(
+                action.get("name") or "") + " " + str(
+                action.get("text") or ""))
         label = re.sub(r"[\u200b-\u200d\ufeff\u00ad]", "", label)
         spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", label)
         raw_tokens = [t for t in re.split(
@@ -1791,8 +1834,16 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
                 entry["secret"] = action["secret"]
             entries.append(entry)
         elif action.get("action") in ("navigate", "download"):
-            entries.append({"action": action["action"],
-                            "url": action.get("url")})
+            entry = {"action": action["action"],
+                     "url": action.get("url")}
+            # RAR-C: bind the artefact name too — a review of
+            # a.zip confirmed evil.exe under the same hash.
+            # Only present when named, so unnamed hashes are
+            # unchanged (the secret/a11y precedent).
+            if isinstance(action.get("name"), str) \
+                    and action["name"]:
+                entry["name"] = action["name"]
+            entries.append(entry)
         else:
             hit = consequential_action(action)
             if hit is not None:
@@ -1827,8 +1878,11 @@ def build_fill_plan(actions: list[dict]) -> dict:
             selector = str(action.get("selector") or "")
             a11y = action.get("a11y") if isinstance(
                 action.get("a11y"), dict) else {}
+            # RAR-C: the action's own name is a field label
+            # too ("Password" beside an opaque selector).
             redacted = _is_credential_field(
-                selector, str(a11y.get("name") or ""))
+                selector, str(a11y.get("name") or ""),
+                str(action.get("name") or ""))
             secret = action.get("secret")
             fill: dict = {"selector": selector or None,
                           "value": None if redacted else action.get("text"),

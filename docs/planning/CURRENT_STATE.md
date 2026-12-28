@@ -26,6 +26,36 @@ A+judge 84 passed isolated; earlier A/judge neighbours
 117 passed with 6 pre-existing seam failures (same 6 on
 clean RAQ seam, untouched). Details in CHANGELOG. Gate
 not passed, not perfect.
+Updated 2026-12-28 (Round AR lane C, local `rar/c`, base
+RAQ seam `61cbc37a6`; no file/push/merge; blocked sangam-
+rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+defensive only — approval preview unwraps 【】/〈〉/‹›,
+markdown parenthesised title, reference markdown and HTML
+anchors, names slash/plus/and-also joined recipients,
+imessage/viber/paytmmp/phonepe/gpay/filesystem/geo
+destinations and tel:0091… plainly, ?mfa= query secret
+scrubbed; cnic/mykad/emirates/resident/green-card/visa/
+blood-group/bank-statement/tax-return/payslip/credit-
+report/demat/broker/ppf/nps/uan/tan/cin/din/fssai/udyam/
+rera/khata/electricity redacted, fill plan hides the twins
+plus invite/gift/voucher/licence codes, webhook/database/
+connection-string/dsn/jwt and magic/reset/invite/share/
+signed/presigned link fields and a name-labelled Password
+field; robots honours "5; comment", Request-rate per/multi
+(slowest wins), &/+ group lists and the * pause when the
+Sangam group states none; fix-verify accepts the same
+wraps, parenthesised-title markdown, :10- and :10:5-20:3
+and placeholder filenames read unnamed honestly; paired
+phone and PAT cannot export a whole project or workflow
+run; tracker hosts serving-sys/adform/triplelift/33across/
+lijit/sonobi/flashtalking/innovid/eyeota/tapad/lotame/
+id5-sync/uidapi/imrworldwide/gemius/yadro blocked; browser
+review binds a name/text-labelled consequential click and
+the navigate/download artefact name, consumed once, batch
+canonical/distinct and SSRF special ranges pinned.
+test_rar_c 11 failed-first then 13 passed; lane-C
+neighbours 127 passed and browser/security neighbours 58
+passed isolated. Gate not passed, not perfect.
 Updated 2026-12-28 (Round AQ seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
