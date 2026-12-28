@@ -259,6 +259,8 @@ def _clean_reset_code(raw: str) -> str:
                       "", text)
         text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                       r"\1 ", text, flags=re.DOTALL)
+        # RAU-B: a bullet whose space was lost in a PDF copy.
+        text = re.sub(r"^•(?=[A-Za-z0-9])", "", text)
         text = re.sub(
             # RAP judge: "My reset code is …" likewise.
             # RAQ-B: "recovery code:"/"reset token:" labels too.
@@ -281,6 +283,14 @@ def _clean_reset_code(raw: str) -> str:
             # labels copied from a note too.
             r"|verification\s+code|forgot\s+code"
             r"|reset\s+link\s+code"
+            # RAU-B: password-code/reset-pin/recovery-pin/
+            # forgotten-code/temporary-password/unlock labels.
+            r"|password\s+code|change\s+password\s+code"
+            r"|reset\s+pin|recovery\s+pin|forgotten\s+code"
+            r"|temporary\s+password|temp\s+password"
+            r"|unlock\s+code"
+            # RAU judge: "otp code:" copied from a note.
+            r"|otp\s+code"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -306,6 +316,9 @@ def _clean_reset_code(raw: str) -> str:
                                # RAT-B: low-9 quote wrapping.
                                ("\u201e", "\u201c"),
                                ("\u201a", "\u2018"),
+                               # RAU-B: closing quotes both sides.
+                               ("\u2019", "\u2019"),
+                               ("\u201d", "\u201d"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

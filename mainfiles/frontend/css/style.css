@@ -1289,7 +1289,7 @@ server auto-selected for the Code path or the artifact workspace. */
 .assistant-response a[href^="http"]:not([href*="localhost"]):not([href*="127.0.0.1"]):after {
   content: '\00a0\29C9';  /* ⧉ */
   font-size: 0.7em;
-  opacity: 0.5;
+  opacity: 0.75; /* RAU-F: .5 was 2.77:1 light */
   margin-left: var(--space-1);
   vertical-align: super;
   transition: opacity var(--dur-fast) var(--ease);
@@ -1453,54 +1453,18 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .response-outline{margin:var(--space-4) 0; color:var(--text-secondary);}
 .response-outline summary{cursor:pointer;}
 .response-outline ul{display:flex; gap:var(--space-3); flex-wrap:wrap; list-style:none; padding:0;}
-.artifact-pages{display:flex; gap:var(--space-4); flex-wrap:wrap; margin-block:var(--space-4);}
+/* RAU-F: artifact-pages/files/privacy/artifact-filters CSS
+   moved to surfaces.css (tool/settings only; hidden guard stays). */
 /* D-P4-A3 (F-P2-17): .artifact-pages sets display:flex, which outranks
    the UA [hidden] rule — the R-55 pager hide never actually hid the nav.
    Same class of bug as the #runHistory rule below it. */
 .artifact-pages[hidden]{display:none;}
 #runHistory .artifact-pages[hidden]{display:none;}
-#runHistory [data-history-retry][aria-disabled="true"]{opacity:.75; cursor:wait;}
-.files-workspace,.files-workspace details,.files-workspace .artifact-pages > *,
-.files-workspace .artifact-pages :is(input, select){min-inline-size:0; max-inline-size:100%;}
-.files-workspace label{display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap;}
-.files-workspace summary{overflow-wrap:anywhere;}
-.files-workspace pre{overflow-wrap:anywhere;}
-/* P45-SEAM: while a new Files view loads, the shown files are the
-   old view (kept, frozen inert in files.js) — dim them so they
-   are never mistaken for the scope/search just asked for. */
-.files-workspace ul[aria-busy="true"]{opacity:.85;}
-[data-artifact-panel] li,#runHistory li{flex-wrap:wrap; overflow-wrap:anywhere;}
-[data-art-preview],[data-run-detail]{flex:1 0 100%; min-inline-size:0; max-inline-size:100%;}
-[data-art-preview]:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
-[data-preview-close]{margin-block-start:var(--space-4);}
-.privacy-actions{display:flex; flex-wrap:wrap; gap:var(--space-3);}
-.privacy-archive-review{margin-block:var(--space-6) 0;}
-.privacy-archive-review summary{cursor:pointer;}
-.privacy-archive-review li{display:grid;gap:var(--space-2);margin-block:var(--space-4);}
-.privacy-archive-review li button{justify-self:start;max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:start;}
-.privacy-archive-review ul:empty{display:none;}
-.privacy-archive-review button[hidden]{display:none;}
-.artifact-filters{display:flex; gap:var(--space-4); align-items:end; flex-wrap:wrap; margin-block:var(--space-4);}
-.artifact-filters label:has(select),.artifact-filters label:has(input[type="search"]),.artifact-filters label:has(input[type="text"]),.artifact-filters label:has(input[type="number"]),.artifact-filters label:has(textarea){display:grid; gap:var(--space-2); align-content:start;}
-.artifact-filters label:has(textarea){flex:1 1 min(100%,20rem); min-width:0;}
-.artifact-filters label:has(textarea) textarea{width:100%; box-sizing:border-box;}
-.artifact-filters label:has(input[type="checkbox"]){display:flex; align-items:center; gap:var(--space-3);}
-/* D-P4-A3-6: artifact rows plain list, scoped to container. */
-[data-artifact-results] ul{list-style:none; margin:0; padding:0;}
-[data-artifact-results] li{padding:var(--space-5) 0; border-bottom:1px solid var(--border-soft);
-  content-visibility:auto; contain-intrinsic-size:auto 72px;}
 /* P12-UI5: long saved-output titles stay on one calm line (full title
    in the tooltip + button labels) instead of wrapping into orphans. */
 .artifact-title{display:inline-block; max-width:min(100%,34rem); vertical-align:bottom;
   white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .artifact-meta{white-space:nowrap;}
-/* P12-UI5: long file names truncate; the size stays readable. */
-.files-workspace summary{min-height:36px; cursor:pointer; line-height:var(--space-18);}
-.file-row-name{display:inline-block; max-width:calc(100% - 9rem); vertical-align:bottom;
-  white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-.file-row-size{color:var(--text-tertiary); font-size:var(--text-meta); white-space:nowrap;}
-.file-row-snippet{display:block; color:var(--text-tertiary); font-size:var(--text-meta); white-space:normal;}
-[data-artifact-results] li:last-child{border-bottom:none;}
 .assistant-response th, .assistant-response td {
   padding: var(--space-5) var(--space-7); text-align: left; border-bottom: 1px solid var(--border-soft);
   vertical-align: top;
@@ -2429,6 +2393,10 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 }
 .token-counter.warning{color:color-mix(in srgb,var(--warning) 75%,var(--text-primary)); border-color:color-mix(in srgb, var(--warning) 35%, transparent); background:var(--warning-soft);}
 .token-counter.danger{color:color-mix(in srgb,var(--danger) 75%,var(--text-primary)); border-color:color-mix(in srgb, var(--danger) 35%, transparent); background:var(--danger-soft);}
+/* RAU-F: warning vs danger by border style, not tint alone;
+   eager so the cue paints with the composer. */
+:root[data-colour-vision] .token-counter.warning{border-style:dashed}
+:root[data-colour-vision] .token-counter.danger{border-style:double;border-width:2px}
 /* D-P4-A3-4 (F-P2-11): the info mark on the estimate button. */
 .token-counter .fa-circle-info{font-size:var(--text-label); color:var(--text-tertiary);}
 

@@ -164,6 +164,14 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "cibil", "mortgage", "religion", "caste", "political",
     "union", "sexual", "attorney", "donor", "wheelchair",
     "hearing",
+    # RAU-C: sensitive-attribute/health/location identifiers
+    # rode verbatim (segment match keeps destination/author
+    # readable).
+    "tribe", "ethnicity", "race", "gender", "disease",
+    "illness", "latitude", "longitude", "coordinates",
+    "conviction", "foreclosure", "birthplace",
+    # RAU judge: hometown/employer rode verbatim.
+    "hometown", "employer",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -473,7 +481,19 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "worklocation", "mutualfunds",
                       "cryptowallet", "therapynotes",
                       "sexualhealth", "childsupport",
-                      "employeeid", "empcode")
+                      "employeeid", "empcode",
+                      # RAU-C: identity/address/location
+                      # compounds rode verbatim.
+                      "patientid", "memberid", "studentid",
+                      "bankname", "accountholder",
+                      "cardholder", "billingaddress",
+                      "shippingaddress", "workaddress",
+                      "gpslocation", "healthcondition",
+                      "doctorname", "nationalorigin",
+                      # RAU judge: hint/recovery-email/balance
+                      # compounds rode verbatim.
+                      "passwordhint", "recoveryemail",
+                      "accountbalance")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -528,7 +548,25 @@ _SECRET_IN_TEXT_RES = (
                # RAT judge: private/secret-code/vault query
                # secrets rode verbatim like sid.
                r"|private|secretcode|secret[_-]?code|vault"
-               r"|accesscode|access[_-]?code))([=])"
+               r"|accesscode|access[_-]?code"
+               # RAU-C: financial/health/legal/family query
+               # secrets rode verbatim like sid.
+               r"|vpa|demat|broker|nominee|beneficiary|ctc"
+               r"|emi|itr|form16|pension|gratuity|cibil"
+               r"|mortgage|religion|caste|political|union"
+               r"|attorney|donor|disability|allergies"
+               r"|medication|pregnancy|divorce|custody"
+               r"|alimony|inheritance|khasra|savings"
+               r"|investments|fertility|addiction|rehab"
+               r"|retirement|esic|guardian|biometric|dna"
+               r"|genetic|retina|therapy|sexual"
+               # RAU judge: compound query secrets rode
+               # verbatim like sexual.
+               r"|password[_-]?hint|loan[_-]?amount"
+               r"|credit[_-]?score|bank[_-]?balance"
+               r"|account[_-]?balance|recovery[_-]?email"
+               r"|hometown|mother[_-]?name|spouse[_-]?name"
+               r"|employer|school[_-]?name))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -804,6 +842,19 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:\d+)?(/\S*)?",
             text))
 
+    def _joined_parts(text: str) -> list[str] | None:
+        # RAU-C: the slash-join split ate "https://" itself, so
+        # "https://a/ and https://b" (and a UPI pair) hid both
+        # hosts. Try the and/&/+ join first; a slash joins only
+        # outside a scheme spelling.
+        for pattern in (r"\s+(?:and also|and|&|\+)\s+",
+                        r"(?<![:/])\s*/\s*(?!/)"):
+            parts = [p for p in re.split(pattern, text) if p]
+            if len(parts) > 1 and all(
+                    _exact_address(p) for p in parts):
+                return parts
+        return None
+
     def _exact_address(value: str) -> bool:
         # RAL-C: the whole value IS one address (no prose
         # around it), whatever key carries it — an exact
@@ -1017,10 +1068,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         if len(parts) > 1 and all(
                 _exact_address(p) for p in parts):
             return True
-        joined = re.split(
-            r"\s+(?:and also|and|&|\+)\s+|\s*/\s*", text)
-        if len(joined) > 1 and all(
-                _exact_address(p) for p in joined):
+        if _joined_parts(text) is not None:
             return True
         tokens = [t for t in re.split(r"[\s,;|]+", text) if t]
         if len(tokens) > 1:
@@ -1081,8 +1129,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         if re.fullmatch(
                 r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"
                 r"([?#]\S+)?", text) \
-                or re.fullmatch(r"\[[0-9A-Fa-f:]+\](:\d+)?(/\S*)?",
-                                text):
+                or re.fullmatch(
+                    r"\[[0-9A-Fa-f:.]+\](:\d+)?(/\S*)?", text) \
+                or re.fullmatch(
+                    # RAU-C: a bare numeric-IP host with a
+                    # path/port/query (0x7f000001/x,
+                    # 2130706433/x) is that address.
+                    r"(0[xX][0-9a-fA-F]+|\d+)"
+                    r"(:\d+(/\S*)?|/\S+|[?#]\S+)", text):
             return True
         # A bare dotted word under an unlisted key is as
         # often a filename/model/version (app.py, gpt-4.1,
@@ -1111,8 +1165,67 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 text):
             dest = quoted or bare
             if attr.lower() == "srcset":
-                dest = dest.split()[0].rstrip(",")
-            if dest and dest not in found:
+                # RAU-C: every srcset candidate is judged,
+                # not only the first.
+                candidates = [part.split()[0].rstrip(",")
+                              for part in dest.split(",")
+                              if part.split()]
+            elif attr.lower() == "ping":
+                # RAU-C: ping carries several destinations.
+                candidates = dest.split()
+            else:
+                candidates = [dest]
+            for candidate in candidates:
+                if candidate and candidate not in found:
+                    found.append(candidate)
+        return found
+
+    def _markup_destinations(value: str) -> list[str]:
+        # RAU-C: a value made of markup links (joined, or
+        # with trailing punctuation) names every destination
+        # (markdown/BBCode/LaTeX/RST/wiki). Prose around a
+        # markup link stays ordinary text (RAO-C pin), as
+        # does prose mentioning a bare address. Relative
+        # links are not egress destinations.
+        remainder = value
+        for pattern in (
+                r"!?\[[^\]]*\]\(<?[^\s)>]+>?"
+                r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)",
+                r"(?is)\[(?:url|img)(?:=[^\]]+)?\].*?"
+                r"\[/(?:url|img)\]",
+                r"\\(?:href|url|includegraphics)"
+                r"(?:\[[^\]]*\])?\{[^}]+\}(?:\{[^}]*\})?",
+                r"\.\.\s+(?:image|figure)::\s*\S+",
+                r"\.\.\s+_\S+:\s*\S+",
+                r"\[\[[^\]|]+(?:\|[^\]]*)?\]\]"):
+            remainder = re.sub(pattern, " ", remainder)
+        if re.sub(r"[\s.,;:!?|/&+()-]+|\band\b", "",
+                  remainder, flags=re.IGNORECASE):
+            return []
+        found: list[str] = []
+        patterns = (
+            r"!?\[[^\]]*\]\(<?([^\s)>]+)>?"
+            r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)",
+            r"\\(?:href|url|includegraphics)"
+            r"(?:\[[^\]]*\])?\{([^}]+)\}",
+            r"\.\.\s+(?:image|figure)::\s*(\S+)",
+            r"\.\.\s+_\S+:\s*(\S+)",
+            r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]",
+        )
+        for pattern in patterns:
+            for dest in re.findall(pattern, value):
+                dest = dest.strip()
+                if dest and dest not in found and (
+                        _exact_address(dest)
+                        or _address_shaped(dest)):
+                    found.append(dest)
+        for eq_dest, body in re.findall(
+                r"(?is)\[(?:url|img)(?:=([^\]]+))?\](.*?)"
+                r"\[/(?:url|img)\]", value):
+            dest = (eq_dest or body).strip()
+            if dest and dest not in found and (
+                    _exact_address(dest)
+                    or _address_shaped(dest)):
                 found.append(dest)
         return found
 
@@ -1122,16 +1235,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # named only the last domain.
         parts = [p for p in re.split(
             r"\s*[,;]\s*", value.strip()) if p]
-        if len(parts) > 1 and all(
+        # RAU-C: geo:0,0?q=place carries its comma inside
+        # the address, like data: — not a recipient list.
+        if len(parts) > 1 and not value.strip().lower() \
+                .startswith(("geo:", "data:")) and all(
                 _exact_address(p) for p in parts):
             for part in parts:
                 _note(part)
             return
-        joined = re.split(
-            r"\s+(?:and also|and|&|\+)\s+|\s*/\s*",
-            value.strip())
-        if len(joined) > 1 and all(
-                _exact_address(p) for p in joined):
+        joined = _joined_parts(value.strip())
+        if joined is not None:
             for part in joined:
                 _note(part)
             return
@@ -1143,7 +1256,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # RAP judge: a ;/, recipient list of bare emails is
         # several destinations — _address_shaped never knew
         # an email, so only the last domain was named.
-        if len(tokens) > 1 and all(
+        if len(tokens) > 1 and not value.strip().lower() \
+                .startswith(("geo:", "data:")) and all(
                 _address_shaped(t) or _exact_address(t)
                 for t in tokens):
             for token in tokens:
@@ -1163,6 +1277,19 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # {"urls": "https://..."}), the count stays true past
         # the 50-item walk cap, and anything the bounded walk
         # could not reach is announced, never silently dropped.
+        if isinstance(node, str):
+            # RAU-C: a markup/HTML destination inside prose,
+            # in a list, or nested deep is judged like an
+            # exact address under an unlisted key.
+            dests = _html_destinations(node) \
+                + [d for d in _markup_destinations(node)
+                   if d not in _html_destinations(node)]
+            if dests:
+                for dest in dests:
+                    _note(dest)
+            elif _exact_address(node):
+                _note(node)
+            return
         if depth > 6:
             # RAL judge: an exact address nested deeper than
             # the walk hid silently (no destination line at
@@ -1181,13 +1308,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                     _norm_preview_key(key))
                                     or _exact_address(value)):
                             _note(value)
+                        elif isinstance(value, str):
+                            _collect(value, depth)
                         elif isinstance(value, (dict, list, tuple)):
                             stack.append(value)
                 elif isinstance(item, (list, tuple)):
                     for entry in item[:1000]:
-                        if isinstance(entry, str) \
-                                and _exact_address(entry):
-                            _note(entry)
+                        if isinstance(entry, str):
+                            _collect(entry, depth)
                         elif isinstance(entry, (dict, list, tuple)):
                             stack.append(entry)
             if stack:
@@ -1232,6 +1360,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     if isinstance(value, str) and value.strip():
                         if name in _AMBIGUOUS_DESTINATION_KEYS \
                                 and not _address_shaped(value):
+                            # A markup link under an ambiguous
+                            # key still names its destination.
+                            _collect(value, depth + 1)
                             continue
                         _note(value)
                     elif isinstance(value, (list, tuple)):
@@ -1239,6 +1370,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                             if isinstance(item, str) and item.strip():
                                 if name in _AMBIGUOUS_DESTINATION_KEYS \
                                         and not _address_shaped(item):
+                                    _collect(item, depth + 1)
                                     continue
                                 _note(item)
                             else:
@@ -1469,6 +1601,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     r"(\S+://\S+)$", cleaned)
                 if inner:
                     cleaned = inner.group(1)
+                # RAU-C: a bare bracketed IPv6 host with a
+                # path ([::ffff:127.0.0.1]/x) parses as a
+                # path; judge the host it names.
+                _bracket = re.fullmatch(
+                    r"\[([0-9A-Fa-f:.]+)\](:\d+)?(/\S*)?",
+                    cleaned)
+                if _bracket:
+                    cleaned = (f"http://[{_bracket.group(1)}]"
+                               f"{_bracket.group(2) or ''}"
+                               f"{_bracket.group(3) or ''}")
                 parsed = urlparse(cleaned)
                 if not parsed.hostname and parsed.scheme in (
                         "http", "https", "ws", "wss", "ftp") \
@@ -1572,9 +1714,31 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                    else parsed.path
                                    or parsed.netloc}")
                 elif host in ("wa.me", "api.whatsapp.com"):
-                    _num = re.search(r"\d{7,}", parsed.path)
+                    # RAU-C: api.whatsapp.com/send?phone=…
+                    # names its recipient in the query.
+                    _num = re.search(r"\d{7,}", parsed.path) \
+                        or re.search(r"phone=(\+?\d{7,})",
+                                     parsed.query)
                     if _num:
-                        _special = f"{host}/{_num.group(0)}"
+                        _special = f"{host}/{_num.group(1) if _num.lastindex else _num.group(0)}"
+                elif host in ("t.me", "telegram.me"):
+                    # RAU-C: the channel is the destination.
+                    _chan = parsed.path.strip("/").split("/")[0]
+                    if _chan:
+                        _special = f"{host}/{_chan}"
+                elif scheme == "geo":
+                    # RAU-C: geo:0,0?q=place names the place.
+                    _q = re.search(r"q=([^&]+)", parsed.query)
+                    _special = (f"geo:{_q.group(1)}" if _q
+                                else f"geo:{parsed.path}")
+                elif scheme == "intent":
+                    # RAU-C: the package is the app judged.
+                    _pkg = re.search(r"package=([^;\s]+)",
+                                     cleaned)
+                    _special = (f"intent:{_pkg.group(1)}"
+                                if _pkg else
+                                f"intent://{host}" if host else
+                                "intent:" + parsed.path)
                 elif scheme == "tg":
                     _dom = re.search(r"domain=([^&]+)",
                                      parsed.query)
@@ -1726,8 +1890,15 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     if domain.endswith(".") \
                             and not domain.endswith(".."):
                         domain = domain[:-1]
-                    host = (f"mailto:{domain}" if scheme
-                            else domain)
+                    # RAU judge: mailto: names the recipient
+                    # judged, not only their domain (a bare
+                    # address keeps the hosts-only rule).
+                    if scheme:
+                        recipient = cleaned.split(":", 1)[1] \
+                            .split("?")[0].strip().lower()
+                        host = f"mailto:{recipient}"
+                    else:
+                        host = domain
                 elif re.fullmatch(r"\+\d[\d\s-]{6,}\d",
                                   cleaned):
                     host = cleaned

@@ -404,10 +404,13 @@ def _parse_robots_groups(
                 # ("Sangam; Other") named the same group;
                 # only the comma spelling was split.
                 for part in re.split(r"[,;|&+]", value):
+                    # RAU-C: a {Sangam}/<Sangam> wrapped token
+                    # names the same group.
                     token = re.split(
                         r"[/\s(]",
-                        part.strip().strip("\"'()[]").lower(),
-                        maxsplit=1)[0].strip("\"'()[]").rstrip(".")
+                        part.strip().strip("\"'()[]{}<>").lower(),
+                        maxsplit=1)[0].strip(
+                            "\"'()[]{}<>").rstrip(".")
                     if token:
                         current_agents.append(token)
         elif key in ("allow", "disallow"):
@@ -450,7 +453,14 @@ def _parse_robots_groups(
                 # RAR-C: "1 per 5 seconds" states the same
                 # rate, and several stated rates
                 # ("1/5s, 2/10s") take the slowest pause.
-                for rate in re.split(r",\s+", value.strip().lower()):
+                # RAU-C: the same list without a space after
+                # the comma ("1/5,2/20"); a decimal comma
+                # ("1/2,5") is not a list separator.
+                # RAU judge: the same list space-separated
+                # ("1/5 2/20") states the same rates.
+                for rate in re.split(
+                        r"(?:,|\s+)(?=\s*\d+\s*(?:/|per\b))",
+                        value.strip().lower()):
                     match = re.match(
                         rf"[\"']?\+?{number}\s*"
                         rf"(?:/|per)\s*\+?{number}"

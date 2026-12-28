@@ -62,7 +62,7 @@ export const FOLDER_SAFETY_WORDS = [
  * refusal (root/home/system/data/install stay refused).
  */
 const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`',
-  '„': '“', '‚': '‘' };  // RAT-B low-9 quotes mirror the server
+  '„': '“', '‚': '‘', '’': '’', '”': '”' };  // RAT-B/RAU-B quotes
 
 function looksLikeFullPath(text) {
   return ['/', '\\', '~', '%'].includes(text[0])
@@ -84,6 +84,8 @@ export function cleanFolderPathInput(raw) {
   // never widened.
   const fullish = (text) => looksLikeFullPath(text)
     || text.startsWith('$');
+  // RAU-B: bullet with its space lost, only before a full path.
+  path = path.replace(/^•(?=[/\\~%$]|[A-Za-z]:[\\/])/, '');
   // RAO-B: an italic/underscore-bold folder label mirrors the
   // server; the label step below still needs a full path.
   path = path.replace(
@@ -108,12 +110,14 @@ export function cleanFolderPathInput(raw) {
     // RAT-B: low-quote whole label + project/documents/data
     // labels mirror the server; a full path must follow.
     /^„(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path)\s*[:=：;|]?\s*(.+)“$/is,
+    // RAU-B: closing-quote whole label + new labels mirror.
+    /^’(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder)\s*[:=：;|]?\s*(.+)’$/is,
     /^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs)\s*(?:[:=：;|]\s*|\s*(?:->|=>|→|➜|⇒)\s*)(.+)$/is,
     /^open\s+(.+)$/is,
     /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
     /^cd\s+(\S+)\s+&&\s+.+$/is,
     /^cd\s+(.+)$/is,
-    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
+    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|save\s+folder|workspace\s+folder|work\s+folder|my\s+folder|shared\s+folder|working\s+folder|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
   ]) {
     const match = path.match(shape);
     if (match) {

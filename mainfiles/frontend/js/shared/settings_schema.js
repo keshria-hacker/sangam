@@ -746,6 +746,9 @@ const SEARCH_SYNONYMS = {
   hinglish: ['language'],
   male: ['voice'], female: ['voice'],
   listen: ['voice', 'aloud'], talk: ['voice', 'dictated'],
+  // RAU-B: glasses/spectacles are the font-size rows.
+  glasses: ['font', 'size', 'accessibility'],
+  spectacles: ['font', 'size', 'accessibility'],
 };
 
 export function searchSettings(query) {

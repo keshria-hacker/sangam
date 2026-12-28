@@ -81,5 +81,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 420_573, source_gz  # RAT judge re-pin, dropdown/run-log CSS deferred (budget 455,000, headroom 34,427 B)
+    assert source_gz == 420_989, source_gz  # RAU judge re-pin (sangam-username mirror eager) (budget 455,000, headroom 34,011 B)
     # (FIX46-F pin 454,874 went stale in later merges; budget 455k)

@@ -457,14 +457,17 @@ def _natural_recurrence(raw: str) -> dict | None:
     # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
     # Wednesday"/"Mon, Wed" refused while "every Monday" and
     # "every 2 weeks" worked — same stated repeat.
-    if text in ("weekdays", "every weekday", "weekday"):
+    # RAU judge: "mon-fri" / "monday to friday" weekdays.
+    if text in ("weekdays", "every weekday", "weekday",
+                "mon-fri", "monday-friday", "mon to fri",
+                "monday to friday"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     if text in ("weekends", "every weekend", "weekend"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [5, 6]}
     if text in ("fortnightly", "every fortnight",
-                "every two weeks"):
+                "each fortnight", "every two weeks"):
         return {"freq": "weekly", "interval": 2}
     # RAS-E: "every other week/day/month/year" refused while
     # "fortnightly" worked — same stated repeat.
@@ -524,8 +527,11 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "every 1 to 366 days, weeks, months or years.")
         return {"freq": freq_of[ordinal.group(2)],
                 "interval": interval}
+    # RAU-E: "every second monday"/"every alternate
+    # monday" are the alternate-weekday repeat above.
     alternate_day = re.fullmatch(
-        r"(?:every other|alternate) ([a-z]+?)s?", text)
+        r"(?:every other|alternate|every second|"
+        r"every alternate) ([a-z]+?)s?", text)
     if alternate_day and alternate_day.group(1) in _WEEKDAY_WORDS:
         return {"freq": "weekly", "interval": 2,
                 "by_weekday": [

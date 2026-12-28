@@ -51,6 +51,16 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
         if (!/\.[A-Za-z0-9]{2,5}$/.test(name) && blob.type.includes('/')) {
           name += `.${blob.type.split('/')[1].split(';')[0]}`;
         }
+        // RAU-D: an ended sign-in behind a proxy can answer
+        // 200 with an HTML/JSON error page; saving that body
+        // under the result name is saving the error itself.
+        const ext = name.split('.').pop()?.toLowerCase();
+        if ((blob.type.startsWith('text/html')
+            || blob.type.startsWith('application/json'))
+            && !['html', 'htm', 'json'].includes(ext)) {
+          throw new Error('That file came back as an error page, '
+            + 'not the file itself. Sign in again, then retry.');
+        }
         downloadBlob(blob, name);
         // RAN-D: guarded downloads landed in silence, unlike
         // the neighbouring downloads that name the file.
@@ -63,6 +73,20 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
       }
     });
   });
+}
+
+// RAU judge: a 200 HTML/JSON error page (ended sign-in
+// behind a proxy) must never save under an export/file
+// name — the RAU-D guarded-link rule, for every export.
+function refuseErrorPage(blob, filename) {
+  const ext = String(filename || '').split('.').pop()
+    ?.toLowerCase();
+  if ((blob.type.startsWith('text/html')
+      || blob.type.startsWith('application/json'))
+      && !['html', 'htm', 'json'].includes(ext)) {
+    throw new Error('That file came back as an error page, '
+      + 'not the file itself. Sign in again, then retry.');
+  }
 }
 
 export function downloadText(text, filename, type = 'text/plain') {
@@ -93,6 +117,7 @@ export async function downloadConversationExport(chatId, format, { signal } = {}
     || /filename="([^"]+)"/i.exec(disposition)?.[1];
   let filename = `sangam-chat-${chatId}.${extension}`;
   if (named) { try { filename = decodeURIComponent(named); } catch { filename = named; } }
+  refuseErrorPage(blob, filename); // error page never saves
   downloadBlob(blob, filename);
   return true;
 }
@@ -112,6 +137,7 @@ export async function downloadFolderExport(groupName, { signal } = {}) {
   if (blob.size === 0) {
     throw new Error('That export came back empty. Please try again.');
   }
+  refuseErrorPage(blob, 'folder.zip'); // error page never saves
   downloadBlob(blob, `sangam-folder-${groupName}.zip`);
   return true;
 }
@@ -145,6 +171,7 @@ export function originalFileDownload(file, { signal } = {}) {
       if (blob.size === 0) {
         throw new Error('That file came back empty. Please try again.');
       }
+      refuseErrorPage(blob, file.filename); // error page
       downloadBlob(blob, file.filename);
       status.textContent = 'Download started.';
     } catch (error) {

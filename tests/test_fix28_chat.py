@@ -72,7 +72,10 @@ def test_fades_only_while_more_beyond_edge():
     assert "box.classList.toggle('menu-more-right'," in CHAT
     for src in (MODELS, POP, CHAT):
         assert "syncScrollFade(" in src or "scrollWidth - " in src
-    tail = STYLE[STYLE.index("/* FIX28-A:"):]
+    # RAU-E re-pin: the fade block's comment was renamed
+    # "FIX28-A/PPT10" when the PPT10 top-fade fix landed;
+    # the rules below are unchanged in eager style.css.
+    tail = STYLE[STYLE.index("/* FIX28-A/PPT10:"):]
     assert ".menu-more-below{mask-image" in tail
     assert ".chat-followups.menu-more-right{" in tail
 

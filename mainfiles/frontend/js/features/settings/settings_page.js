@@ -344,7 +344,7 @@ const CUSTOM_CONTROLS = {
     ['Automatically read replies aloud', 'Play each reply after it finishes.', '[data-voice-autospeak]', 'auto speak speech'],
     ['Local speech engine URL', 'Web address of a local speech engine on this machine or your private network.', '[data-voice-engine-url]', 'engine url address local speech voiceenginebaseurl'],
     ['Wake word', 'Not available yet — Sangam is not always listening.', '[data-voice-wakeword]', 'wake word hey sangam listening always'],
-    ['Captions', 'There is no captions switch — dictated words land as text and replies stay as text, in Voice.', '[data-captions-guide]', 'captions caption subtitles subtitle captions size subtitle size'],
+    ['Captions', 'There is no captions switch — dictated words land as text and replies stay as text, in Voice.', '[data-captions-guide]', 'captions caption subtitles subtitle captions size subtitle size hearing deaf hard of hearing'],
   ],
   'quality-preview': [
     // RV-E: "spellcheck"/"autocorrect" dead-ended; there is no
@@ -462,7 +462,7 @@ const CUSTOM_CONTROLS = {
     // RAH judge: bluetooth / video call dead-ended; honest
     // guides like camera (no such switch in Sangam).
     ['Bluetooth', 'There is no Bluetooth switch in Sangam — pairing a phone uses your Wi-Fi network (Devices & LAN access), and Bluetooth itself is your device setting, in Data overview.',
-      '[data-camera-guide]', 'bluetooth pair wireless headset earbuds headphones noise cancellation background noise'],
+      '[data-camera-guide]', 'bluetooth pair wireless headset earbuds headphones earphone earphones noise cancellation background noise'],
     ['Video call', 'Sangam has no video-call switch — voice recording and playback are in Voice, and camera permission is your browser or device setting, in Data overview.',
       '[data-camera-guide]', 'video call calling camera meeting zoom'],
     // RAI-B: "microphone/location/notification permission"
@@ -721,6 +721,16 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'homework timetable attendance'],
     ['Poem & joke', 'There is no poem or joke switch in Sangam — just ask in chat and Sangam will write one. This guide is in Data overview.',
       '[data-camera-guide]', 'poem joke'],
+    // RAU-B: everyday trouble/file words that dead-ended;
+    // honest guides naming the real place, no fake switch.
+    ['Blank screen, white screen or stuck', 'There is no repair switch in Settings — reload the page first, and make sure Sangam is still running on this computer. The connection check in Doctor & diagnostics says what is reachable and how to fix it. This guide is in Data overview.',
+      '[data-camera-guide]', 'blank screen white screen black screen stuck frozen hanging not opening loading forever screen blank'],
+    ['Send a photo or file', 'There is no send switch in Settings — use the attach button beside the message box in chat to send a photo or file, then ask your question. This guide is in Data overview.',
+      '[data-camera-guide]', 'send photo send file send picture upload photo share photo attach photo'],
+    ['Excel, spreadsheet & Word document', 'There is no Excel or Word switch in Sangam — attach the spreadsheet or document with the attach button beside the message box and ask about it, or ask in chat or Create to make a table or document. This guide is in Data overview.',
+      '[data-camera-guide]', 'excel spreadsheet word document docx xlsx sheet table document'],
+    ['Diary & journal', 'There is no diary switch in Sangam — ask Sangam in chat to keep a diary note for today, or write it as a document in Create. This guide is in Data overview.',
+      '[data-camera-guide]', 'diary journal daily diary personal diary'],
     ['GST, tax & government documents', 'There is no GST, income-tax, PAN, Aadhaar or passport switch in Sangam — ask in chat for explanations or draft letters, and the filing or applying itself stays on the government website. Never paste document numbers into chat. This guide is in Data overview.',
       '[data-camera-guide]', 'gst income tax pan card aadhaar passport'],
     // RAR judge: everyday words that dead-ended; honest
@@ -781,6 +791,22 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'zip unzip archive torrent rar 7z'],
     ['Driving licence & leave application', 'There is no driving-licence or leave-application switch in Sangam — ask in chat to draft a leave application or explain a licence step, and applying itself stays on the official service. Never paste document numbers into chat. This guide is in Data overview.',
       '[data-camera-guide]', 'driving licence leave application resign transfer application'],
+    // RAU-F: everyday words that dead-ended; honest guides
+    // naming the real chat/Create/device home, no fake switch
+    // and no promise of editing, filing or live news.
+    ['Video editing, reels, thumbnail & logo', 'There is no video-editing, reels, thumbnail or logo switch in Sangam — ask in chat for a script, caption or logo idea, make pictures in the Image tool, and the editing itself stays in your video app. This guide is in Data overview.',
+      '[data-camera-guide]', 'video editing reels thumbnail logo maker'],
+    ['PDF merge, split, compress & passport photo', 'There is no pdf-merge, pdf-split, compress or passport-photo switch in Sangam — ask in chat to explain a document you attach, and merging, splitting, compressing or resizing itself stays in your device file or photo app. This guide is in Data overview.',
+      '[data-camera-guide]', 'pdf merge split compress passport photo resize image'],
+    ['Shayari, suvichar, meme & stylish name', 'There is no shayari, suvichar, meme or stylish-name switch in Sangam — just ask in chat and Sangam will write one with you. This guide is in Data overview.',
+      '[data-camera-guide]', 'shayari suvichar meme stylish name font style'],
+    ['Debate, current affairs & GK', 'There is no debate, current-affairs or GK switch in Sangam — ask in chat to practise a debate or explain a topic, and Sangam will search the web when a search provider is connected; without one it will say so plainly. This guide is in Data overview.',
+      '[data-camera-guide]', 'debate current affairs gk general knowledge'],
+    // RAU judge: more everyday dead ends; honest guides.
+    ['Voice note, shopping list & lyrics', 'There is no voice-note, shopping-list or lyrics switch in Sangam — dictate with the microphone in chat, keep a shopping list in Life, and ask in chat to write or explain song words with you. This guide is in Data overview.',
+      '[data-camera-guide]', 'voice note shopping list lyrics song words'],
+    ['QR code generator, coin toss & dice', 'There is no qr-code-generator, coin-toss or dice switch in Sangam — ask in chat for a random pick or a coin toss, and pairing your phone by QR code is in Devices & LAN access. This guide is in Data overview.',
+      '[data-camera-guide]', 'qr code generator coin toss dice random pick'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],

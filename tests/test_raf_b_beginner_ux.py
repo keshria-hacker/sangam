@@ -184,10 +184,12 @@ def test_signin_caps_lock_hint():
     # Desktop beginner trap: Caps Lock on, password "not right",
     # no hint anywhere. The note appears while typing in any
     # password box (sign-in, confirm, reset) and clears itself.
-    assert "getModifierState" in AUTH_JS
-    assert "Caps Lock is on" in AUTH_JS
-    assert "authCapsLock" in AUTH_JS
+    # RAU-B re-pin: the hint lives in the shared Show/Hide
+    # helper now; sign-in wires every password box through it.
+    toggle_js = (_JS / "shared/password_toggle.js").read_text()
+    assert "getModifierState" in toggle_js
+    assert "Caps Lock is on" in toggle_js
+    assert "addPasswordShowHide" in AUTH_JS
     for field in ("authPassword", "authConfirmPassword",
                   "authResetPassword", "authResetConfirm"):
-        assert field in AUTH_JS.split("Caps Lock is on")[0].rsplit(
-            "function", 1)[-1] or field in AUTH_JS
+        assert field in AUTH_JS

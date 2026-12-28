@@ -382,6 +382,12 @@ export async function renderDataSection(container) {
           if (blob.size === 0) {
             throw new Error('The download came back empty, so nothing was downloaded. Run the analysis again.');
           }
+          // RAU-D: a 200 HTML/JSON error page (ended sign-in
+          // behind a proxy) saved as the report/CSV itself.
+          if (blob.type.startsWith('text/html')
+              || blob.type.startsWith('application/json')) {
+            throw new Error('The download came back as an error page, not the file itself. Sign in again, then retry.');
+          }
           // RAO-D: the server names these analysis-<run-id>, so
           // two datasets' files landed indistinguishable beside
           // the name the person typed. Carry that name (own

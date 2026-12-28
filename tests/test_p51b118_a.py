@@ -54,7 +54,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/features/chat/continuation_join.js" not in names
-    assert total == 420_573, total  # RAT judge re-pin, dropdown/run-log CSS deferred (budget 455,000, headroom 34,427 B)
+    assert total == 420_989, total  # RAU judge re-pin (sangam-username mirror eager) (budget 455,000, headroom 34,011 B)
     assert total <= 455_000
 
 

@@ -144,7 +144,18 @@ def test_first_load_trimmed_with_real_headroom():
     names = {p.name for p in files}
     # Lazy split modules stay out; eager slices stay in.
     assert "search_rank.js" not in names
-    assert "search.js" in names
+    # RAU-E re-pin: RAE-F deliberately moved sidebar.js
+    # (search.js's only eager importer) to a parallel lazy
+    # boot load for first-load headroom, so search.js is
+    # lazy now — pinned out of eager, with its lazy wiring
+    # checked in test_lazy_split_wiring's spirit below.
+    assert "search.js" not in names
+    assert "sidebar.js" not in names
+    app_js = (FE / "js/app.js").read_text(encoding="utf-8")
+    assert "import('./features/sidebar/sidebar.js')" in app_js
+    sidebar = (FE / "js/features/sidebar/sidebar.js").read_text(
+        encoding="utf-8")
+    assert "shared/search.js" in sidebar
     assert "i18n_picker.js" not in names
     assert "i18n_pack_meta.js" not in names
     assert "i18n.js" in names and "i18n_catalogue.js" in names

@@ -583,6 +583,32 @@ def _quarantine_scheduled_runs(conn, tables, counts):
         # RAS judge: full-document upload mode is consent to
         # send whole documents; a restored backup must not
         # revive it (relevant-parts is the safe default).
+        # RAU-A: a weakened approval gate is blanket-allow
+        # authority in the same blob — requireApproval
+        # emptied (write_file/run_bash no longer ask) or the
+        # typed-decision threshold lowered revived past
+        # quarantine while tool_permissions allow_always was
+        # reset above. Restore the default gate strength;
+        # extra entries the owner added stay, and default-on
+        # title/memory switches stay as left.
+        _gate = blob.get("requireApproval")
+        _default_gate = ["write_file", "run_bash", "mcp_write"]
+        _gate_weak = isinstance(_gate, list) and any(
+            entry not in _gate for entry in _default_gate)
+        _threshold = blob.get("decisionConfidenceThreshold")
+        _threshold_weak = isinstance(_threshold, (int, float)) \
+            and not isinstance(_threshold, bool) \
+            and _threshold < 0.9
+        if _gate_weak or _threshold_weak:
+            if _gate_weak:
+                blob["requireApproval"] = _default_gate + [
+                    entry for entry in _gate
+                    if entry not in _default_gate]
+            if _threshold_weak:
+                blob["decisionConfidenceThreshold"] = 0.9
+            counts["approval_gate_restored"] = \
+                counts.get("approval_gate_restored", 0) + 1
+            changed = True
         if blob.get("defaultUploadMode") == "full":
             blob["defaultUploadMode"] = "relevant"
             counts["default_upload_mode_relevant"] = \
@@ -823,6 +849,8 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "context_compression_off":
             "context compression switched off",
         "response_cache_off": "response cache switched off",
+        "approval_gate_restored":
+            "approval gate restored to asking",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]

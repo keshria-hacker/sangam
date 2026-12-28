@@ -1109,6 +1109,24 @@ _FLOOR_PHRASES = (
     ("publish", "retract article"),
     ("publish", "livestream event"),
     ("publish", "encrypt drive"),
+    # RAU-A: the dynamic/browser floor in label spelling.
+    ("delete", "quarantine person"),
+    ("publish", "hospitalize patient"),
+    ("publish", "sterilize pet"), ("publish", "neuter dog"),
+    ("spend", "liquidate assets"), ("spend", "collect debt"),
+    ("publish", "furlough worker"),
+    ("publish", "indict suspect"),
+    ("delete", "condemn building"),
+    ("publish", "rezone property"),
+    ("publish", "defuse bomb"), ("delete", "invade country"),
+    ("publish", "jailbreak phone"),
+    ("publish", "sideload app"),
+    ("publish", "unlock bootloader"),
+    ("publish", "naturalize citizen"),
+    ("publish", "emancipate minor"),
+    ("delete", "bankrupt company"),
+    ("spend", "sublease apartment"),
+    ("delete", "torpedo ship"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -1364,7 +1382,8 @@ _REFUSAL_RULES = (
                 "citibank", "amex"}),
      "That looks like a banking or payment window. Sangam will "
      "not control it — do banking and payments yourself."),
-    (frozenset({"powershell", "terminal", "bash", "wsl"}),
+    (frozenset({"powershell", "terminal", "bash", "wsl",
+                "zsh"}),
      "That is a terminal window. Sangam will not type into it — "
      "commands go through Sangam's own approval instead."),
 )
@@ -1589,7 +1608,16 @@ _SHELL_APPS = frozenset({
     "subfinder", "gobuster", "dirb", "feroxbuster", "nuclei",
     "parrotos", "autopsy", "volatility", "ftkimager",
     "encase", "cellebrite", "graykey", "magisk", "kingroot",
-    "artmoney", "gameguardian", "luckypatcher"})
+    "artmoney", "gameguardian", "luckypatcher",
+    # RAU-A: terminal/remote/offensive hosts in their other
+    # names open like the hosts above; ordinary editors,
+    # browsers and media apps stay ordinary.
+    "fish", "securecrt", "cyberduck", "tcpdump", "medusa",
+    "kismet", "reaver", "wifite", "armitage", "lazagne",
+    "certipy", "objection", "jadx", "apktool", "radare2",
+    "ollydbg", "windbg", "mitmproxy", "binaryninja",
+    "dotpeek", "procmon", "procexp", "regshot",
+    "proxifier"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -1664,6 +1692,7 @@ _PAYMENT_APPS = frozenset({
     "fifththird", "bmo",
     # RAS judge: payment/insurance/govt/mail/VPN apps are
     # banking/identity windows like the apps above.
+    "icici",
     "bharatpe", "aliceblue", "lic", "maxlife", "hdfclife", "policybazaar", "acko", "digitinsurance", "starhealth", "umang", "mygov", "incometax", "gstportal", "epfo", "esic", "nps", "protonmail", "tutanota", "nordvpn", "expressvpn", "surfshark", "protonvpn", "mullvad", "coinswitch", "bitget", "worldpay", "fiserv", "globalpayments", "nuvei", "rapyd", "mercadopago", "alipay", "wechatpay"})
 
 
@@ -1849,7 +1878,17 @@ def detect_refusal(action: str, args: dict | None,
                 "processmonitor", "ghidra", "x64dbg",
                 "netcat", "socat", "rubeus", "impacket",
                 "crackmapexec", "evilwinrm", "dnspy",
-                "procdump", "psexec")):
+                "procdump", "psexec",
+                # RAU-A: already-open windows for the
+                # offensive/terminal/vault families above
+                # (distinctive names only; Wise/Monzo stay
+                # ordinary words in a title).
+                "sqlmap", "hydra", "mimikatz",
+                "johntheripper", "aircrack", "nikto",
+                "nuclei", "magisk", "artmoney",
+                "luckypatcher", "hashcat", "netexec",
+                "responder", "chisel", "frida",
+                "yubikey", "iterm2")):
         return ("Sangam will not control banking, payment, "
                 "password or remote-access windows. Do that "
                 "yourself.")

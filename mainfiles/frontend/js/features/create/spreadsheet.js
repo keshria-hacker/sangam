@@ -2013,6 +2013,15 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
 
   function printSheet() {
     const current = sheet();
+    // RAU-D: printing an empty sheet opened a blank page in
+    // silence; exports refuse empty plainly.
+    const hasWords = Object.values(current.cells || {}).some(
+      (cell) => String(cell?.v ?? '').trim() || cell?.note || cell?.link);
+    if (!hasWords && !(current.charts || []).length) {
+      statusEl.textContent = 'There is nothing to print yet — '
+        + 'write something in the sheet first. No print window was opened.';
+      return;
+    }
     const values = evaluateWorkbook(wb)[sheetIdx];
     const refs = Object.keys(current.cells);
     const usedRow = refs.length
@@ -2108,6 +2117,25 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       try { return chartSvg(chartData(wb, sheetIdx, chart)); }
       catch { return ''; }
     }).join('');
+    // RAU-D: print covers only this sheet and drops cell
+    // notes/links — that was silent, so the page passed as
+    // the whole workbook. Name what is left out, in print.
+    const otherSheets = wb.sheets.filter((s) => s !== current)
+      .map((s) => s.name);
+    const notedCells = Object.values(current.cells || {})
+      .filter((cell) => cell?.note || cell?.link).length;
+    const leftOut = [
+      otherSheets.length
+        ? `the other sheet${otherSheets.length === 1 ? '' : 's'} `
+          + `(${otherSheets.join(', ')})` : '',
+      notedCells
+        ? `cell notes and links on ${notedCells} `
+          + `cell${notedCells === 1 ? '' : 's'}` : '',
+    ].filter(Boolean);
+    const printNote = leftOut.length
+      ? `<p>Not in this print: ${escapeHtml(leftOut.join('; '))}. `
+        + 'Export as Excel or PDF for the whole workbook.</p>'
+      : '';
     const win = window.open('', '_blank');
     if (!win) {
       statusEl.textContent = 'The print window was blocked — allow pop-ups for Sangam, or Export as PDF.';
@@ -2122,7 +2150,7 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       th{background:#F3EDE0} td.num{text-align:right}
       thead{display:table-header-group} figure{margin:18px 0}
       @page{margin:14mm} @media print{body{margin:0}}
-      </style></head><body><h1>${escapeHtml(current.name)}</h1>${tables}${charts}
+      </style></head><body><h1>${escapeHtml(current.name)}</h1>${tables}${charts}${printNote}
       </body></html>`);
     // FIX6-SEC: no inline script in the print document (it
     // inherits this page's CSP); the opener arms print itself.

@@ -181,7 +181,7 @@ def test_podcast_render_download_named():
     podcast = _read("js/features/polish/polish.js")
     render = podcast.split("[data-pod-render]")[1]
     assert "Downloaded ${base}.${format}" in render
-    assert "earlier" in render.split("Downloaded ${base}")[1][:400]
+    assert "earlier" in render.split("Downloaded ${base}")[1][:700]  # RAU-D widened: bed/format picks named too
 
 
 def test_slides_delete_confirms_guarded():

@@ -514,6 +514,14 @@ export async function renderWritingStudio(bodyEl) {
       const data = await (await apiPost('/writing/citation', {
         title, authors, year, venue, type,
       })).json();
+      // RAU-D: an empty citation showed a blank result whose
+      // Copy BibTeX copied nothing and said a plain "Copied"
+      // (rewrite/comments twins, RAT-D).
+      if (!String(data.bibtex || '').trim()) {
+        citeWatcher.snapshot = null;
+        out.innerHTML = '<p class="team-error">The citation came back empty, so there is nothing to copy. Your words are unchanged — try again.</p>';
+        return;
+      }
       out.innerHTML = `
         <pre class="writing-output writing-code">${escapeHtml(data.bibtex)}</pre>
         <div class="writing-actions">

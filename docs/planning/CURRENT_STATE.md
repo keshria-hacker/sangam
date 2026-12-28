@@ -1,5 +1,241 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AU seam complete, local only,
+no file/push/merge: lanes A-F + independent judge merged
+serially; owner target: file at 5,100 commits, fixing
+continues, no package before target -- A floors/refusal/
+MCP/secret/Auto/paired-skill doors/restore approval
+gate; B closing-quote/bullet paste, plain labels, draft
+front-eviction fix, settings guides, shared Show/Hide;
+C preview/hiding/review-binding/robots/fix-verify/
+trackers; D create stale/download/draft-secret honesty;
+E plain spellings born-off IST never-auto-send + 3
+pre-existing fix28 failures fixed truthfully (all stale
+pins: media exact counts, fade comment rename, search.js
+lazy); F coarse/AA/colour-vision/settings/CSS deferred;
+judge benign stranger variants + RAP urlopen re-pin).
+Seam evidence final tree: RAU A-F+judge+fix28 five files
++RAP judge 120 passed isolated, docs-drift 3 passed,
+browser release exact CI EXIT 0 562 PASS (picker timeout
+flake first run, rerun green; fixtures copied from RAT
+seam after CDN 403), PoC changed-files PASS no new HIGH
+(74 files, 2 known baseline), secret grep 0, first-load
+420,989/455,000 B gz (34,011 headroom, budget
+unchanged). Residuals: dynamic-name judging name-based
+with per-call approval; shell/code unconfined under
+Always stated in UI; Windows GUI/controller, live
+provider/mailbox/media/mic, real phone/screen-reader,
+owner laptop, CI green post-push; gate not passed, not
+perfect.
+
+Updated 2026-12-28 (Round AU independent judge, local
+`rau/judge`, merged seam `99e7aca7f`; no file/push/merge;
+benign surfaces only): fresh stranger variants fixed
+failing-first (test_rau_judge 7 failed-first then 7
+passed; RAU A-F + RAP judge 66 passed isolated, RAT/RAS/
+RAQ/RAR B/C/E/F neighbours 129 passed + 1 RAT-E pin
+respected — "check for updates" stays ambiguous — then
+judge+RAT-E 12 passed) — paste labels (sangam username
++ page mirror, otp code reset/one-time, bracketed code
+label, my-server/lm-studio gateway), settings guides
+(voice note/shopping list/lyrics, QR generator/coin
+toss/dice), automation first-of-month triggers born off
+(IST 9am = 03:30 UTC, undo restores OFF) + show-briefing
+actions, calendar mon-fri, life paid/salary/earned +
+INR amounts, email draft comma/bullet/bracket recipients
+(never auto-sends), conversation/folder/original
+downloads never save a 200 error page, draft newest
+words kept mid-list, preview mailto recipient named +
+compound query secrets redacted, robots Request-rate
+space list, fix-verify line-of/file-label. Truthful
+re-pins: RAP-judge urlopen now asks (RAS judge
+supersession, requests.get ordinary), RAU-F boot 37 /
+first-load pins; first-load 420,978 -> 420,989/455,000 B
+gz (+11 username mirror, 34,011 headroom, budget
+unchanged), AGENTS + 21 pins re-pinned. Rejects in test
+docstring. Gate not passed, not perfect; Windows/live/
+phone/laptop owed.
+Updated 2026-12-28 (Round AU lane A, local `rau/a`,
+base RAT seam `d297cf414`; no file/push/merge): fresh
+stranger variants fixed failing-first (test_rau_a 9
+failed-first then 9 passed; RAT A/judge + RAS A/judge +
+RAR A neighbours 41 passed isolated incl. rau 50) —
+dynamic/joined quarantine/hospitalize/sterilize/
+liquidate/collect-debt/furlough/indict/naturalize/
+condemn/rezone/defuse/invade/shut-down/jailbreak/
+sideload family asks every time (noun views ordinary),
+shell sudo/su/suspend/radio-off/sfdisk/wevtutil/
+kubectl-autoscale/ansible-shell/vault-write/registry-
+repoint and code bulk-ORM/knex/redis/search-vector/
+setuid/Function/string-timer/Worker spellings ask
+(netsh advfirewall show, git tag/commit, notify-send
+stay ordinary), browser/computer labels aligned,
+refusal ICICI/fish/SecureCRT/offensive apps + already-
+open SQLMap/Hydra/Mimikatz/zsh/iTerm2/YubiKey windows
+(Wise/Monzo titles ordinary), MCP aadhar/pan-card/
+set-cookie/hmac/ifsc/upi/cc/visa-no/licence/birthdate
+query + GIT_DIR/UV-index env refused and aadhar/UPI/
+routing/licence/vehicle/income display scrubbed
+(env API keys stay allowed), paired skill-pack pin +
+skill bootstrap doors refused like a PAT (media
+approve/plan decide ordinary), restore restores a
+weakened approval gate (requireApproval/threshold;
+default-on switches stay), secret stores (Ethereum
+keystore/Authy/glab/jfrog/pip/conda/Jupyter/remmina/
+PuTTY/WinSCP/.kdb/agilekeychain/opvault/cloud-CLI)
+closed and public chain/fullchain/ssh-public-key
+readable, Auto triton/mistral-rs/rwkv-runner/
+ktransformers known-free + attachment/transcript/
+subtitle/ocr documents need (table/email/note and
+EventSource/insertAdjacentHTML stay ordinary per
+RAS/RAR pins). No frontend change, first-load
+unchanged 420,573/455,000 B gz (34,427 headroom,
+budget unchanged). Honest rejects in test docstring.
+Gate not passed, not perfect; Windows/live/phone/
+laptop owed.
+Updated 2026-12-28 (Round AU lane B, local `rau/b`, base
+RAT seam `d297cf414`; no file/push/merge): closing-quote
+(’value’/”value”) + bullet-no-space wrapping and plain
+labels (member/account-id/sign-in-id, password-code/
+reset-pin/temporary-password, client secret, host/base/
+connection/custom/gateway-link/proxy, folder-address/
+selected/working-directory/storage/files, one-time-pin/
+google/two-step/login-pin, pairing-number/connection/
+device-pin) across login/forgot/reset/setup/provider/
+gateway/folder/one-time/pair surfaces with page mirrors,
+refusals still on cleaned values, cleaning before caps;
+draft cap never evicts the protected newest draft wherever
+it sits in its list (front-of-list eviction fixed, oldest
+unprotected words go first); settings glasses/spectacles
+synonyms + blank/white-screen/stuck, send-photo/file,
+excel/spreadsheet/word, diary guides, earphones/hearing
+terms; sign-in/reset password boxes on the shared
+Show/Hide + Caps Lock helper (RAF-B pin re-pinned
+truthfully). test_rau_b 7 failed-first then 7 passed;
+RAU-B + RAG-RAT B + RAF-B + fix17 neighbours 84 passed
+isolated; Chromium desktop+390px PASS (44px Show toggle,
+value kept, Caps Lock note, no overflow); first-load
+420,573 -> 421,455/455,000 B gz (+882, shared helper now
+eager, 33,545 headroom), pins + AGENTS re-pinned. Gate not
+passed, not perfect; Windows/live-provider/phone/laptop
+proof still owed.
+Updated 2026-12-28 (Round AU lane C, local `rau/c`, base
+RAT seam `d297cf414`; no file/push/merge; defensive only):
+fresh stranger variants fixed failing-first (test_rau_c
+9 failed-first then 11 passed; + RAT-C/judge + RAS-C/
+RAR-C/RAQ-C 69 passed isolated, RAO-C/RAR-judge/RAP-C/
+RAN-C/RAL-C 51 passed, RAK-C/RAI-C/RAH-C/RAG-C/RAS-judge/
+RAQ-judge 69 passed; 1 pre-existing RAP-judge urlopen
+failure verified on the base, untouched) — preview
+and/+-joined addresses with slashes, joined markup links,
+srcset/ping every candidate, api.whatsapp phone/t.me
+channel/geo q/intent package recipients, numeric-IP and
+bracketed mapped-IPv6 hosts, vpa/demat/broker/nominee/
+ctc/emi/itr/form16/pension/gratuity query secrets,
+tribe/ethnicity/race/gender/disease/doctor/patient-id/
+bank-name/billing-address/latitude identity values;
+fill-plan webhook/political/union/cibil/mortgage/
+attorney/keypair/csrf/kerberos, vault/gate/locker/
+keypad/combination codes, pattern-lock/fido-key,
+legal-case/sexual-orientation/immigration-status/
+credit-limit/address twins, autocomplete/id/hint/
+helpText/aria-describedby labels; browser review
+id/class/data-action/formaction/onclick/Post labels
+consequential, plan hash binds href/formaction/label
+and type field label, consumed once; robots
+{Sangam}/<Sangam> group, Request-rate list without
+space; fix-verify [10]/[10-20] range suffix,
+above/previous/file/filename/path placeholders,
+known+placeholder baseline not verified-fixed; tracker
+popads/popcash/hilltopads/clickadu/juicyads/infolinks/
+skimresources/viglink/cxense/richrelevance/nosto/
+glassbox/decibel/pushalert/izooto/truepush/pushnami/
+gravitec/hsforms/hs-banner/usemessages/microsoft-RUM/
+exacttarget/whos.amung/clustrmaps/flagcounter/histats/
+sitemeter hosts; batch canonical host/page dedupe and
+SSRF Python/driver agreement pinned, paired/PAT
+authority/export doors refused with canonical spellings
+pinned. No frontend change, first-load unchanged
+420,573/455,000 B gz (34,427 headroom, budget
+unchanged). Rejects/residuals in test docstring. Gate
+not passed, not perfect; Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AU lane D, local `rau/d`, base
+RAT seam `d297cf414`; no file/push/merge): create
+journeys fresh variants fixed failing-first (test_rau_d
+13 failed-first then 13 passed; neighbours RAT/RAS D +
+RAT judge + RAE/RAJ/RAK/RAN D 91 passed with 2 pins
+re-pinned truthfully — RAT podcast window widened for
+bed/format naming, stale roundx first-load pin
+425,103 -> 420,573) — writing empty citation refused;
+guarded/data downloads never save a 200 HTML/JSON error
+page; motion template, diagram open/import/chip/chooser,
+research review-plan (snapshot-first), document
+load-latest/restore/template-preview confirms guarded
+before they open; diagram source download names its
+file; kept link/service-address drafts strip the secret
+part (?api_key=/?token=/user:pass@) with a plain warning;
+media local-edit + podcast script keep-failures warned;
+podcast download names earlier bed/format picks; empty
+document/sheet print refused, sheet print names other
+sheets + cell notes/links left out. Poster checked, no
+change needed. First-load unchanged 420,573/455,000 B
+gz (34,427 headroom, budget unchanged; changed files
+are lazy surfaces). Residuals: fix17 mask/index tests
+failed/errored on /dev/shm space in the neighbour run
+(unrelated backend, first-load pin passed); Windows
+GUI, live provider/media/mic, real phone/laptop, CI
+green post-push owed; gate not passed, not perfect.
+Updated Round AU lane E (2026-12-28, local `rau/e`, base RAT
+  seam `d297cf414`; no file/push/merge): the 3
+  pre-existing fix28 failures AT left untouched fixed
+  truthfully — all three stale pins, no code defect, no
+  safety check weakened: (1) media-history pinned the
+  old capped-at-500 window Round T-C deliberately
+  replaced with exact counts/paging (re-pinned exact
+  1200/600, oldest findable, offset passed as FastAPI
+  would); (2) fade CSS comment renamed FIX28-A/PPT10,
+  rules unchanged in eager style.css; (3) search.js
+  deliberately lazy since RAE-F sidebar split (pinned
+  out of eager + lazy wiring checked). Fresh plain
+  spellings beyond AT fixed failing-first (test_rau_e
+  5 failed-first then 5 passed; rau_e+fix28 59 passed
+  isolated, RAT/RAS/RAQ E + RAT judge neighbours 22
+  passed): triggers on-mondays/o'clock/each-morning/
+  1st-of-the-month/time-first-morning, actions show
+  briefing/do a backup/dependency updates/message in
+  chat, sections upcoming events/today's schedule/my
+  agenda/action needed/things to do/my to-do list,
+  calendar every-second/alternate weekday + each
+  fortnight, goal/task work-in-progress/to-be-done +
+  most/not important, life spent/received/buy/saved
+  places + 500/-/rupees amounts, draft angle/name-
+  bracket/semicolon recipients. Born off, IST 9am =
+  03:30 UTC, email never auto-sends, undo restores
+  OFF, misspelt/repeated keys refuse saving nothing.
+  No frontend change, first-load unchanged. Gate not
+  passed, not perfect; Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AU lane F, local `rau/f`, base
+RAT seam `d297cf414`; no file/push/merge): coarse floors
+(channel event labels 20, Ask-other-models labels 25.3,
+Tune sampling numbers 38.8, plan-step comment 38.8,
+measured Chromium coarse 360/768/1280), external-link
+glyph opacity .5->.75 (2.77:1 light, now AA both themes),
+colour-vision token-counter warning/danger border-style
+cues eager at first paint + AA all palettes, settings
+guides (video editing/reels/thumbnail/logo, pdf merge/
+split/compress/passport photo/resize, shayari/suvichar/
+meme/stylish, debate/current affairs/gk), artifact-pages/
+files/privacy/artifact-filters CSS deferred to surfaces
+(hidden guard eager), boot request count pinned (36 eager
+files). test_rau_f 5 failed-first then 7 passed; RAU-F +
+RAT/RAS/RAR/RAQ/RAM/RAP/RAO-F 50 passed isolated, speed
+neighbours 15 passed; 1 stale RAM-F pin + 21 first-load
+pins re-pinned truthfully. First-load
+420,573 -> 420,096/455,000 B gz (477 B reclaimed, 34,904
+headroom, budget unchanged), AGENTS re-pinned. Residuals:
+Windows GUI/controller, live provider/mailbox/media/mic,
+real phone/screen-reader, owner laptop, CI green
+post-push; gate not passed, not perfect.
 Updated 2026-12-28 (Round AT seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner approved blocked sangam-rai-d/raj-c/
