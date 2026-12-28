@@ -54,6 +54,16 @@
   delays, fix-verify honesty, paired audit/provider/
   ledger doors, tracker hosts, browser-review label
   fields bound/consumed once; batch/SSRF pinned.
+- Round AS lane D (2026-12-28, local `ras/d`, base RAR
+  seam `4440ebd1a`; no file/push/merge): create journeys
+  fresh variants fixed failing-first (test_ras_d 16
+  failed-first then passed; RAS-D + RAQ-D + RAP-D 33
+  passed isolated) — writing copy label, data confirm
+  cancel, motion send ownership, diagram IR source/brand,
+  poster deciding edits/pick, research approve picks/
+  clarify hint, media/podcast delete/draft/refresh/render
+  download, slides undo naming, document delete guard,
+  sheet import retry key. Gate not passed, not perfect.
 - Round AR seam (2026-12-28, local only, no
   file/push/merge): lanes A/C/F + judge merged serially,
   B/D/E classifier-blocked (sangam-rar-b/d/e, zero

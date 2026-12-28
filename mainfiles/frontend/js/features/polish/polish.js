@@ -556,6 +556,10 @@ export async function renderPodcastSection(container) {
     });
   }
   async function refreshList(selectId) {
+    // RAS-D: read the pick before replacing the options —
+    // afterwards list.value is the first episode, and refresh
+    // loaded it over the current one.
+    const chosenBefore = list.value;
     const data = await (await apiGet('/podcasts')).json();
     if (!wrap.isConnected) return;
     const episodes = data.episodes || [];
@@ -567,7 +571,7 @@ export async function renderPodcastSection(container) {
     }) : [new Option('No episodes yet — create one above', '')]));
     list.disabled = !episodes.length;
     list.title = episodes.length ? '' : 'Create an episode above first';
-    const target = selectId || list.value;
+    const target = selectId || chosenBefore;
     if (target) { list.value = target; await loadEpisode(target); }
   }
   list.addEventListener('change', async () => {
@@ -649,7 +653,9 @@ export async function renderPodcastSection(container) {
       return;
     }
     if (!await confirmDiscardScript()) return;
-    saveExtraDraft('podcast-script', null);
+    // RAS-D: the kept draft was deleted before the call, so a
+    // failed generation lost those edits on reload. Clear it
+    // only once the new script has actually arrived.
     const submittedScript = scriptBox.value;
     status.textContent = 'Writing the script…';
     const model = wrap.querySelector('[data-pod-model]').value.trim();
@@ -658,6 +664,7 @@ export async function renderPodcastSection(container) {
       const result = await (await apiPost(`/podcasts/${current.id}/script/generate`,
         { model, idempotency_key: intentKey(scope) })).json();
       settleIntent(scope);
+      saveExtraDraft('podcast-script', null);
       const typedWhileGenerating = scriptBox.value;
       showEpisode(result.episode);
       if (typedWhileGenerating !== submittedScript) {
@@ -732,6 +739,16 @@ export async function renderPodcastSection(container) {
       markInvalid(scriptBox);
       return;
     }
+    // RAS-D: capture the episode/picks the render is for —
+    // reading them after the confirm let changes made while
+    // deciding join unnamed, and the finished audio had no
+    // download and said a plain "rendered" over newer edits.
+    const renderEpisodeId = current.id;
+    const renderTitle = current.title || 'episode';
+    const submittedBox = scriptBox.value;
+    const submittedSaved = savedScript;
+    const musicBed = wrap.querySelector('[data-pod-bed]').value;
+    const format = wrap.querySelector('[data-pod-format]').value;
     if (scriptDirty() && !await showConfirmDialog({
       title: 'Render the saved script?',
       message: 'The script box has unsaved edits, and rendering uses '
@@ -742,9 +759,8 @@ export async function renderPodcastSection(container) {
     })) return;
     status.textContent = 'Rendering audio…';
     try {
-      const response = await apiFetch(`/podcasts/${current.id}/render`, { method: 'POST',
-        body: JSON.stringify({ music_bed: wrap.querySelector('[data-pod-bed]').value,
-          format: wrap.querySelector('[data-pod-format]').value }) });
+      const response = await apiFetch(`/podcasts/${renderEpisodeId}/render`, { method: 'POST',
+        body: JSON.stringify({ music_bed: musicBed, format }) });
       const blob = await response.blob();
       // RAJ-D: an empty audio reply showed a player and
       // "Episode rendered." — refuse it plainly instead.
@@ -753,13 +769,29 @@ export async function renderPodcastSection(container) {
           'The audio came back empty, so nothing was rendered. '
           + 'Try rendering again.');
       }
+      const url = URL.createObjectURL(blob);
       const audio = document.createElement('audio');
       audio.controls = true;
-      audio.src = URL.createObjectURL(blob);
-      wrap.querySelector('[data-pod-audio]').replaceChildren(audio);
-      status.textContent = 'Episode rendered.';
+      audio.src = url;
+      const base = String(renderTitle).trim()
+        .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+        .replace(/^-+|-+$/g, '') || 'episode';
+      const link = document.createElement('a');
+      link.className = 'media-download-link';
+      link.href = url;
+      link.download = `${base}.${format}`;
+      link.textContent = 'Download episode audio';
+      wrap.querySelector('[data-pod-audio]').replaceChildren(audio, link);
+      const earlier = scriptBox.value !== submittedBox
+        || savedScript !== submittedSaved
+        || current?.id !== renderEpisodeId
+        || wrap.querySelector('[data-pod-bed]').value !== musicBed
+        || wrap.querySelector('[data-pod-format]').value !== format;
+      status.textContent = earlier
+        ? 'Episode rendered. It holds the earlier saved script and picks — your newer changes are not heard. Save and render again for the words now on screen.'
+        : 'Episode rendered.';
     } catch (error) {
-      status.textContent = `Render failed honestly: ${error.message} The script is unchanged.`;
+      status.textContent = `Render failed honestly: ${error.message} Nothing was downloaded. The script is unchanged.`;
     }
     });
   });

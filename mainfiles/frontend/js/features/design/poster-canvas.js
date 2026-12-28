@@ -1543,10 +1543,12 @@ export async function renderPosterSection(bodyEl) {
     const select = $('[data-poster-open-list]');
     const retry = $('[data-poster-open-retry]');
     const note = $('[data-poster-open-note]');
-    const chosenBefore = select.value;
     try {
       const data = await (await apiGet('/artifacts?type=poster&limit=50')).json();
       if (!bodyEl.isConnected) return;
+      // RAS-D: read the pick after the fetch — a pick made
+      // while refreshing was restored over by the older one.
+      const chosenBefore = select.value;
       if (!Array.isArray(data.artifacts)) throw new Error('bad posters answer');
       const posters = data.artifacts.filter((p) => p && typeof p === 'object' && p.id != null)
         .map((p) => ({ ...p, title: String(p.title || 'Untitled poster') }));
@@ -1664,9 +1666,11 @@ export async function renderPosterSection(bodyEl) {
       showToast({ type: 'info', title: 'Save a poster first, then it appears here' });
       return;
     }
-    if (!(await confirmDiscard('open another poster'))) return;
+    // RAS-D: snapshot before the confirm, so edits typed
+    // while deciding get the discard choice below too.
     const beforeJson = designJson();
     const beforeTitle = title;
+    if (!(await confirmDiscard('open another poster'))) return;
     setOpBusy(true);
     try {
       const data = await (await apiFetch(`/artifacts/${encodeURIComponent(id)}`)).json();
@@ -1714,7 +1718,16 @@ export async function renderPosterSection(bodyEl) {
 
   $('[data-poster-new]').addEventListener('click', async () => {
     if (opBusy) return;
+    // RAS-D: edits typed while the discard confirm was open
+    // were discarded with the page it named.
+    const beforeJson = designJson();
+    const beforeTitle = title;
     if (!(await confirmDiscard('start a new poster'))) return;
+    if (designJson() !== beforeJson || title !== beforeTitle) {
+      showToast({ type: 'info',
+        title: 'Your poster changed while you were deciding, so it was kept.' });
+      return;
+    }
     designEpoch += 1;
     design = starterDesign('announcement', preset);
     artifactId = null;
