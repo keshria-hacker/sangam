@@ -2959,6 +2959,14 @@ _PAIRED_REFUSALS = (
     (frozenset({"DELETE"}), re.compile(
         r"^/eval-suites/[^/]+/cases/[^/]+$"),
      "delete evaluation cases"),
+    # RAO-C: adding cases (direct or from feedback) and
+    # creating/drafting proposals rewrite the same
+    # attestation record; reading and creating a suite
+    # stay ordinary.
+    (_MUT, re.compile(
+        r"^/eval-suites/[^/]+/(cases(/from-feedback)?|"
+        r"proposals(/draft-from-failures)?)$"),
+     "add evaluation cases or proposals"),
 )
 
 

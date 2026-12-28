@@ -123,6 +123,8 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # fingerprint stay readable: after_fingerprint is undo
     # bookkeeping, and redacting it broke undo conflict checks.
     "kerberos", "keytab",
+    # RAO-C: ein (employer tax id) rode verbatim, like ssn.
+    "ein",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -362,7 +364,10 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "deviceserial", "vinnumber",
                       "chassisnumber", "enginenumber",
                       "vehiclenumber", "licenseplate",
-                      "licenceplate")
+                      "licenceplate",
+                      # RAO-C: esim/sim codes and employer_id
+                      # (the EIN twin) rode verbatim.
+                      "esimcode", "simcode", "employerid")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -665,23 +670,47 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # RAN judge: a markdown link ([click](url)) and a
         # chat link (<url|label>) name their destination —
         # under an unlisted key both hid behind a long sibling.
-        markdown = re.fullmatch(r"\[[^\]]*\]\((\S+)\)", text)
-        if markdown:
-            text = markdown.group(1)
-        chat = re.fullmatch(r"<(\S+)\|[^>]*>", text)
-        if chat:
-            text = chat.group(1)
-        # RAL judge: backtick/brace wrapping is a spelling,
-        # like the quote/bracket wraps RAL-C unwrapped.
-        # RAN-C: angle/quote/paren wraps under an unlisted key
-        # and **/__/~~ emphasis wraps hid the same way.
-        for wrap in ("**", "__", "~~"):
-            if len(text) > 2 * len(wrap) and text.startswith(wrap) \
-                    and text.endswith(wrap):
-                text = text[len(wrap):-len(wrap)].strip()
-        if len(text) > 2 and text[0] in "`{<\"'(" \
-                and text[-1] in "`}>\"')":
-            text = text[1:-1].strip()
+        # RAO-C: image markdown (![alt](url)), [url] brackets,
+        # single */_/~ emphasis and stacked wraps (**[url]**,
+        # [[url]]) hid the same way; unwrap repeatedly. A
+        # bracketed IPv6 host is not a wrap — [ ] only unwrap
+        # around an address spelling.
+        for _ in range(4):
+            markdown = re.fullmatch(
+                r"!?\[[^\]]*\]\((\S+)\)", text)
+            if markdown:
+                text = markdown.group(1)
+                continue
+            chat = re.fullmatch(r"<(\S+)\|[^>]*>", text)
+            if chat:
+                text = chat.group(1)
+                continue
+            # RAL judge: backtick/brace wrapping is a spelling,
+            # like the quote/bracket wraps RAL-C unwrapped.
+            # RAN-C: angle/quote/paren wraps under an unlisted
+            # key and **/__/~~ emphasis wraps hid the same way.
+            unwrapped = False
+            for wrap in ("**", "__", "~~", "*", "_", "~"):
+                if len(text) > 2 * len(wrap) \
+                        and text.startswith(wrap) \
+                        and text.endswith(wrap):
+                    text = text[len(wrap):-len(wrap)].strip()
+                    unwrapped = True
+                    break
+            if unwrapped:
+                continue
+            if len(text) > 2 and text[0] == "[" \
+                    and text[-1] == "]" and (
+                        "://" in text[1:-1]
+                        or text[1:-1].lower().startswith(
+                            ("www.", "mailto:"))):
+                text = text[1:-1].strip()
+                continue
+            if len(text) > 2 and text[0] in "`{<\"'(" \
+                    and text[-1] in "`}>\"')":
+                text = text[1:-1].strip()
+                continue
+            break
         if not text:
             return False
         # RAN-C: several exact addresses joined by space, tab,
@@ -889,19 +918,38 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # RAL-C: a wrapped address (<https://...>,
                 # [text](https://...), quoted/parenthesised)
                 # read "(address unreadable)" — unwrap to the
-                # address it names.
-                markdown = re.fullmatch(
-                    r"\[[^\]]*\]\((\S+)\)", cleaned)
-                if markdown:
-                    cleaned = markdown.group(1)
-                # RAN-C: **/__/~~ emphasis wraps read unreadable.
-                for wrap in ("**", "__", "~~"):
-                    if len(cleaned) > 2 * len(wrap) \
-                            and cleaned.startswith(wrap) \
-                            and cleaned.endswith(wrap):
-                        cleaned = cleaned[len(wrap):-len(wrap)]
-                if cleaned[:1] in "<\"'(`{":
-                    cleaned = cleaned.strip("<>\"'()`{}")
+                # address it names. RAO-C: image markdown,
+                # [url] brackets, single */_/~ emphasis and
+                # stacked wraps read unreadable too; unwrap
+                # repeatedly (a bracketed IPv6 host keeps its
+                # brackets — [ ] only unwrap around ://).
+                for _ in range(4):
+                    markdown = re.fullmatch(
+                        r"!?\[[^\]]*\]\((\S+)\)", cleaned)
+                    if markdown:
+                        cleaned = markdown.group(1)
+                        continue
+                    # RAN-C: **/__/~~ emphasis wraps.
+                    unwrapped = False
+                    for wrap in ("**", "__", "~~", "*", "_", "~"):
+                        if len(cleaned) > 2 * len(wrap) \
+                                and cleaned.startswith(wrap) \
+                                and cleaned.endswith(wrap):
+                            cleaned = cleaned[
+                                len(wrap):-len(wrap)]
+                            unwrapped = True
+                            break
+                    if unwrapped:
+                        continue
+                    if len(cleaned) > 2 and cleaned[0] == "[" \
+                            and cleaned[-1] == "]" \
+                            and "://" in cleaned[1:-1]:
+                        cleaned = cleaned[1:-1]
+                        continue
+                    if cleaned[:1] in "<\"'(`{":
+                        cleaned = cleaned.strip("<>\"'()`{}")
+                        continue
+                    break
                 # RAN-C: blob:/view-source: wrap a real address;
                 # name its inner host, not "(no site named)".
                 inner = re.match(

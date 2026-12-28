@@ -303,6 +303,9 @@ function isPublicIp(ip) {
     if (first === 0x2002) return false;
     if (first === 0x2001 && (second === 0 || second === 2
         || (second >= 0x10 && second <= 0x2f))) return false;
+    // RAO-C: EID space 2001:5::/32 read public here while
+    // Python's guard refused it — one judgement.
+    if (first === 0x2001 && second === 5) return false;
     if (first === 0x3fff && second <= 0x0fff) return false;
     if ((first & 0xe000) !== 0x2000) return false; // only global unicast 2000::/3
     return true;
@@ -361,6 +364,13 @@ const TRACKER_HOST_SUFFIXES = [
   'intercomcdn.com', 'zdassets.com', 'heapanalytics.com',
   'analytics.pinterest.com', 'pinimg.com',
   'dc.ads.linkedin.com', 'analytics.reddit.com',
+  // RAO-C: more well-known tracker/analytics subresource
+  // hosts that still loaded.
+  'parsely.com', 'optimizely.com', 'crazyegg.com',
+  'inspectlet.com', 'luckyorange.com', 'rollbar.com',
+  'airbrake.io', 'munchkin.marketo.net', 'pi.pardot.com',
+  'contentsquare.net', 'smartlook.com', 'abtasty.com',
+  'kameleoon.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

@@ -25,6 +25,25 @@ passed isolated; neighbours in CHANGELOG. First-load
 423,581/455,000 B gz. Gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AN seam complete, local only, no
+Updated 2026-12-28 (Round AO lane C, local `rao/c`, base
+4c31cbe0d; no file/push/merge; blocked sangam-rai-d/raj-c/
+sangam-ral-a/ral-b/sangam-ram-c untouched): defensive only
+— approval preview unwraps [url]/*url*/_url_/~url~/[[url]]/
+**[url]**/image-markdown destinations and redacts ein/
+esim/sim-code/employer-id; fill plan hides ein, unlock/
+activation/esim/sim codes and decryption-key; batch read
+no longer merges repeated-query-key order or ;path-param
+pages and keys numeric/expanded IP hosts with their plain
+spelling; fix-verify accepts */_/~ wraps, unmatched open
+brackets and :10-20 ranges; paired phone cannot add eval
+cases/proposals; tracker hosts parsely/optimizely/
+crazyegg/inspectlet/luckyorange/rollbar/airbrake/marketo/
+pardot/contentsquare/smartlook/abtasty/kameleoon blocked;
+SSRF driver refuses 2001:5::/32 like Python. test_rao_c 9
+passed, lane-C neighbours 78 passed isolated. Gate not
+passed, not perfect.
+
+Round AN seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c
 untouched -- A controller/agent/MCP/model/file floors;
