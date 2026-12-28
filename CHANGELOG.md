@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round AS lane E (2026-12-28, local `ras/e`, base RAR
+  seam `4440ebd1a`; no file/push/merge; blocked worktrees
+  untouched): life/email/calendar/automations fresh plain
+  spellings fixed failing-first (test_ras_e 5 failed-first
+  then passed; RAS-E + fixed neighbours 82 passed, RAQ/
+  RAP/RAO-E + RAR judge 21 passed isolated) — every/plural
+  @ triggers, plain actions/sections, every-other repeats,
+  noun freq, tues/thurs, refusal-word statuses/life kinds,
+  rs/rupees, display-name recipients, wrapped base64;
+  born off, 9am IST exact, never auto-send, undo off.
+  Stale RAI/RAJ/RAK pins (9 tests found) re-pinned to
+  current truth, none weakened. Gate not passed.
 - Round AR seam (2026-12-28, local only, no
   file/push/merge): lanes A/C/F + judge merged serially,
   B/D/E classifier-blocked (sangam-rar-b/d/e, zero
