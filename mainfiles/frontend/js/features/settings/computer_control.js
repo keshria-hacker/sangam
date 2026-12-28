@@ -274,7 +274,7 @@ export async function renderComputerControlSection(container) {
         view.innerHTML = `
           <p class="settings-hint">${escapeHtml(result.privacy_warning || '')}</p>
           <img alt="Picture of this computer's screen"
-            style="max-width:100%;height:auto;border-radius:8px"
+            style="max-width:100%;height:auto;border-radius:var(--radius-sm)"
             src="data:${escapeHtml(result.mime || 'image/jpeg')};base64,${result.image_base64 || ''}">`;
       } catch (error) { toast(plainError(error), 'error'); }
     });

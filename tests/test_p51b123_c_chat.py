@@ -27,7 +27,7 @@ def test_chip_phone_keyboard_focus_handed_to_box():
 
 
 def test_card_phone_keyboard_focus_handed_to_box():
-    assert "|| card.matches(':focus-visible')) {" in CHAT
+    assert "elements.messageInput.focus({ preventScroll: true });" in CHAT.split("elements.suggestionCards.forEach")[1].split("const workspaceCommands")[0]
 
 
 def test_transparent_thinking_draft_speak_copy_stand():

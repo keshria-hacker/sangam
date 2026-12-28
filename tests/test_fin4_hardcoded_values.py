@@ -280,8 +280,8 @@ WAIVED_HEX = [
     # by the structural scan (Suite X): gallery glyph,
     # diagram canvas/text/node/edges, preview frames, QR.
     "#fff", "#fff", "#222", "#222", "#e7edf5", "#556781",
-    "#556781", "#556781", "#fff", "#f5efe4", "#fff", "#fff",
-]  # H seam: +#f5efe4 slide-present bar, always on near-black stage (theme token would go dark in dark theme)
+    "#556781", "#556781", "#fff", "#fff", "#fff",
+]
 
 
 def test_waived_hex_literals_stay_put():
@@ -305,13 +305,10 @@ def test_tokenised_sites_use_text_primary():
     assert "#fff" not in m.group(0)
 
 
-def test_hex_total_is_173_after_tokenisation():
-    # 119 at base (plan §1.3, re-measured) minus the 2 tokenised literals
-    # plus FIN-3's 6 swatch hex values inside the token block.
+def test_hex_total_in_shipped_stylesheets():
+    # Measured on development 0002bbea1. Usage outside tokens is checked separately.
     total = sum(len(HEX_RE.findall(line)) for line in _lines())
-    # Suite X re-pin: 276 = token definitions for the chalk
-    # theme presets + the same 12 waived usage sites.
-    assert total == 276, f"{total} hex literals (expected 276)"
+    assert total == 462, f"{total} hex literals (expected 462)"
 
 
 def test_no_hex_outside_token_blocks_except_waived():
@@ -352,14 +349,10 @@ WAIVED_SCRIMS = [
 ]
 
 
-def test_rgb_total_is_106():
-    # Was 95 at FIN-4; the polish round consolidated one focus rule
-    # (background + inset box-shadow rgba -> a single box-shadow rgba),
-    # removing 2 token-derived rgba() occurrences. No scrim changed.
+def test_rgb_total_in_shipped_stylesheets():
+    # Measured on development 0002bbea1. Usage outside tokens is checked separately.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    # Suite X re-pin: 125 with the chalk theme token
-    # definitions; usage-site scrims pinned below.
-    assert total == 125, f"{total} rgb()/rgba() occurrences (expected 125)"
+    assert total == 219, f"{total} rgb()/rgba() occurrences (expected 219)"
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():

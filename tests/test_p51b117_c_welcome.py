@@ -36,7 +36,7 @@ def test_copy_label_restores_fixed_original():
 def test_profile_popup_survives_reposition_and_breakpoint():
     assert "const wasShown = popup.classList.contains('show');" in AUTH
     assert "if (!wasShown) popup.classList.remove('show');" in AUTH
-    change = SIDEBAR.split("mobileSidebarLayout.addEventListener('change'")[1]
+    change = SIDEBAR.split("function onSidebarBreakpoint()")[1]
     assert change.index("closeProfilePopup();") < change.index("closeMobileSidebar();")
 
 

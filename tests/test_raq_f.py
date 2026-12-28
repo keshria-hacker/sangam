@@ -77,7 +77,7 @@ def test_coarse_drag_handles_24px_floor():
         assert selector in block, selector
     assert block.count("width:24px") >= 3
     assert "right:-12px" in block  # sheet strip centred
-    assert "margin-inline-start:-12px" in block  # divider centred
+    assert "--handle-offset:calc(var(--handle-width) / -2);margin-inline-start:var(--handle-offset)" in block  # divider centred
     # Poster handles: 16px paint + 14px expansion each side
     # (in stage units) = 44px on screen at any zoom.
     assert ".poster-handle-resize::after" in block
@@ -246,7 +246,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_and_pins_truthful():
     total = _first_load_gz()
-    assert total == 421_494, total  # RBA-B re-pin (budget 455,000, headroom 33,796 B)
+    assert total == 420_933, total  # Centered chat, 455,000 B budget
     assert total <= 455_000  # budget unchanged, never raised
     headroom = 455_000 - total
     agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")

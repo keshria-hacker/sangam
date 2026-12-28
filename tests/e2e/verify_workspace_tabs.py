@@ -1420,8 +1420,64 @@ def verify_offline_banner(page, url):
     expect(banner).to_be_hidden()
 
 
+def verify_centered_chat(page, url):
+    """Use production markup and controllers, without auth or a model."""
+    goto_fixture(page, url)
+    html = (FRONTEND / 'index.html').read_text(encoding='utf-8')
+    page.set_content(re.sub(r'<script\b.*?</script>', '', html, flags=re.S))
+    page.evaluate("""async () => {
+        document.querySelector('#authOverlay').remove();
+        document.querySelector('.app-shell').inert = false;
+        document.querySelector('#surfaceStyles').media = 'all';
+        window.$ = selector => document.querySelector(selector);
+        const chat = await import('/js/features/chat/chat.js');
+        chat.initElements();
+        chat.initChatEvents();
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        (await import('/js/features/sidebar/sidebar.js')).initSidebar();
+        await document.fonts.ready;
+    }""")
+    sidebar = page.locator('#sidebar')
+    for width in (1440, 1280, 901, 390, 1024, 1600):
+        page.set_viewport_size({'width': width, 'height': 850})
+        for direction in ('ltr', 'rtl'):
+            page.evaluate('dir => document.documentElement.dir = dir', direction)
+            toggle = page.locator('#mobileSidebarToggle' if width <= 900 else '#sidebarToggle')
+            for opened in (width >= 1380, width < 1380):
+                expect(toggle).to_have_attribute('aria-expanded', str(opened).lower())
+                page.evaluate("""async () => {
+                    await new Promise(requestAnimationFrame);
+                    await Promise.all(document.querySelector('.app-shell')
+                        .getAnimations({subtree:true}).filter(a => a instanceof CSSTransition)
+                        .map(a => a.finished.catch(() => {})));
+                }""")
+                for selector in ('#composer', '#welcomeScreen h1'):
+                    box = page.locator(selector).bounding_box()
+                    assert abs(box['x'] + box['width'] / 2 - width / 2) <= 1, (width, direction, box)
+                if opened and width < 1380:
+                    expect(sidebar).to_have_attribute('aria-modal', 'true')
+                    expect(page.locator('#sidebarDrawerClose')).to_be_focused()
+                    page.keyboard.press('Escape')
+                    expect(toggle).to_be_focused()
+                else:
+                    toggle.click()
+    page.evaluate("document.documentElement.dir = 'ltr'")
+    page.locator('.welcome-prompts summary').click()
+    card = page.locator('[data-i18n=suggestion_code]').locator('..')
+    card.click()
+    draft = card.get_attribute('data-prompt')
+    expect(page.locator('#messageInput')).to_have_value(draft)
+    for tool in ('create.documents', 'create.image', 'work.code', 'create.design', 'work.automations'):
+        page.locator(f'[data-welcome-tool="{tool}"]').click()
+        assert page.evaluate('tabs.getActiveTabId()') == 'tool-' + tool.split('.')[0]
+        page.evaluate("tabs.switchTab('main')")
+        expect(page.locator('#messageInput')).to_have_value(draft)
+    print('PASS: centred chats, drawer focus, tool navigation and drafts')
+
+
 def verify_sidebar_layout(page, url):
-    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_viewport_size({'width': 1440, 'height': 800})
 
     def mount():
         goto_fixture(page, url)
@@ -1486,7 +1542,7 @@ def verify_sidebar_layout(page, url):
     page.keyboard.press('Escape')
     expect(toggle).to_be_focused()
     expect(page.locator('#sidebar')).to_have_attribute('inert', '')
-    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_viewport_size({'width': 1440, 'height': 800})
     expect(page.locator('#sidebar')).not_to_have_attribute('inert', '')
     expect(handle).to_have_attribute('aria-valuenow', '272')
     page.evaluate("localStorage.removeItem('sangam-sidebar-layout')")
@@ -17080,6 +17136,7 @@ def main():
             verify_history_pagination(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_history_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_chat_workspace_state(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_centered_chat(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_sidebar_layout(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_offline_banner(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_search_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')

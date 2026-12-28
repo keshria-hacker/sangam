@@ -43,11 +43,12 @@ def test_followup_chip_click_hands_focus_to_composer():
     assert "insertFollowUpToInput" in block
 
 
-def test_suggestion_card_send_hands_focus_to_composer():
-    cards = CHAT[CHAT.index("elements.suggestionCards.forEach"):]
-    block = cards[:cards.index("const workspaceCommands")]
-    assert block.index("pointer: fine") < block.index("handleSend();")
-    assert "elements.messageInput?.focus({ preventScroll: true });" in block
+def test_suggestion_cards_prepare_drafts_without_sending():
+    cards = CHAT.split("elements.suggestionCards.forEach", 1)[1].split("const workspaceCommands", 1)[0]
+    assert "handleSend(" not in cards
+    assert "openToolTab(card.dataset.welcomeTool)" in cards
+    assert "dispatchEvent(new Event('input'" in cards
+    assert "elements.messageInput.focus({ preventScroll: true });" in cards
 
 
 def test_rename_input_named_and_focus_returns_to_row():

@@ -115,7 +115,7 @@ check('gibberish still misses', m.searchSettings('zzzzqq').length === 0);
     assert result.returncode == 0, result.stdout + result.stderr
     page = _read("js/features/settings/settings_page.js")
     for term in ("cookies tracking tracker", "permissions permission",
-                 "offline install pwa", "disturb dnd mute",
+                 "offline install download app application pwa", "disturb dnd mute",
                  "['Send feedback'", "['Spellcheck & autocorrect'",
                  "There is no spellcheck switch in Sangam"):
         assert term in page, term
@@ -123,12 +123,13 @@ check('gibberish still misses', m.searchSettings('zzzzqq').length === 0);
 
 def test_drawer_breakpoint_focus_lands_on_visible_toggle():
     src = _read("js/features/sidebar/sidebar.js")
-    seg = src[src.index("mobileSidebarLayout.addEventListener('change'"):]
+    seg = src[src.index("function onSidebarBreakpoint()"):]
     seg = seg[:seg.index("const handle = elements.sidebarResize;")]
     assert "const before = document.activeElement;" in seg
     assert "active.closest?.('[inert]')" in seg
     assert "before && before !== document.body && lost" in seg
-    assert "elements.mobileSidebarToggle : elements.sidebarToggle" in seg
+    assert "visibleSidebarToggle()?.focus()" in seg
+    assert "phoneLayout.matches ? elements.mobileSidebarToggle : elements.sidebarToggle" in src
 
 
 def test_first_load_within_budget():

@@ -92,14 +92,15 @@ def test_close_uninerts_before_restoring_focus():
     close = SIDEBAR[SIDEBAR.index("export function closeMobileSidebar"):]
     close = close[:close.index("\n}\n")]
     assert close.index("applySidebarState();") \
-        < close.index("elements.mobileSidebarToggle?.focus();")
+        < close.index("visibleSidebarToggle()?.focus();")
 
 
 def test_breakpoint_change_never_drops_focus_to_body():
     handler = SIDEBAR[SIDEBAR.index(
-        "mobileSidebarLayout.addEventListener('change'"):]
+        "function onSidebarBreakpoint()"):]
     assert "active.offsetParent === null" in handler
-    assert "elements.sidebar?.hasAttribute('inert') || lost" in handler
+    assert "focusInside && elements.sidebar?.hasAttribute('inert')" in handler
+    assert "before && before !== document.body && lost" in handler
 
 
 def test_design_sliders_announce_shown_words():

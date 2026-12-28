@@ -460,7 +460,7 @@ export async function renderConnectorsSection(container) {
           <span class="provider-label">${escapeHtml(c.label)}</span>
           <span class="provider-state ${c.connected ? 'online' : 'offline'}">${c.connected ? 'Connected' : (c.configured ? 'Ready to connect' : 'Needs client credentials')}</span>
           ${!c.configured && c.setup_hint ? `<span class="settings-hint">${escapeHtml(c.setup_hint)}</span>` : ''}
-          ${!c.configured && c.developer_setup_hint ? `<details class="sg-disclosure"><summary style="min-height:44px">Developer detail</summary><span class="settings-hint">${escapeHtml(c.developer_setup_hint)}</span></details>` : ''}
+          ${!c.configured && c.developer_setup_hint ? `<details class="sg-disclosure"><summary style="min-height:var(--touch-target)">Developer detail</summary><span class="settings-hint">${escapeHtml(c.developer_setup_hint)}</span></details>` : ''}
           ${c.connected ? `<span class="conn-search"><input class="provider-key-input" type="search"
               data-conn-q="${escapeHtml(c.name)}" placeholder="Search ${escapeHtml(c.label)}…"
               aria-label="Search ${escapeHtml(c.label)}">

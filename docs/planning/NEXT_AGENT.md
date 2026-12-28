@@ -1,5 +1,11 @@
 # Sangam — next agent handover
 
+Centered chat follow-up. Run verify_centered_chat and verify_sidebar_layout
+in tests/e2e/verify_workspace_tabs.py for drawer focus, centered geometry
+and draft preservation. Check authenticated tool rendering, translated
+launcher labels and packaged desktop separately. The earlier onboarding
+services used historical code and should not be used as evidence here.
+
 You are continuing Sangam, a local-first, single-person,
 all-in-one AI workspace (chat, agents, code, research,
 documents, design, voice, images, automations). Goal: install

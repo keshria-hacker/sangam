@@ -202,7 +202,7 @@ def test_filters_dialog_fields_stack_vertically():
     used to land in one horizontal row overflowing left — the leftmost
     fields were unreachable by mouse. The override below must outrank
     it, or the "Show archived" checkbox is unclickable."""
-    css = _read("css/style.css")
+    css = _read("css/surfaces.css")
     # FIX26-C: fix22 folded this into the shared :is() field-dialog
     # rule; same outranking grid, new selector spelling.
     assert ".file-preview-dialog:is(.chat-history-filter-dialog" in css

@@ -44,7 +44,12 @@ let historySearchTimer;
 let archivedView = false;
 let historyFilters = {};
 let lastHistoryRender = null; // FIX47-D: identical-render skip
-const mobileSidebarLayout = window.matchMedia('(max-width: 900px)');
+// A default 280px rail and its opposite gutter leave 820px for chat.
+const mobileSidebarLayout = window.matchMedia('(max-width: 1379px)');
+const phoneLayout = window.matchMedia('(max-width: 900px)');
+function visibleSidebarToggle() {
+  return phoneLayout.matches ? elements.mobileSidebarToggle : elements.sidebarToggle;
+}
 const sidebarPreference = 'sangam-sidebar-layout';
 const sidebarMin = 220;
 const sidebarMax = 420;
@@ -95,10 +100,10 @@ function applySidebarState() {
   const open = mobile
     ? Boolean(elements.sidebar?.classList.contains('mobile-open'))
     : sidebarOpen;
-  elements.appShell?.classList.toggle('sidebar-closed', !sidebarOpen);
+  elements.appShell?.classList.toggle('sidebar-closed', mobile || !sidebarOpen);
   elements.sidebar?.toggleAttribute('inert', !open);
-  const label = sidebarOpen ? 'Close sidebar' : 'Open sidebar';
-  elements.sidebarToggle?.setAttribute('aria-expanded', String(sidebarOpen));
+  const label = open ? 'Close sidebar' : 'Open sidebar';
+  elements.sidebarToggle?.setAttribute('aria-expanded', String(open));
   elements.sidebarToggle?.setAttribute('aria-label', label);
   elements.sidebarToggle?.setAttribute('title', label);
   elements.mobileSidebarToggle?.setAttribute('aria-expanded', String(mobile && open));
@@ -153,7 +158,7 @@ export function closeMobileSidebar() {
   elements.sidebarScrim?.classList.remove('show');
   // RJ-E: un-inert before focus restore (inert focus() is a no-op).
   applySidebarState();
-  if (focusInside) elements.mobileSidebarToggle?.focus();
+  if (focusInside) visibleSidebarToggle()?.focus();
 }
 
 // P38-CUSTOMIZE: width/open are per-user server settings;
@@ -193,7 +198,7 @@ function initSidebarLayout() {
       const next = getSetting('sidebarWidth');
       if (Number.isFinite(next) && next !== sidebarWidth) updateSidebarWidth(next);
     }
-    if ((key === 'sidebarStartsOpen' || key === '*') && !mobileSidebarLayout.matches) {
+    if (key === 'sidebarStartsOpen' || key === '*') {
       const next = getSetting('sidebarStartsOpen');
       if (typeof next === 'boolean' && next !== sidebarOpen) {
         sidebarOpen = next;
@@ -201,7 +206,7 @@ function initSidebarLayout() {
       }
     }
   });
-  mobileSidebarLayout.addEventListener('change', () => {
+  function onSidebarBreakpoint() {
     // P51B117-C: close the profile popup first (it floats outside
     // the sidebar across the breakpoint); focus lands truthfully.
     closeProfilePopup();
@@ -216,9 +221,11 @@ function initSidebarLayout() {
         && getComputedStyle(active).position !== 'fixed');
     if ((focusInside && elements.sidebar?.hasAttribute('inert'))
       || (before && before !== document.body && lost)) {
-      (mobileSidebarLayout.matches ? elements.mobileSidebarToggle : elements.sidebarToggle)?.focus();
+      visibleSidebarToggle()?.focus();
     }
-  });
+  }
+  mobileSidebarLayout.addEventListener('change', onSidebarBreakpoint);
+  phoneLayout.addEventListener('change', onSidebarBreakpoint);
 
   const handle = elements.sidebarResize;
   if (!handle || !elements.sidebar) return;
@@ -1461,7 +1468,7 @@ export function initSidebar() {
   });
   elements.mobileNewChat?.addEventListener('click', async function() { if (await newChatGuarded()) closeMobileSidebar(); });
   initSidebarLayout();
-  elements.sidebarToggle?.addEventListener('click', () => setSidebarOpen(!sidebarOpen));
+  elements.sidebarToggle?.addEventListener('click', () => setSidebarOpen(mobileSidebarLayout.matches || !sidebarOpen));
   elements.mobileSidebarToggle?.addEventListener('click', () => {
     setSidebarOpen(!elements.sidebar?.classList.contains('mobile-open'));
   });
@@ -1473,7 +1480,7 @@ export function initSidebar() {
     // P51B100-C: the scrim tap itself moved focus to <body> before
     // this ran, so closeMobileSidebar saw no focus inside the drawer
     // to restore; land on the menu button like every other close.
-    elements.mobileSidebarToggle?.focus();
+    visibleSidebarToggle()?.focus();
   });
   // RJ-E: swipe drawer/scrim toward its edge to close (RTL flips);
   // vertical scroll and taps untouched.
@@ -1492,7 +1499,7 @@ export function initSidebar() {
     const closing = document.documentElement.dir === 'rtl' ? dx : -dx;
     if (closing > 56 && closing > Math.abs(dy) * 1.5) {
       closeMobileSidebar();
-      elements.mobileSidebarToggle?.focus();
+      visibleSidebarToggle()?.focus();
     }
   };
   for (const el of [elements.sidebar, elements.sidebarScrim]) {
@@ -1561,7 +1568,7 @@ export function initSidebar() {
       // the same keypress when this handler registered first.
       e.preventDefault();
       closeMobileSidebar();
-      elements.mobileSidebarToggle?.focus();
+      visibleSidebarToggle()?.focus();
     }
     if (e.key === 'Escape') closeContextMenu();
   });

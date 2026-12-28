@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 421_494, source_gz  # RBA-B re-pin (budget 455,000, headroom 33,796 B)
+    assert source_gz == 420_933, source_gz  # Centered chat, 455,000 B budget
     assert source_gz <= 455_000

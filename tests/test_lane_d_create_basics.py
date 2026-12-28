@@ -96,8 +96,8 @@ def test_image_generate_disabled_says_why():
 
 
 def test_present_counter_readable_on_dark_backdrop():
-    assert ".slide-present-bar{color:#f5efe4" in SURFACES.replace(" ", "") \
-        or "color:#f5efe4" in SURFACES[
+    assert "--presentation-text:#f5efe4" in STYLE
+    assert "color:var(--presentation-text)" in SURFACES[
             SURFACES.index(".slide-present-bar"):][:200]
 
 

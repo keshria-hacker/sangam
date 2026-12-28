@@ -15,7 +15,7 @@ HTML = (FE / "index.html").read_text(encoding="utf-8")
 CHAT_JS = (FE / "js/features/chat/chat.js").read_text(encoding="utf-8")
 SCROLL_JS = (FE / "js/features/chat/autoscroll.js").read_text(
     encoding="utf-8")
-SECTION = CSS[CSS.index("/* FIX12-CHATBOX"):]
+SECTION = CSS[CSS.index("/* FIX12-CHATBOX"):] + (FE / "css/surfaces.css").read_text(encoding="utf-8")
 
 
 def test_scroll_button_floats_above_composer():

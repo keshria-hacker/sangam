@@ -1,5 +1,13 @@
 # Sangam — current state (single source of truth)
 
+Centered chat update on development, based on 0002bbea1. Standalone
+chat stays centered. Below 1380px the sidebar is a temporary drawer.
+Welcome opens five existing tools. Prompt examples fill editable drafts.
+Verified with 109 selected frontend tests, two Chromium fixture checks
+(390–1600px, LTR and RTL), 204 linked modules and the design checker
+(0 failures, 1 existing card-radius warning). First load 420,933 B gz.
+No live provider, desktop packaging or full gate rerun.
+
 Updated 2026-12-28 (Round BA judge, local `rba/judge`,
 base seam `80b5dd967`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_rba_judge 10

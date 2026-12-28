@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+For standalone chat, keep the composer and conversation centered when
+toggling the sidebar. Below 1380px use a temporary drawer. The browser
+regression check is verify_centered_chat in tests/e2e/verify_workspace_tabs.py.
+
 Sangam is a local-first, single-person, all-in-one AI
 workspace: chat, agents, code, research, documents, design,
 voice, images, diagrams and automations in one calm
@@ -138,8 +142,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (421,494 B gz after RBA judge
-   2026-12-28, 33,506 B headroom; never
+   455,000 B gz (420,933 B gz after centered chat,
+   34,067 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

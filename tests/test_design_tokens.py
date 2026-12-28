@@ -99,9 +99,6 @@ REQUIRED_TOKENS = {
 #   #222 / #556781 / #e7edf5 — the diagram SVG content palette
 #     (Mermaid-style node fill/stroke/text), rendered identically in both
 #     themes because the diagram canvas is a white page.
-#   #f5efe4 — slide-present bar text on the theme-independent
-#     rgba(0,0,0,.94) presentation scrim (allowlisted below); a theme
-#     token would go dark-on-black in the dark theme (RK-E).
 HEX_ALLOWLIST = {
     "#fff": (
         "gallery-item-actions", "diagrams-preview", "file-chip-icon",
@@ -110,7 +107,6 @@ HEX_ALLOWLIST = {
     "#222": ("diagrams-preview",),
     "#556781": ("diagrams-preview",),
     "#e7edf5": ("diagrams-preview",),
-    "#f5efe4": ("slide-present-bar",),
 }
 
 # Literal rgba() scrims: theme-independent overlay dimming (dialog

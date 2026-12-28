@@ -6922,26 +6922,23 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
 
     elements.suggestionCards.forEach((card) => {
       card.addEventListener('click', () => {
+        if (card.dataset.welcomeTool) {
+          openToolTab(card.dataset.welcomeTool);
+          return;
+        }
         if (draftBlocksReplacement(card.dataset.prompt || '')) return;
         if (card.dataset.needsFile === 'true' && getAttachedFiles().length === 0) {
           elements.messageInput.value = card.dataset.prompt || '';
-          autoResizeTextarea();
+          elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
           showToast({ type: 'info', title: 'Attach the document first', message: 'Pick the file, then press Send — Sangam will summarize it.' });
           elements.fileInput?.click();
           elements.messageInput?.focus();
           return;
         }
+        // Prompts are editable drafts. Only Send should start a model call.
         elements.messageInput.value = card.dataset.prompt;
-        autoResizeTextarea();
-        // FIX33-A: sending hides the welcome (and this card), which
-        // dropped focus to <body>; land in the composer instead
-        // (fine pointer, or P51B123-C phone keyboard/switch —
-        // a plain tap still summons no keyboard).
-        if (window.matchMedia('(pointer: fine)').matches
-            || card.matches(':focus-visible')) {
-          elements.messageInput?.focus({ preventScroll: true });
-        }
-        handleSend();
+        elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));
+        elements.messageInput.focus({ preventScroll: true });
       }, { signal });
     });
 

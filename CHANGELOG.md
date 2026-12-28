@@ -1,5 +1,10 @@
 # Sangam changelog
 
+- Centered standalone chat and added a temporary sidebar drawer on
+  laptops. Open Documents, Images, Code, Design or Automations from
+  the welcome screen. Prompt examples now wait for you to press Send.
+  Reduced compressed first-load assets by 561 bytes.
+
 - Round BA judge (2026-12-28, local `rba/judge`, base
   seam `80b5dd967`; no file/push/merge): fresh benign
   stranger variants fixed failing-first (test_rba_judge 10

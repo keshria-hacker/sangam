@@ -71,7 +71,7 @@ def test_scrim_tap_lands_focus_on_menu_button():
     scrim = SIDEBAR.split("elements.sidebarScrim?.addEventListener('click'")[1] \
         .split("elements.searchChats?.addEventListener('input'")[0]
     assert "closeMobileSidebar();" in scrim
-    assert "elements.mobileSidebarToggle?.focus();" in scrim
+    assert "visibleSidebarToggle()?.focus();" in scrim
 
 
 def test_picker_arrowdown_lands_on_first_match_not_toggle():

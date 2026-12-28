@@ -369,38 +369,48 @@ if (location.protocol === 'file:') {
             </span>
           </div>
           <h1 data-i18n="welcome_title">Where should we start?</h1>
-          <p class="welcome-sub" data-i18n="welcome_sub">Ask anything. You can switch models in the middle of a chat — Sangam remembers the conversation.</p>
+          <p class="welcome-sub" data-i18n="welcome_sub">Switch models anytime without losing the conversation.</p>
 
           <div class="onboarding-hint hidden" id="onboardingHint">
             <div class="onboarding-card">
               <i class="fa-solid fa-key" aria-hidden="true"></i>
               <div>
                 <strong data-i18n="link_provider">Connect a model to chat</strong>
-                <p data-i18n="link_provider_hint">Connect a model in Settings with its key (API key), or start Ollama for a free model on this computer. Notes, documents and automations already work without AI — and a draft you type below is saved.</p>
+                <p data-i18n="link_provider_hint">Add an API key in Settings or run Ollama locally. You can use notes, documents and automations without a model. Your draft is saved.</p>
                 <button class="btn-secondary" id="onboardingOpenSettings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> <span data-i18n="open_settings">Open Settings</span></button>
               </div>
             </div>
           </div>
 
+          <div class="suggestion-grid welcome-tools" role="group" aria-label="Open a tool">
+            <button type="button" class="suggestion-card" data-welcome-tool="create.documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</button>
+            <button type="button" class="suggestion-card" data-welcome-tool="create.image"><i class="fa-solid fa-image" aria-hidden="true"></i> Images</button>
+            <button type="button" class="suggestion-card" data-welcome-tool="work.code"><i class="fa-solid fa-code" aria-hidden="true"></i> Code</button>
+            <button type="button" class="suggestion-card" data-welcome-tool="create.design"><i class="fa-solid fa-palette" aria-hidden="true"></i> Design</button>
+            <button type="button" class="suggestion-card" data-welcome-tool="work.automations"><i class="fa-solid fa-clock" aria-hidden="true"></i> Automations</button>
+          </div>
+          <details class="welcome-prompts">
+            <summary>Try a prompt</summary>
           <div class="suggestion-grid">
             <button class="suggestion-card" data-prompt="Help me choose the right AI model for what I want to do. Ask me what I need it for first.">
               <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
-              <span data-i18n="suggestion_model">Help me choose the right AI model</span>
+              <span data-i18n="suggestion_model">Choose a model</span>
             </button>
             <button class="suggestion-card" data-prompt="Help me write some code. Ask me what I am building and which language I use.">
               <i class="fa-solid fa-code" aria-hidden="true"></i>
-              <span data-i18n="suggestion_code">Help me write some code</span>
+              <span data-i18n="suggestion_code">Write code</span>
             </button>
             <button class="suggestion-card" data-needs-file="true" data-prompt="Summarize the attached document and pull out any action items.">
               <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
-              <span data-i18n="suggestion_summarize">Summarize a document for me</span>
+              <span data-i18n="suggestion_summarize">Summarize a file</span>
             </button>
             <button class="suggestion-card" data-prompt="Explain a tricky topic simply, with an everyday example. Ask me which topic.">
               <i class="fa-solid fa-lightbulb" aria-hidden="true"></i>
-              <span data-i18n="suggestion_explain">Explain a tricky topic simply</span>
+              <span data-i18n="suggestion_explain">Explain a topic</span>
             </button>
           </div>
-          <p class="welcome-keyhints"><span class="keyhint" data-shortcut-hint="new-chat"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint" data-shortcut-hint="open-palette"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint" data-shortcut-hint="copy-last"><kbd>Ctrl+Shift+C</kbd> Copy</span><span class="keyhint" data-shortcut-hint="regenerate"><kbd>Ctrl+Shift+R</kbd> Regenerate</span><span class="keyhint" data-shortcut-hint="toggle-web-search"><kbd>Alt+W</kbd> Web search</span></p>
+          </details>
+          <p class="welcome-keyhints"><span class="keyhint" data-shortcut-hint="new-chat"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint" data-shortcut-hint="open-palette"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint" data-shortcut-hint="toggle-web-search"><kbd>Alt+W</kbd> Web search</span></p>
         </div>
 
                 <div class="messages" id="messages" tabindex="-1" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions"></div>
@@ -618,7 +628,7 @@ if (location.protocol === 'file:') {
           <div class="chat-column" data-chat-field="chatColumn">
             <div class="welcome-screen" data-chat-field="welcomeScreen">
               <h1 data-i18n="welcome_title">Where should we start?</h1>
-              <p class="welcome-sub" data-i18n="welcome_sub">Ask anything. You can switch models in the middle of a chat — Sangam remembers the conversation.</p>
+              <p class="welcome-sub" data-i18n="welcome_sub">Switch models anytime without losing the conversation.</p>
             </div>
             <div class="messages" data-chat-field="messages" aria-live="polite" aria-relevant="additions"></div>
             <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
