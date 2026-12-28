@@ -1961,6 +1961,30 @@ async def _restore_task(db: AsyncSession, user_id: str,
         set_task_status(task, previous)
         await db.flush()
         return f"Task '{task.title}' is '{previous}' again."
+    if payload.get("mode") == "edit":
+        # RAO-E: undoing a task edit puts the previous fields
+        # back, only over the exact state that edit left; the
+        # goal/project/parent links are never moved by an edit.
+        snap = payload.get("task") or {}
+        task = await db.get(Task, str(snap.get("id") or ""))
+        if task is None or task.user_id != user_id:
+            raise UndoError("That task is gone, so its previous "
+                            "state cannot be put back.")
+        expected = str(payload.get("after_fingerprint") or "")
+        if expected and \
+                state_fingerprint(task_snapshot(task)) != expected:
+            raise _changed_since("Task", task.title)
+        task.title = str(snap.get("title") or "Untitled")[:200]
+        task.description = str(snap.get("description") or "")
+        task.priority = str(snap.get("priority") or "medium")[:16]
+        task.assignee_team = snap.get("assignee_team")
+        task.work_ref_type = snap.get("work_ref_type")
+        task.work_ref_id = snap.get("work_ref_id")
+        if snap.get("status") in TASK_STATUSES:
+            set_task_status(task, str(snap["status"]))
+        task.updated_at = _now()
+        await db.flush()
+        return f"Task '{task.title}' is back as it was."
     snap = payload.get("task") or {}
     task_id = str(snap.get("id") or "")
     if not task_id:
@@ -2057,6 +2081,27 @@ async def _restore_goal(db: AsyncSession, user_id: str,
     goal_id = str(snap.get("id") or "")
     if not goal_id:
         raise UndoError("That journal entry has no goal to restore.")
+    if payload.get("mode") == "edit":
+        # RAO-E: undoing a goal edit puts the previous fields
+        # back, only over the exact state that edit left; the
+        # parent link is never moved by an edit.
+        from .goal_models import set_goal_status
+
+        goal = await db.get(Goal, goal_id)
+        if goal is None or goal.user_id != user_id:
+            raise UndoError("That goal is gone, so its previous "
+                            "state cannot be put back.")
+        expected = str(payload.get("after_fingerprint") or "")
+        if expected and \
+                state_fingerprint(goal_snapshot(goal)) != expected:
+            raise _changed_since("Goal", goal.title)
+        goal.title = str(snap.get("title") or "Untitled")[:200]
+        goal.description = str(snap.get("description") or "")
+        if snap.get("status") in GOAL_STATUSES:
+            set_goal_status(goal, str(snap["status"]))
+        goal.updated_at = _now()
+        await db.flush()
+        return f"Goal '{goal.title}' is back as it was."
     if await db.get(Goal, goal_id) is not None:
         raise UndoError(
             "A goal with that identity exists again, so undo "

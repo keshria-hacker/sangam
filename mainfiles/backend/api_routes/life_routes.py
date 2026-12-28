@@ -346,8 +346,17 @@ async def life_summary(request: Request, tz_offset_minutes: int = 0,
     month_start = local_now.replace(
         day=1, hour=0, minute=0, second=0, microsecond=0) \
         - timedelta(minutes=tz_offset_minutes)
+    # RAO-E: the local month's end too — next month's money
+    # (00:30 IST on the 1st is still this month in UTC) was
+    # counted in this month.
+    next_month = local_now.replace(
+        year=local_now.year + (local_now.month == 12),
+        month=local_now.month % 12 + 1, day=1,
+        hour=0, minute=0, second=0, microsecond=0)
+    month_end = next_month - timedelta(minutes=tz_offset_minutes)
     summary = summarise(entries, month_start=month_start,
-                        month_label=local_now.strftime("%Y-%m"))
+                        month_label=local_now.strftime("%Y-%m"),
+                        month_end=month_end)
     shown = [item for key in ("overdue_reminders",
                               "due_soon_reminders", "open_shopping")
              for item in summary[key]]

@@ -23,6 +23,19 @@ Back keeps typed username, draft caps keep newest valid,
 settings no-money/offline/username words. test_rao_b 7
 passed isolated; neighbours in CHANGELOG. First-load
 423,581/455,000 B gz. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AO lane E, local `rao/e`, base
+`4c31cbe0d`, unmerged, no file/push/merge; blocked
+sangam-rai-d/raj-c/ral-a/ral-b/ram-c untouched):
+life/email/calendar/automations/goals/habits — briefing
+sections plain spellings stored plainly, brief timezone
+spellings + empty=default, life month money stops at the
+IST month end, goal/task edits journal undo
+(fingerprint-guarded), spaces on habit day/today/repeat
+freq read as that choice; born-off/undo-OFF/never-auto-send
+re-checked. test_rao_e 5 failed-first then 6 passed
+isolated; neighbours 45 passed + 1 pre-existing stale docs
+pin (125 given entries vs pin 122). Details in CHANGELOG.
+Gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AN seam complete, local only, no
 Updated 2026-12-28 (Round AO lane C, local `rao/c`, base

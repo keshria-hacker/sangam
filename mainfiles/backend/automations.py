@@ -572,12 +572,20 @@ def validate_briefing_config(config: Any) -> str | None:
     include = config.get("include", list(DEFAULT_BRIEFING_SECTIONS))
     if not isinstance(include, list) or not include:
         return "Choose at least one section for the briefing."
-    unknown = [s for s in include if s not in BRIEFING_SECTIONS]
+    # RAO-E: " Calendar "/"TASKS" refused as unknown while every
+    # neighbouring picker reads spaces/case as that choice.
+    # Clean first, store the plain names, then judge; a wrong
+    # shape (list/dict/number) stays unknown and refuses plainly.
+    cleaned = [s.strip().lower() if isinstance(s, str) else s
+               for s in include]
+    unknown = [s for s in cleaned if s not in BRIEFING_SECTIONS]
     if unknown:
         return ("One briefing section is not known. Choose "
                 f"from: {', '.join(BRIEFING_SECTIONS)}.")
-    if len(set(include)) != len(include):
+    if len(set(cleaned)) != len(cleaned):
         return "Each briefing section can be chosen only once."
+    if "include" in config:
+        config["include"] = cleaned
     return None
 
 
@@ -2708,7 +2716,11 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
     raw_include = config.get("include")
     if isinstance(raw_include, str):
         raw_include = [raw_include]
-    include = [s for s in raw_include if s in BRIEFING_SECTIONS] \
+    # RAO-E: a stored plain spelling (" Calendar ") is that
+    # section, not a reason to silently deliver the defaults.
+    include = [s.strip().lower() for s in raw_include
+               if isinstance(s, str)
+               and s.strip().lower() in BRIEFING_SECTIONS] \
         if isinstance(raw_include, (list, tuple)) \
         else list(DEFAULT_BRIEFING_SECTIONS)
     include = include or list(DEFAULT_BRIEFING_SECTIONS)
