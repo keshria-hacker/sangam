@@ -1,5 +1,27 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AP seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
+sangam-ram-c untouched -- A controller/agent/MCP/model/
+file floors; B beginner table/arrow paste/caps/draft/
+settings words; C defensive preview/hiding/batch/fix-
+verify/paired/tracker/SSRF; D create stale/download
+honesty; E plain action/everyday key guards/p51b given-
+125 pins truthful; F 44px/AA/colour-vision/settings
+words/CSS deferred; judge fresh breaks fixed failing-
+first, reads ordinary. Seam evidence final tree: RAP
+A-F+judge+docs-drift 51 passed isolated, browser release
+exact CI EXIT 0 562 PASS (fixtures copied from RAO seam
+after CDN 403; first run killed, rerun green), PoC
+changed-files PASS no new HIGH (168 files, 2 baseline),
+secret grep 0, first-load 422,433/455,000 B gz (32,567
+headroom, budget unchanged). Residuals: rai-d/raj-c/
+ral-a/ral-b/ram-c blocked pending owner yes; Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect.
+
 Round AP judge (2026-12-28, local `rap/judge`, base merged
 seam c0f7d357e lanes A-F; no file/push/merge; blocked
 sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c

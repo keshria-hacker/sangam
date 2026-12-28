@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round AP seam (2026-12-28, local only, no file/push/
+  merge): lanes A-F + independent judge merged serially,
+  blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
+  sangam-ram-c untouched. Evidence final tree: RAP A-F +
+  judge + docs-drift 51 passed isolated; browser release
+  exact CI command EXIT 0, 562 PASS (fixtures copied from
+  RAO seam after CDN 403, first run killed, rerun green);
+  PoC changed-files PASS no new HIGH (168 files, 2 known
+  baseline); secret grep 0; first-load 422,433/455,000
+  B gz (32,567 headroom, budget unchanged). Gate not
+  passed, not perfect; Windows/live/phone/laptop/CI
+  proof owed.
 - Round AP judge (2026-12-28, local `rap/judge`, base merged
   seam `c0f7d357e` lanes A-F; no file/push/merge; blocked
   sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
