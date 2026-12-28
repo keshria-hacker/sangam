@@ -1,5 +1,31 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AZ lane A, local `raz/a`,
+base RAY seam `560c9320e`; no file/push/merge): fresh
+benign variants fixed failing-first (test_raz_a 6
+failed-first then 6 passed; RAZ+RAY+RAX+RAW+RAV+RAU+
+RAT+RAS A neighbours 60 passed isolated, scratch
+`/dev/shm/sangam-raz-a`) — dynamic/joined knight/
+beatify/laicize/remand/subsidize/deregulate/annex/
+demilitarize/mobilize/demobilize/conscript/discharge-
+soldier/promote-officer/sack/reinstate/unionize/strike-
+factory/litigate/boot/clamp-vehicle/license-driver/
+certify-product/matriculate/tenure/disinherit/
+underwrite-loan/insure-house/censor-book/vote/count/
+recount-ballot/declare-war/declare-peace/break-treaty/
+appoint-judge/elect-mayor/quarantine-city/curfew/
+lockdown/fell-tree/drain-wetland family asks every time
+(noun views/chores ordinary), paired/PAT settings door
+refuses chunkSize/chunkOverlap/chunkSeparator/
+retrievalFullTextThreshold/imageMaxWidth flips, restore
+quarantines raised chunk/full-text caps, secret matrix/
+chat/mail/note-sync/sync/database/home/media/torrent/
+steam stores closed (public configs readable), Auto
+local engines/needs, MCP display scrubbed. No frontend
+change, first-load unchanged 419,958/455,000 B gz.
+Rejects in test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop/CI proof still owed.
+
 Updated 2026-12-28 (Round AY judge, local `ray/judge`,
 seam `fb6c1afeb`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_ray_judge 10
