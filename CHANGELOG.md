@@ -65,6 +65,22 @@
   Open second-confirm keeps newer words named. First-load
   unchanged 419,884/455,000 B gz. Rejects in test
   docstring. Gate not passed, not perfect.
+- Round AY lane E (2026-12-28, local `ray/e`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh plain
+  spellings fixed failing-first (test_ray_e 5 failed-first
+  then 5 passed; neighbours 49 passed isolated, 3
+  pre-existing stale pins on base) -- automation
+  only/all-days/seven-days/mornings/o-clock triggers
+  (born off, 9am IST exact, undo restores off), briefing/
+  dependency/chat/agent actions, calendar-today/pending/
+  unread/approval/latest-runs sections, calendar once/
+  quarter/times-yearly/only/fortnight repeats, goal/task
+  in-the-works/begin/done/review + priority spellings,
+  life paid/items/checkup/address/reminder kinds + "just"
+  rupee amounts, email semicolon/hash/work-note
+  recipients stored plain (never auto-send). No frontend
+  change, first-load unchanged 419,884/455,000 B gz.
+  Rejects in test docstring. Gate not passed, not perfect.
 - Round AX seam complete (2026-12-28, local only):
   56 passed, browser 562 PASS, PoC PASS 74/2,
   secret 0, first-load 419,884/455,000. Target 5,100.

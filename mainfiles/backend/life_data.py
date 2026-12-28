@@ -186,7 +186,27 @@ def validate_entry(kind: object, title: object, amount: object,
               "office address": "place",
               "important places": "place",
               "favourite places": "place",
-              "favorite places": "place"}.get(kind_s, kind_s)
+              "favorite places": "place",
+              # RAY-E: cash paid out/payment done, need
+              # to buy/shopping needed/grocery/kirana/
+              # household items, health checkup/checkup
+              # note, place address and remind me/
+              # reminder note/to remember are those kinds
+              # ("money transferred/withdrawn" is not
+              # spent, "note to self" has no kind).
+              "cash paid out": "expense",
+              "payment done": "expense",
+              "need to buy": "shopping",
+              "shopping needed": "shopping",
+              "grocery items": "shopping",
+              "kirana items": "shopping",
+              "household items": "shopping",
+              "health checkup": "health",
+              "checkup note": "health",
+              "place address": "place",
+              "remind me": "reminder",
+              "reminder note": "reminder",
+              "to remember": "reminder"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
@@ -262,14 +282,19 @@ def validate_entry(kind: object, title: object, amount: object,
             # rupees" — the cheque-style "only" before a
             # rupee amount is that amount ("only 500" with
             # no rupee marker still refuses below).
-            prefix_only = re.match(r"only\s+", text,
+            # RAY-E: "just ₹500" beside "only ₹500" (an
+            # approximate "around/about/approx ₹500" still
+            # refuses — totals stay exact).
+            prefix_only = re.match(r"(?:only|just)\s+", text,
                                    re.IGNORECASE)
             if prefix_only:
                 only = True
                 text = text[prefix_only.end():].strip()
             # RAU judge: "INR 500" prefix is the same money.
+            # RAY-E: "rupees 500" beside "500 rupees".
             for prefix in ("₹", "Rs.", "Rs", "rs.", "rs",
-                           "INR", "inr"):
+                           "INR", "inr", "rupees", "rupee",
+                           "Rupees", "Rupee"):
                 if text.startswith(prefix):
                     rupee = True
                     text = text[len(prefix):].strip()

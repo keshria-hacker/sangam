@@ -103,7 +103,14 @@ _PRIORITY_WORDS = {"urgent": "high", "important": "high",
                    "extremely urgent": "high",
                    "lowest priority": "low",
                    "least urgent": "low",
-                   "moderate": "medium"}
+                   "moderate": "medium",
+                   # RAY-E: plain priority spellings
+                   # ("not urgent"/"major" name no level).
+                   "super urgent": "high",
+                   "critical priority": "high",
+                   "urgent priority": "high",
+                   "regular priority": "medium",
+                   "can wait": "low"}
 # RAS-E: the refusal's own words ("being worked on",
 # "waiting to start", "being checked") and plain "doing" /
 # "not started" refused ("paused"/"waiting"/"open" name no
@@ -141,7 +148,16 @@ _GOAL_STATUS_WORDS = {"in progress": "active", "in_progress": "active",
                       "under way": "active",
                       "work started": "active",
                       "still working": "active",
-                      "fully done": "done"}
+                      "fully done": "done",
+                      # RAY-E: plain status spellings
+                      # ("almost finished" is no state).
+                      "in the works": "active",
+                      "work ongoing": "active",
+                      "actively working": "active",
+                      "started working": "active",
+                      "not begun": "planned",
+                      "yet to begin": "planned",
+                      "completely done": "done"}
 _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "in review": "in_review", "to do": "todo",
                       "completed": "done", "complete": "done",
@@ -179,7 +195,17 @@ _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "still working": "in_progress",
                       "waiting for review": "in_review",
                       "ready for review": "in_review",
-                      "fully done": "done"}
+                      "fully done": "done",
+                      # RAY-E: plain status spellings.
+                      "in the works": "in_progress",
+                      "work ongoing": "in_progress",
+                      "actively working": "in_progress",
+                      "started working": "in_progress",
+                      "not begun": "backlog",
+                      "yet to begin": "backlog",
+                      "sent for review": "in_review",
+                      "submitted for review": "in_review",
+                      "completely done": "done"}
 
 
 # P51B113-F: choices in words, never an echo of the typed
