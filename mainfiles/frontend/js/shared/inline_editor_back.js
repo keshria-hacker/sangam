@@ -193,18 +193,40 @@ function saveFormDraft(rec) {
           const secretParts = ['key', 'token', 'secret',
             'password', 'passwd', 'pwd', 'auth', 'credential',
             'credentials', 'session', 'bearer', 'signature',
-            'sig', 'jwt', 'otp', 'private'];
+            'sig', 'jwt', 'otp', 'private',
+            // RAX-D: passcode/passphrase kept whole beside
+            // password.
+            'passcode', 'passphrase'];
+          // RAX-D: one-time-code spellings (verification_code,
+          // reset/login/magic/pin_code, one_time_code) kept
+          // whole — code stripped only as the whole name.
+          // A benign country_code neighbour stays whole.
+          const oneTimeCode = parts.includes('code')
+            && (parts.some((part) => ['verification', 'reset',
+              'login', 'magic', 'pin', 'pass'].includes(part))
+              || (parts.includes('one')
+                && parts.includes('time')));
+          const pinPart = lower === 'pin'
+            || (parts.includes('pin') && parts.some((part) =>
+              ['login', 'auth', 'otp', 'verification', 'reset',
+                'security'].includes(part)));
           if (parts.some((part) => secretParts.includes(part))
+              || oneTimeCode || pinPart
               || ['apikey', 'accesstoken', 'refreshtoken',
                 'idtoken', 'clientsecret', 'privatekey',
-                'sessionid', 'code'].includes(lower)
+                'sessionid', 'code', 'passcode', 'passphrase',
+                'verificationcode', 'resetcode', 'logincode',
+                'magiccode', 'pincode',
+                'onetimecode'].includes(lower)
               || lower.startsWith('x-amz-')) {
             url.searchParams.delete(name);
             stripped = true;
           }
         }
-        if (/token|key|secret|auth|session|credential/i.test(url.hash)
-            || /(?:^|[#&])code=/i.test(url.hash)) {  // RAW judge
+        // RAX-D: #password= / #otp= / #bearer= / #jwt= /
+        // #private= / #passcode= / #pin= fragments kept too.
+        if (/token|key|secret|auth|session|credential|password|passwd|otp|bearer|jwt|private|passcode|passphrase/i.test(url.hash)
+            || /(?:^|[#&])(?:code|pin|verification[-_]?code|reset[-_]?code|login[-_]?code|one[-_]?time[-_]?code)=/i.test(url.hash)) {
           url.hash = '';
           stripped = true;
         }
@@ -222,7 +244,7 @@ function saveFormDraft(rec) {
           }
         }
       } catch {
-        if (/api[-_]?key|token|secret|password|session|credential|private[-_]?key/i.test(value)) value = '';
+        if (/api[-_]?key|token|secret|password|session|credential|private[-_]?key|passcode|passphrase|verification[-_]?code|reset[-_]?code|bearer|jwt|otp/i.test(value)) value = '';
       }
     }
     // RAE-D: clearing a prefilled field is a kept change too —

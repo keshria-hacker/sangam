@@ -38,6 +38,20 @@
   honest, tracker hosts blocked, batch canonical dedupe;
   backend only, first-load unchanged. Gate not passed,
   not perfect.
+- Round AX lane D (2026-12-28, local `rax/d`, base RAW
+  seam `6ba0faec1`; no file/push/merge): create stale/
+  downloads/guards/drafts/keys/exports fresh beyond AW
+  fixed failing-first (test_rax_d 7 failed-first then 7
+  passed; neighbours 86 passed isolated) — problem+json/
+  problem+xml/xhtml/plain-XML 200 error pages refused
+  across shared/create/design/research/podcast/studio/
+  image downloads and exports (genuine .xml/.svg kept),
+  document export cross-type judged + nameless handout
+  falls back to .pdf, kept links strip one-time-code/
+  passcode/passphrase/pin spellings and secret fragments
+  (benign country_code kept), diagram import keeps words
+  typed while deciding. First-load unchanged
+  419,486/455,000 B gz. Gate not passed, not perfect.
 - Round AW seam complete (2026-12-28, local only):
   57 passed, browser 562 PASS, PoC PASS 75/2,
   secret 0, first-load 419,486/455,000. Target 5,100.

@@ -958,9 +958,20 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           }
           // RAV-D: a 200 error page saved under the export
           // name; HTML/JSON are real formats here, not errors.
+          // RAX-D: cross-type too — a JSON error page saved
+          // as the .html export (RAW judge, downloads.js);
+          // problem/xhtml/plain-XML shapes saved as any.
           if ((blob.type.startsWith('text/html')
-              || blob.type.startsWith('application/json'))
-              && !['html', 'htm', 'json'].includes(b.dataset.export)) {
+              && b.dataset.export !== 'html'
+              && b.dataset.export !== 'htm')
+              || ((blob.type.startsWith('application/json')
+                || blob.type.startsWith(
+                  'application/problem+json'))
+                && b.dataset.export !== 'json')
+              || blob.type.startsWith('application/problem+xml')
+              || blob.type.startsWith('application/xhtml+xml')
+              || blob.type.startsWith('application/xml')
+              || blob.type.startsWith('text/xml')) {
             throw new Error('The export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
           }
           const disposition = res.headers.get('Content-Disposition') || '';
@@ -976,9 +987,13 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           const fallbackBase = (exportedTitle || a.title || 'document')
             .trim().replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
             .replace(/^-+|-+$/g, '') || 'document';
+          // RAX-D: a nameless handout is a PDF; the pick's
+          // own word saved it as name.handout, opening nowhere.
+          const fallbackExt = b.dataset.export === 'handout'
+            ? 'pdf' : b.dataset.export;
           const name = decodedName
             || disposition.match(/filename="([^"]+)"/)?.[1]
-            || `${fallbackBase}.${b.dataset.export}`;
+            || `${fallbackBase}.${fallbackExt}`;
           const url = URL.createObjectURL(blob);
           const link = document.createElement('a');
           link.href = url; link.download = name; link.click();

@@ -64,7 +64,14 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
               || blob.type.startsWith(
                 'application/problem+json'))
               && ext !== 'json')
-            || blob.type.startsWith('application/xhtml+xml')) {
+            || blob.type.startsWith('application/xhtml+xml')
+            || blob.type.startsWith('application/problem+xml')
+            // RAX-D: a plain-XML error page (storage/proxy
+            // shape) saved under the file name too; a genuine
+            // .xml/.svg original keeps its file.
+            || ((blob.type.startsWith('application/xml')
+              || blob.type.startsWith('text/xml'))
+              && ext !== 'xml' && ext !== 'svg')) {
           throw new Error('That file came back as an error page, '
             + 'not the file itself. Sign in again, then retry.');
         }
@@ -94,7 +101,13 @@ function refuseErrorPage(blob, filename) {
       || ((blob.type.startsWith('application/json')
         || blob.type.startsWith('application/problem+json'))
         && ext !== 'json')
-      || blob.type.startsWith('application/xhtml+xml')) {
+      || blob.type.startsWith('application/xhtml+xml')
+      || blob.type.startsWith('application/problem+xml')
+      // RAX-D: plain-XML error page too (see above); a
+      // genuine .xml/.svg file keeps its name.
+      || ((blob.type.startsWith('application/xml')
+        || blob.type.startsWith('text/xml'))
+        && ext !== 'xml' && ext !== 'svg')) {
     throw new Error('That file came back as an error page, '
       + 'not the file itself. Sign in again, then retry.');
   }

@@ -109,6 +109,32 @@ deduped (double-slash/tracking/duplicate-order/bare-vs-
 empty stay distinct). Backend only, first-load unchanged
 419,486/455,000 B gz. Gate not passed, not perfect;
 Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AX lane D, local `rax/d`, base
+RAW seam `6ba0faec1`; no file/push/merge): create stale/
+downloads/guards/drafts/keys/exports fresh beyond AW
+fixed failing-first (test_rax_d 7 failed-first then 7
+passed; RAX/RAW/RAV/RAU/RAT/RAS-D + RAW/RAV judge
+neighbours 86 passed isolated, scratch
+`/dev/shm/sangam-rax-d`) — a 200 problem+json/problem+xml/
+xhtml+xml/plain-XML error page no longer saves under the
+file name from shared guarded/refused downloads (genuine
+.xml/.svg original kept), document/tracked-Word/research/
+diagram/data/poster/podcast/studio/design-guide+index
+exports, or the gallery image download (empty-only
+before); document export cross-type judged (JSON error
+never saves as .html) and a nameless slides handout
+falls back to title.pdf, not title.handout (RAW-D pin
+re-pinned); kept link addresses strip one-time-code
+spellings (verification/reset/login/magic/pin/one-time
+code, passcode/passphrase, bare pin; benign country_code
+kept) and #password/#otp/#bearer/#jwt/#pin fragments;
+diagram paste/file import snapshots before the replace
+confirm, so words typed while deciding are kept and
+named, and typing during a file import is named, not
+silent. First-load unchanged 419,486/455,000 B gz
+(35,514 headroom; lazy surfaces only). Rejects in test
+docstring. Gate not passed, not perfect; Windows/live/
+phone/laptop owed.
 Updated 2026-12-28 (Round AW seam complete, local only:
 lanes A-F + judge merged serially; target file at 5,100).
 Evidence: RAW A-F+judge+docs-drift 57 passed isolated,

@@ -859,7 +859,12 @@ export async function renderDiagramsSection(bodyEl) {
       // RAV-D: a 200 HTML/JSON error page (ended sign-in
       // behind a proxy) saved under this file name.
       if (blob.type.startsWith('text/html')
-          || blob.type.startsWith('application/json')) {
+          || blob.type.startsWith('application/json')
+          || blob.type.startsWith('application/problem+json')
+          || blob.type.startsWith('application/problem+xml')
+          || blob.type.startsWith('application/xhtml+xml')
+          || blob.type.startsWith('application/xml')
+          || blob.type.startsWith('text/xml')) {
         throw new Error('The export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
       }
       download(exportedName, blob);
@@ -984,9 +989,17 @@ export async function renderDiagramsSection(bodyEl) {
     if (opBusy) return;
     const format = bodyEl.querySelector('[data-diag-import-format]').value;
     if (!editor.value.trim()) { showToast({ type: 'info', title: 'Paste a diagram first' }); markInvalid(editor); return; }
+    // RAX-D: snapshot before the confirm — words typed
+    // while deciding were imported over unnamed (Open twin).
+    const snapshot = editor.value;
     setOpBusy(true); // RAU-D: guard before the confirm, as Open.
     if (!(await confirmReplace())) { setOpBusy(false); return; }
-    const snapshot = editor.value;
+    if (editor.value !== snapshot) {
+      setOpBusy(false);
+      showToast({ type: 'info', title: 'Import not applied',
+        message: 'Your diagram changed while you were deciding, so it was kept and nothing was imported. Press Import again when ready.' });
+      return;
+    }
     setOpBusy(true);
     try {
       const data = await importIr(format, snapshot);
@@ -1004,8 +1017,16 @@ export async function renderDiagramsSection(bodyEl) {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
     if (!file || opBusy) return;
+    // RAX-D: snapshot before the confirm, as paste import.
+    const before = editor.value;
     setOpBusy(true); // RAU-D: guard before the confirm, as Open.
     if (!(await confirmReplace())) { setOpBusy(false); return; }
+    if (editor.value !== before) {
+      setOpBusy(false);
+      showToast({ type: 'info', title: 'Import not applied',
+        message: 'Your diagram changed while you were deciding, so it was kept and the file was not imported. Pick the file again when ready.' });
+      return;
+    }
     const revision = ++sourceRevision;
     const name = file.name.toLowerCase();
     // P3-10: every file format goes through /diagrams/import-ir. A
@@ -1018,9 +1039,20 @@ export async function renderDiagramsSection(bodyEl) {
       else if (name.endsWith('.excalidraw')) format = 'excalidraw';
       else if (name.endsWith('.puml') || name.endsWith('.plantuml')
         || content.trimStart().startsWith('@startuml')) format = 'plantuml';
-      if (!bodyEl.isConnected || sourceRevision !== revision) return;
+      if (!bodyEl.isConnected) return;
+      if (sourceRevision !== revision) {
+        // RAX-D: typing during the import returned in silence.
+        showToast({ type: 'info', title: 'Import not applied',
+          message: 'Your diagram changed while importing, so your newer words were kept and the file was not imported.' });
+        return;
+      }
       const data = await importIr(format, content);
-      if (!bodyEl.isConnected || sourceRevision !== revision) return;
+      if (!bodyEl.isConnected) return;
+      if (sourceRevision !== revision) {
+        showToast({ type: 'info', title: 'Import not applied',
+          message: 'Your diagram changed while importing, so your newer words were kept and the file was not imported.' });
+        return;
+      }
       await applyImportResult(data);
     } catch (err) {
       if (bodyEl.isConnected && sourceRevision === revision) {

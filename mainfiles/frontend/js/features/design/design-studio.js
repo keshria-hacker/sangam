@@ -654,7 +654,14 @@ export function renderDesignTab(bodyEl) {
         // the real file only for the Colours pick.
         if (blob.type.startsWith('text/html')
             || (blob.type.startsWith('application/json')
-              && format !== 'json')) {
+              && format !== 'json')
+            // RAX-D: problem/xhtml/plain-XML error pages too
+            // (problem+json is an error even for Colours).
+            || blob.type.startsWith('application/problem+json')
+            || blob.type.startsWith('application/problem+xml')
+            || blob.type.startsWith('application/xhtml+xml')
+            || blob.type.startsWith('application/xml')
+            || blob.type.startsWith('text/xml')) {
           throw new Error('That file came back as an error page, '
             + 'so nothing was downloaded. Sign in again, then retry.');
         }
@@ -1067,7 +1074,13 @@ export function renderDesignTab(bodyEl) {
       if (!html.size) throw new Error('empty download');
       // RAW-D: a 200 JSON error page saved as index.html;
       // HTML is the real file here, JSON never is.
-      if (html.type.startsWith('application/json')) {
+      if (html.type.startsWith('application/json')
+          // RAX-D: problem/xhtml/plain-XML error pages too.
+          || html.type.startsWith('application/problem+json')
+          || html.type.startsWith('application/problem+xml')
+          || html.type.startsWith('application/xhtml+xml')
+          || html.type.startsWith('application/xml')
+          || html.type.startsWith('text/xml')) {
         downloadStatus.textContent = 'That file came back as an error page, so nothing was downloaded. Sign in again, then retry.';
         return;
       }

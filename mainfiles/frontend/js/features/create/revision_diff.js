@@ -308,7 +308,12 @@ export function wireChangeReview(panel, artifact, { onUseDraft, onClose } = {}) 
       // RAV-D: a 200 HTML/JSON error page (ended sign-in
       // behind a proxy) saved under this file name.
       if (blob.type.startsWith('text/html')
-          || blob.type.startsWith('application/json')) {
+          || blob.type.startsWith('application/json')
+          || blob.type.startsWith('application/problem+json')
+          || blob.type.startsWith('application/problem+xml')
+          || blob.type.startsWith('application/xhtml+xml')
+          || blob.type.startsWith('application/xml')
+          || blob.type.startsWith('text/xml')) {
         throw new Error('The Word file came back as an error page, so nothing was downloaded. Sign in again, then retry.');
       }
       const disposition = res.headers.get('Content-Disposition') || '';
