@@ -41,6 +41,25 @@ neighbours 99 passed + 1 pre-existing test_rah_c failure
 (allow-notifications pin stale on the seam, untouched
 here), judge/security/account/approval neighbours 59
 passed isolated. Gate not passed, not perfect.
+Round AQ lane D (2026-12-28, local `raq/d` only, base RAP
+seam 89401ba96, no file/push/merge; blocked sangam-rai-d/
+raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched): create
+journeys fresh variants fixed failing-first (test_raq_d 9)
+— writing reader Copy feedback names earlier words, data
+finish line names the earlier run after edits while running,
+motion job/download/chat carry the submitted title, slide
+delete deletes the confirmed slide, spreadsheet import keeps
+edits made while uploading (one import at a time), document
+save names the earlier version when edited while saving,
+research Reject plan never blocked by a too-long edit,
+poster/diagram download failures say nothing was downloaded,
+poster delete captures the confirmed poster. Lane + prior-D
+neighbours + first-load pin 64 passed isolated; broader
+surface neighbours 247 passed, 4 skipped, 3 pre-existing
+OCR failures in test_document (frontend-only lane, no
+backend change). First-load unchanged 422,433/455,000 B gz
+(32,567 headroom, budget unchanged). Details in CHANGELOG.
+Gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AP seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged

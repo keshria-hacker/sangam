@@ -374,7 +374,9 @@ export async function renderWritingStudio(bodyEl) {
             data.note || '',
             ...(staleNow ? ['That result is for the earlier words — your newer edits were not included.'] : []),
           ].filter(Boolean);
-          copyText(lines.join('\n\n'), ev.currentTarget);
+          // RAQ-D: feedback names earlier words too, like
+          // every other Copy here (the report text already did).
+          copyText(lines.join('\n\n'), ev.currentTarget, staleNow);
         });
     } catch (err) { readerWatcher.snapshot = null; showError(out, err); }
     finally { readerBusy = false; btn.disabled = false; if (document.activeElement === document.body) btn.focus(); }

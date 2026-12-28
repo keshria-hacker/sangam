@@ -422,6 +422,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   let creatingArtifact = false;
   let deletingArtifact = false;
   let exportingArtifact = false;
+  let importingSheet = false;
   // RAG-D: page size/margins reset to A4/Normal on every
   // reopen/reload beside the kept document draft. Keep the
   // print picks on this device, account-scoped like drafts;
@@ -1243,6 +1244,14 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           markDirty();
         },
         onImport: async (file) => {
+          // RAQ-D: a second import pick raced the first, and
+          // edits made while the import uploaded were discarded
+          // when the imported sheet opened — the discard confirm
+          // only ran before the upload. One at a time, and the
+          // revision at pick time is re-checked after it.
+          if (importingSheet) return;
+          importingSheet = true;
+          try {
           if (editing?.dirty) {
             const beforeRevision = revision;
             const approvedDiscard = await showConfirmDialog({
@@ -1256,6 +1265,8 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               return;
             }
           }
+          const importRevision = revision;
+          const importEditingId = editing?.id;
           try {
             const form = new FormData();
             form.append('file', file);
@@ -1271,12 +1282,19 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               throw new Error(plainApiMessage(res.status, err.detail));
             }
             const data = await res.json();
+            if (revision !== importRevision
+                || editing?.id !== importEditingId) {
+              showToast({ type: 'success', title: `Imported ${data.title}`,
+                message: 'Your spreadsheet changed while it imported, so it was kept on screen and the imported sheet was not opened. Find it in Saved outputs.' });
+              return;
+            }
             showToast({ type: 'success', title: `Imported ${data.title}` });
             discardDocumentDraft(workspace, editing.id);
             await openEditor(data.id, undefined, { focusTitle: true });
           } catch (err) {
             showToast({ type: 'error', title: 'Import failed', message: err?.message || String(err) });
           }
+          } finally { importingSheet = false; }
         },
       });
     }
@@ -1341,7 +1359,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         a.dirty = revision !== savedRevision;
         delete a.restoreUndo;
         viewVersion = null;
-        showToast({ type: 'success', title: `Saved as version ${res.version}` });
+        // RAQ-D: edits while saving stay unsaved, but the
+        // toast said a plain "Saved" — name the earlier
+        // version, like poster/diagram saves do.
+        showToast({ type: 'success', title: `Saved as version ${res.version}`,
+          ...(a.dirty ? { message: 'Saved as it was when you pressed Save — your newer changes are not saved yet.' } : {}) });
         renderEditor();
         if (hadFocus) {
           const nextSave = root.querySelector('#ceSave');

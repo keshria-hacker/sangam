@@ -133,6 +133,27 @@
   security + approval neighbours 59 passed isolated.
   Gate not passed, not perfect; Windows/live/phone/laptop
   proof owed.
+- Round AQ lane D (2026-12-28, local `raq/d` only, base
+  `89401ba96`, no file/push/merge; blocked
+  rai-d/raj-c/ral-a/ral-b/ram-c untouched): create journeys
+  fresh variants fixed failing-first — writing reader Copy
+  feedback names earlier words, data finish line names the
+  earlier run after edits while running, motion job title is
+  the submitted title (not read after the render POST), slide
+  delete deletes the slide the confirm named, spreadsheet
+  import keeps edits made while uploading and refuses a
+  second import meanwhile, document save names the earlier
+  version when edited while saving, research Reject plan is
+  never blocked by a too-long edit, poster/diagram download
+  failures say nothing was downloaded, poster delete
+  captures the confirmed poster before the confirm.
+  test_raq_d 9 failed-first then passed; lane + prior D
+  neighbours + first-load pin 64 passed, broader surface
+  neighbours 247 passed, 4 skipped, 3 pre-existing OCR
+  failures in test_document (frontend-only lane) isolated;
+  first-load unchanged 422,433/455,000 B gz (32,567
+  headroom, budget unchanged). Rejects reasoned in the test
+  docstring. Gate not passed, not perfect.
 - Round AP seam (2026-12-28, local only, no file/push/
   merge): lanes A-F + independent judge merged serially,
   blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

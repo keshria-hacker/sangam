@@ -826,15 +826,21 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           showToast({ type: 'info', title: 'A presentation needs at least one slide' });
           return;
         }
+        // RAQ-D: capture the slide the confirm names — reading
+        // `current` after it deleted a different slide when
+        // the slide changed while deciding (block delete, RAP-D).
+        const doomedSlide = slide();
         const approved = await showConfirmDialog({
           title: `Delete slide ${current + 1}?`,
           message: 'This slide, its blocks and its speaker notes will be removed. You can undo straight after deleting.',
           confirmLabel: 'Delete slide',
         });
-        if (!approved || destroyed) return;
+        if (!approved || destroyed
+            || !deck.slides.includes(doomedSlide)
+            || deck.slides.length === 1) return;
         focusAfterDelete = 'slide';
-        const [removedSlide] = deck.slides.splice(current, 1);
-        const removedAt = current;
+        const removedAt = deck.slides.indexOf(doomedSlide);
+        const [removedSlide] = deck.slides.splice(removedAt, 1);
         current = clamp(current, 0, deck.slides.length - 1);
         selectedId = null;
         render(); emit();
