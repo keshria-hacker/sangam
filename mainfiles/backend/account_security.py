@@ -1123,9 +1123,18 @@ def clean_pasted_code(code: str) -> str:
     normalised = re.sub(
         r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
         r"\1 ", normalised, flags=re.DOTALL)
+    # RAU-B: a bullet whose space was lost in a PDF copy.
+    normalised = re.sub(r"^•(?=\d)", "", normalised.strip())
     # RAS-B: "‹code: 123456›" whole-label wrapping.
     if len(normalised) >= 2 and normalised[0] == "‹" \
             and normalised[-1] == "›":
+        normalised = normalised[1:-1].strip()
+    # RAU-B: whole-label quote wrapping ("’login pin:
+    # 123456’") — strip the quotes so the label can match;
+    # a wrong code still refuses as itself below.
+    if len(normalised) >= 2 and (normalised[0], normalised[-1]) in (
+            ("\u2019", "\u2019"), ("\u201d", "\u201d"),
+            ("\u201c", "\u201d"), ("\u2018", "\u2019")):
         normalised = normalised[1:-1].strip()
     labelled = re.fullmatch(
         # RAN judge: "PIN: …" / "Passcode: …" labels and a
@@ -1154,7 +1163,13 @@ def clean_pasted_code(code: str) -> str:
         r"|six\s+digit\s+code"
         # RAT judge: bare authenticator / verification-pin
         # labels copied from a note too.
-        r"|authenticator|verification\s+pin)"
+        r"|authenticator|verification\s+pin"
+        # RAU-B: one-time-pin/google/two-step/login-pin/
+        # sign-in/confirm/verification-number labels too.
+        r"|one[- ]time\s+pin|google\s+code"
+        r"|two[- ]step\s+code|login\s+pin|sign\s+in\s+code"
+        r"|confirm\s+code|confirmation\s+pin"
+        r"|verification\s+number|security\s+number)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",
@@ -1193,6 +1208,9 @@ def clean_pasted_code(code: str) -> str:
                                # RAT-B: low-9 quote wrapping.
                                ("\u201e", "\u201c"),
                                ("\u201a", "\u2018"),
+                               # RAU-B: closing quotes both sides.
+                               ("\u2019", "\u2019"),
+                               ("\u201d", "\u201d"),
                                # RAT judge: TeX and
                                # low-open/high-close wraps.
                                ("``", "''"),

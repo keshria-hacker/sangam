@@ -611,6 +611,8 @@ def clean_username_paste(value: str) -> str:
             ("«", "»"), ("‹", "›"), ("\u201c", "\u201d"),
             # RAT-B: low-9 quotes from a European document.
             ("\u201e", "\u201c"), ("\u201a", "\u2018"),
+            # RAU-B: closing quotes on both sides too.
+            ("\u2019", "\u2019"), ("\u201d", "\u201d"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
     text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
@@ -618,6 +620,8 @@ def clean_username_paste(value: str) -> str:
                   text, flags=re.IGNORECASE)
     # RAR judge: a >> quote marker is paste too, like >.
     text = re.sub(r"^>>\s*", "", text)
+    # RAU-B: a bullet whose space was lost in a PDF copy.
+    text = re.sub(r"^•(?=[A-Za-z0-9])", "", text)
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                   r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
@@ -643,6 +647,9 @@ def clean_username_paste(value: str) -> str:
         r"|email\s+or\s+username"
         # RAT-B: "screen name:" / "display name:" labels too.
         r"|screen\s+name|display\s+name"
+        # RAU-B: member/account-id/sign-in-id/log-in labels.
+        r"|member\s+name|account\s+id|sign-?in\s+id"
+        r"|log-?in\s+name"
         r"|name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
@@ -665,6 +672,8 @@ def clean_username_paste(value: str) -> str:
              "«": "»", "【": "】", "‹": "›",  # RAS-B
              # RAT-B: low-9 quote wrapping.
              "\u201e": "\u201c", "\u201a": "\u2018",
+             # RAU-B: closing quotes on both sides.
+             "\u2019": "\u2019", "\u201d": "\u201d",
              # RAR judge: ~name~ wrapping (tilde is not a
              # username character; _name_ stays a real name).
              "~": "~",

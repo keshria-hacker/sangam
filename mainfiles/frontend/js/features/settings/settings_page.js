@@ -344,7 +344,7 @@ const CUSTOM_CONTROLS = {
     ['Automatically read replies aloud', 'Play each reply after it finishes.', '[data-voice-autospeak]', 'auto speak speech'],
     ['Local speech engine URL', 'Web address of a local speech engine on this machine or your private network.', '[data-voice-engine-url]', 'engine url address local speech voiceenginebaseurl'],
     ['Wake word', 'Not available yet — Sangam is not always listening.', '[data-voice-wakeword]', 'wake word hey sangam listening always'],
-    ['Captions', 'There is no captions switch — dictated words land as text and replies stay as text, in Voice.', '[data-captions-guide]', 'captions caption subtitles subtitle captions size subtitle size'],
+    ['Captions', 'There is no captions switch — dictated words land as text and replies stay as text, in Voice.', '[data-captions-guide]', 'captions caption subtitles subtitle captions size subtitle size hearing deaf hard of hearing'],
   ],
   'quality-preview': [
     // RV-E: "spellcheck"/"autocorrect" dead-ended; there is no
@@ -462,7 +462,7 @@ const CUSTOM_CONTROLS = {
     // RAH judge: bluetooth / video call dead-ended; honest
     // guides like camera (no such switch in Sangam).
     ['Bluetooth', 'There is no Bluetooth switch in Sangam — pairing a phone uses your Wi-Fi network (Devices & LAN access), and Bluetooth itself is your device setting, in Data overview.',
-      '[data-camera-guide]', 'bluetooth pair wireless headset earbuds headphones noise cancellation background noise'],
+      '[data-camera-guide]', 'bluetooth pair wireless headset earbuds headphones earphone earphones noise cancellation background noise'],
     ['Video call', 'Sangam has no video-call switch — voice recording and playback are in Voice, and camera permission is your browser or device setting, in Data overview.',
       '[data-camera-guide]', 'video call calling camera meeting zoom'],
     // RAI-B: "microphone/location/notification permission"
@@ -721,6 +721,16 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'homework timetable attendance'],
     ['Poem & joke', 'There is no poem or joke switch in Sangam — just ask in chat and Sangam will write one. This guide is in Data overview.',
       '[data-camera-guide]', 'poem joke'],
+    // RAU-B: everyday trouble/file words that dead-ended;
+    // honest guides naming the real place, no fake switch.
+    ['Blank screen, white screen or stuck', 'There is no repair switch in Settings — reload the page first, and make sure Sangam is still running on this computer. The connection check in Doctor & diagnostics says what is reachable and how to fix it. This guide is in Data overview.',
+      '[data-camera-guide]', 'blank screen white screen black screen stuck frozen hanging not opening loading forever screen blank'],
+    ['Send a photo or file', 'There is no send switch in Settings — use the attach button beside the message box in chat to send a photo or file, then ask your question. This guide is in Data overview.',
+      '[data-camera-guide]', 'send photo send file send picture upload photo share photo attach photo'],
+    ['Excel, spreadsheet & Word document', 'There is no Excel or Word switch in Sangam — attach the spreadsheet or document with the attach button beside the message box and ask about it, or ask in chat or Create to make a table or document. This guide is in Data overview.',
+      '[data-camera-guide]', 'excel spreadsheet word document docx xlsx sheet table document'],
+    ['Diary & journal', 'There is no diary switch in Sangam — ask Sangam in chat to keep a diary note for today, or write it as a document in Create. This guide is in Data overview.',
+      '[data-camera-guide]', 'diary journal daily diary personal diary'],
     ['GST, tax & government documents', 'There is no GST, income-tax, PAN, Aadhaar or passport switch in Sangam — ask in chat for explanations or draft letters, and the filing or applying itself stays on the government website. Never paste document numbers into chat. This guide is in Data overview.',
       '[data-camera-guide]', 'gst income tax pan card aadhaar passport'],
     // RAR judge: everyday words that dead-ended; honest

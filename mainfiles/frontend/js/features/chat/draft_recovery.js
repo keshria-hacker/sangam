@@ -318,55 +318,47 @@ function writeSnapshot(saved, protectScope = null,
   // save that still cannot fit refuses honestly instead of
   // silently dropping the words it was asked to keep.
   while (snapshot.length > MAX_STORAGE_LENGTH) {
-    const fronts = [];
-    if (pending?.length > 1) fronts.push(['pending', pending[0]]);
+    // RAU-B: the newest typed draft can sit at the FRONT of
+    // its list (it replaced the oldest entry), and the old
+    // front-only eviction dropped exactly those words while
+    // the save still said yes. Candidates are the oldest
+    // UNPROTECTED entry of each kind/scope; the entry being
+    // saved now is never a candidate, wherever it sits, and
+    // a pending/interrupted newest is never evicted either.
+    const candidates = [];
+    if (pending?.length > 1) {
+      candidates.push(['pending', 0, pending[0]]);
+    }
     if (interrupted?.length > 1) {
-      fronts.push(['interrupted', interrupted[0]]);
+      candidates.push(['interrupted', 0, interrupted[0]]);
     }
-    if (drafts.length > 1) fronts.push(['drafts', drafts[0]]);
+    const draftCandidate = (scope, list) => {
+      const index = list.findIndex((entry) => !(
+        protectScope === scope
+        && protectKeys?.has(idKey(entry[0]))));
+      if (index >= 0) {
+        const age = metaFor(draftVersions, scope)
+          .get(idKey(list[index][0]))?.t || 0;
+        candidates.push([scope, index, list[index], age]);
+      }
+    };
+    draftCandidate('main', drafts);
     for (const [scope, entry] of workspaces) {
-      if (entry.drafts.length > 1) {
-        fronts.push([scope, entry.drafts[0]]);
-      }
+      draftCandidate(scope, entry.drafts);
     }
-    if (!fronts.length) {
-      // RAT-B: ten workspace scopes with ONE large draft each
-      // blocked the newest typed draft — only multi-entry
-      // kinds could evict, so the newest words were lost.
-      // Evict the oldest single-draft scope (main or a
-      // workspace), never the scope/keys being saved now and
-      // never a pending/interrupted newest; if only the
-      // protected draft remains, refuse honestly.
-      const singles = [];
-      const age = (scope, id) => metaFor(
-        draftVersions, scope).get(idKey(id))?.t || 0;
-      if (drafts.length === 1 && !(protectScope === 'main'
-          && protectKeys?.has(idKey(drafts[0][0])))) {
-        singles.push(['main', age('main', drafts[0][0])]);
-      }
-      for (const [scope, entry] of workspaces) {
-        if (entry.drafts.length === 1
-            && !(protectScope === scope && protectKeys?.has(
-              idKey(entry.drafts[0][0])))) {
-          singles.push([scope, age(scope, entry.drafts[0][0])]);
-        }
-      }
-      if (!singles.length) return false;
-      singles.sort((a, b) => a[1] - b[1]);
-      if (singles[0][0] === 'main') drafts.shift();
-      else workspaces.delete(singles[0][0]);
-      snapshot = build();
-      continue;
-    }
-    fronts.sort((a, b) => JSON.stringify(b[1]).length
-      - JSON.stringify(a[1]).length);
-    const [kind] = fronts[0];
-    if (kind === 'pending') pending.shift();
-    else if (kind === 'interrupted') interrupted.shift();
-    else if (kind === 'drafts') drafts.shift();
+    if (!candidates.length) return false;
+    // Oldest words go first (largest first among equals), so
+    // a newer large draft is never traded for an older one.
+    candidates.sort((a, b) => (a[3] || 0) - (b[3] || 0)
+      || JSON.stringify(b[2]).length
+        - JSON.stringify(a[2]).length);
+    const [kind, index] = candidates[0];
+    if (kind === 'pending') pending.splice(index, 1);
+    else if (kind === 'interrupted') interrupted.splice(index, 1);
+    else if (kind === 'main') drafts.splice(index, 1);
     else {
       const entry = workspaces.get(kind);
-      entry.drafts.shift();
+      entry.drafts.splice(index, 1);
       if (!entry.drafts.length) workspaces.delete(kind);
     }
     snapshot = build();

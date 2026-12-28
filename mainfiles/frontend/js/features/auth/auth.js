@@ -12,6 +12,7 @@ import { STORAGE_KEYS } from '../../shared/constants.js';
 import { initSettingsAccount, setSetting } from '../../shared/settings_store.js';
 import { t } from '../../shared/i18n.js';
 import { copyTextToClipboard } from '../../shared/utils.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';  // RAU-B
 // FIX18-SPEED: the welcome panel lazy-loads (see initializeAuth);
 import { isReturningUser, markKnownUser, storedWelcomeLang } from './welcome_store.js';
 import { restoreWorkspaceSession } from '../tabs/tabs.js';
@@ -196,6 +197,8 @@ function cleanUsernamePaste(value) {
     .replace(/^‹(.+)›$/, '$1')  // RAS-B mirror
     .replace(/^„(.+)“$/, '$1')  // RAT-B low-quote mirror
     .replace(/^‚(.+)‘$/, '$1')
+    .replace(/^[’”](.+)[’”]$/, '$1')  // RAU-B closing quotes
+    .replace(/^•(?=[A-Za-z0-9])/, '')  // RAU-B bullet, space lost
     .replace(/^\[(?:username|user\s+name|user|login\s+id|login|account|handle|id)\]\s*/i, '')
     // RAO-B: heading/checkbox/emoji-bullet lines, an
     // italic/underscore-bold label, a fullwidth colon or
@@ -207,9 +210,9 @@ function cleanUsernamePaste(value) {
     .replace(/^(?:sign(?:ed)?\s+in|log(?:ged)?\s+in|login|registered)\s+as\s+/i, '')  // RAT-B
     // RAQ-B: "name:"/"account name:"/"userid:" labels,
     // spoiler/CJK wrapping and "(name)." mirror the server.
-    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign-in\s+name|full\s+name|profile\s+name|user-?id|email\s*\/\s*username|username\s*\/\s*email|email\s+or\s+username|screen\s+name|display\s+name|name)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign-in\s+name|full\s+name|profile\s+name|user-?id|email\s*\/\s*username|username\s*\/\s*email|email\s+or\s+username|screen\s+name|display\s+name|member\s+name|account\s+id|sign-?in\s+id|log-?in\s+name|name)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
     .trim().replace(/[,;.!?…。]+$/, '')
-    .trim().replace(/^(\*\*|__|~~|==|\|\||["'`~\u201c\u2018\u201e\u201a(\[{<«‹【「『〈])+|(\*\*|__|~~|==|\|\||["'`~\u201d\u2019\u201c\u2018)\]}>»›】」』〉])+$/g, '').trim()  // RAT-B low quotes
+    .trim().replace(/^(\*\*|__|~~|==|\|\||["'`~\u201c\u2018\u201e\u201a\u2019\u201d(\[{<«‹【「『〈])+|(\*\*|__|~~|==|\|\||["'`~\u201d\u2019\u201c\u2018)\]}>»›】」』〉])+$/g, '').trim()  // RAT-B low quotes
     .replace(/^@(?=[^@]+$)/, '')
     .replace(/^[.,;:!?…。]+|[.,;:!?…。]+$/g, '');
 }
@@ -228,9 +231,10 @@ function cleanResetCode(raw) {
       .replace(/^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$/, '$1')
       .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
       .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
+      .replace(/^•(?=[A-Za-z0-9])/, '')  // RAU-B bullet, space lost
       // RAQ-B: "recovery code:"/"reset token:" labels,
       // spoiler/CJK wrapping mirror the server.
-      .replace(/^(?:(?:your|my)\s+)?(?:password\s+)?(?:reset[\s-]+code|recovery\s+code|reset\s+token|one[- ]time\s+reset\s+code|forgot[\s-]+password\s+code|reset\s+password\s+code|forgotten\s+password\s+code|account\s+reset\s+code|new\s+password\s+code|recovery\s+token|recovery|reset|token)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
+      .replace(/^(?:(?:your|my)\s+)?(?:password\s+)?(?:reset[\s-]+code|recovery\s+code|reset\s+token|one[- ]time\s+reset\s+code|forgot[\s-]+password\s+code|reset\s+password\s+code|forgotten\s+password\s+code|account\s+reset\s+code|new\s+password\s+code|password\s+code|change\s+password\s+code|reset\s+pin|recovery\s+pin|forgotten\s+code|temporary\s+password|temp\s+password|unlock\s+code|recovery\s+token|recovery|reset|token)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
       .replace(/^(?:your\s+)?code\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
       .trim();
     if (text === before) break;
@@ -248,6 +252,7 @@ function cleanResetCode(raw) {
         ['«', '»'], ['‹', '›'], ['【', '】'], ['~~', '~~'], ['||', '||'],
         ['==', '=='], ['「', '」'], ['『', '』'], ['〈', '〉'],
         ['\u201e', '\u201c'], ['\u201a', '\u2018'],  // RAT-B
+        ['\u2019', '\u2019'], ['\u201d', '\u201d'],  // RAU-B
         ['\u2018', '\u2019']]) {
       if (text.startsWith(opener) && text.endsWith(closer)
           && text.length > opener.length + closer.length) {
@@ -943,51 +948,14 @@ function showLoginForm() {
  */
 export function initAuth() {
   elements.authForm?.addEventListener('submit', submitAuthForm);
-  // RAC-B: a beginner typed a 10+ character password (twice, to
-  // confirm) completely blind. Plain Show/Hide beside each
-  // password box; the words and focus stay exactly where they are.
+  // RAC-B/RAF-B: a beginner typed a 10+ character password
+  // (twice, to confirm) completely blind, and Caps Lock made
+  // it silently differ. RAU-B: the shared Show/Hide + Caps
+  // Lock helper every other secret box uses, instead of the
+  // private copy that could drift from it.
   for (const id of ['authPassword', 'authConfirmPassword',
       'authResetPassword', 'authResetConfirm']) {
-    const input = document.getElementById(id);
-    if (!input || input.dataset.pwToggle) continue;
-    input.dataset.pwToggle = '1';
-    const wrap = document.createElement('span');
-    wrap.className = 'auth-pw-wrap';
-    input.replaceWith(wrap);
-    wrap.append(input);
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'auth-pw-toggle';
-    btn.textContent = 'Show';
-    btn.setAttribute('aria-label', 'Show password');
-    btn.setAttribute('aria-pressed', 'false');
-    btn.addEventListener('click', () => {
-      const show = input.type === 'password';
-      input.type = show ? 'text' : 'password';
-      btn.textContent = show ? 'Hide' : 'Show';
-      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-      btn.setAttribute('aria-pressed', String(show));
-      input.focus({ preventScroll: true });
-    });
-    wrap.append(btn);
-    // RAF-B: Caps Lock on meant the password silently differed
-    // and sign-in only said "not right". Say so while typing, in
-    // every password box; the note clears itself and never
-    // touches the typed words.
-    const capsNote = document.createElement('p');
-    capsNote.className = 'auth-note hidden';
-    capsNote.id = `authCapsLock-${id}`;
-    capsNote.setAttribute('role', 'status');
-    capsNote.textContent = 'Caps Lock is on — letters you type '
-      + 'will be capitals, so the password may not match.';
-    wrap.after(capsNote);
-    const paintCaps = (event) => {
-      const on = Boolean(event.getModifierState?.('CapsLock'));
-      capsNote.classList.toggle('hidden', !on);
-    };
-    input.addEventListener('keydown', paintCaps);
-    input.addEventListener('keyup', paintCaps);
-    input.addEventListener('blur', () => capsNote.classList.add('hidden'));
+    addPasswordShowHide(document.getElementById(id), 'password');
   }
 
   // The overlay claims aria-modal="true" and the shell behind it is

@@ -74,6 +74,8 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     "«": "»", "【": "】", "‹": "›",  # RAS-B
                     # RAT-B: low-9 quote wrapping.
                     "\u201e": "\u201c", "\u201a": "\u2018",
+                    # RAU-B: closing quotes on both sides.
+                    "\u2019": "\u2019", "\u201d": "\u201d",
                     "~": "~",  # RAS judge: ~key~ wrapping
                     # RAQ-B: CJK corner brackets.
                     "「": "」", "『": "』", "〈": "〉",
@@ -156,6 +158,8 @@ def clean_pasted_api_key(raw: Any) -> str:
                   "", text)
     text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                   r"\1 ", text, flags=re.DOTALL)
+    # RAU-B: a bullet whose space was lost in a PDF copy.
+    text = re.sub(r"^•(?=[A-Za-z0-9])", "", text)
     text = re.sub(r"^env\s*:\s*(?=[A-Za-z_][A-Za-z0-9_]*\s*=)",
                   "", text, flags=re.IGNORECASE)
     text = re.sub(
@@ -167,6 +171,8 @@ def clean_pasted_api_key(raw: Any) -> str:
         r"^(?:(?:your|my)\s+|(?:paste|use)\s+this\s+"
         r"|(?:paste|enter)\s+your\s+)?"
         r"(?:api\s+key|api\s+secret|secret\s+key|access\s+key"
+        # RAU-B: "client secret:" label from setup docs too.
+        r"|client\s+secret"
         # RAQ-B: "OpenAI key:"/"provider key:"/"auth token is"
         # labels copied from a note are the same shape.
         r"|access\s+token|auth\s+token|api\s+token|[a-z]+\s+api\s+key"

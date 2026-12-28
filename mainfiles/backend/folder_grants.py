@@ -97,7 +97,9 @@ def _is_within(target: Path, root: Path) -> bool:
 
 _QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                 # RAT-B: low-9 quote wrapping.
-                "\u201e": "\u201c", "\u201a": "\u2018"}
+                "\u201e": "\u201c", "\u201a": "\u2018",
+                # RAU-B: closing quotes on both sides.
+                "\u2019": "\u2019", "\u201d": "\u201d"}
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -142,6 +144,10 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|chosen\s+folder|folder\s+location)"
         r"\s*[:=：]?)(?:\*\*|__|\*)\s*",
         r"\1 ", text, flags=re.IGNORECASE)
+    # RAU-B: a bullet whose space was lost in a PDF copy —
+    # only before a full path, so a relative name is never
+    # widened ("•docs" stays a relative name).
+    text = re.sub(r"^•(?=[/\\~%$]|[A-Za-z]:[\\/])", "", text)
     for _shape in (r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                    r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
                    r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+(.+)$",
@@ -180,6 +186,19 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|data\s+folder|local\s+folder"
                    r"|directory\s+path)"
                    r"\s*[:=：;|]?\s*(.+)\u201c$",
+                   # RAU-B: "’Folder: /path’" likewise.
+                   r"^\u2019(?:folder(?:\s+path)?|path|directory"
+                   r"|dir|location|workspace|project\s+folder"
+                   r"|chosen\s+folder|folder\s+location"
+                   r"|documents|home\s+folder|docs\s+folder"
+                   r"|my\s+docs|project\s+path"
+                   r"|documents\s+folder|my\s+documents"
+                   r"|data\s+folder|local\s+folder"
+                   r"|directory\s+path|folder\s+address"
+                   r"|selected\s+folder|working\s+directory"
+                   r"|storage\s+folder|files\s+folder"
+                   r"|your\s+folder)"
+                   r"\s*[:=：;|]?\s*(.+)\u2019$",
                    r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
@@ -244,6 +263,12 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|data\s+folder|local\s+folder|directory\s+path"
         # RAT judge: "working folder:" label too.
         r"|working\s+folder"
+        # RAU-B: folder-address/selected/working-directory/
+        # storage/files/your-folder labels; a full path must
+        # still follow.
+        r"|folder\s+address|selected\s+folder"
+        r"|working\s+directory|storage\s+folder"
+        r"|files\s+folder|your\s+folder"
         r"|folder\s+location)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
