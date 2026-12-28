@@ -117,7 +117,10 @@ def test_popover_and_canvas_css_deferred():
     assert surfaces.index(
         ".workspace-tune-panel{left:12px;", base) > base
     # Can paint before/without interaction: stay eager.
-    for selector in (".home-view", ".doctor-view",
+    # RAO-F: .doctor-view left this list — its only caller is
+    # the Settings Connection-check section, an interaction
+    # that flips surfaces.css first (home.js renderDoctor).
+    for selector in (".home-view",
                      ".settings-label{", ".modal-body{",
                      ".badge.cat-design{", ".loading{"):
         assert selector in style, selector

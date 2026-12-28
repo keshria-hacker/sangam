@@ -1,5 +1,36 @@
 # Sangam changelog
 
+- Round AO lane F (2026-12-28, local `rao/f` only, base
+  `4c31cbe0d`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): speed/a11y — coarse width
+  floors (workflow wire-delete 28->44 wide, zoom 40->44
+  wide, email bulk-select checkbox 20x20->44, composer
+  More hint row 36->44); change-review undo card opacity
+  .85 removed (added/removed words were 3.7-4.5:1, under
+  AA even at .9); settings search plain words land honestly
+  (screen recording, invert colours, flash alerts/mono/
+  hearing aid, voice/switch/eye control, sticky/slow keys,
+  scrolling/pinch/tap-to-click, airplane/SIM/mobile data,
+  software update/restart/shutdown, passcode/profile
+  picture, location/search history, recently deleted/cloud
+  backup, notification history/snooze/badge, adaptive
+  brightness/display size/underline links, equalizer/
+  spatial/Dolby, barcode/compass/developer options/DNS);
+  colour-vision first paint now carries success/warning/
+  danger-bg, danger-rgb and the seven hljs code colours
+  eagerly, and the flipped code-block rules carry the full
+  palette (body[data-code-theme] redefines --hljs-* on
+  <body>, so the :root palette never reached code); Doctor
+  checks, settings sub-nav/custom sections, preset gallery
+  and segmented/lane/gallery/card/toolbar CSS deferred to
+  surfaces.css (home rows/cards and home quick-note prompt
+  stay eager; later overrides re-asserted). test_rao_f 6
+  failed-first then passed; lane+prior-F+pins 165 passed
+  isolated, settings/a11y neighbours 62 passed + 4
+  pre-existing failures verified on base; first-load
+  422,808/455,000 B gz (32,192 headroom, budget
+  unchanged). Windows/live provider/phone/screen-reader
+  untested; gate not passed, not perfect.
 - Round AN seam (2026-12-28, local only, no file/push/merge):
   lanes A-F + independent judge merged serially into
   ran/seam; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched.
