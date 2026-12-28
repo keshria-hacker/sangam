@@ -1,5 +1,41 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AW lane B, local `raw/b`, base
+RAV seam `1039259a4`; no file/push/merge): reversed
+guillemet (»value«/›value‹), mixed smart/straight
+(‘value"/“value') and low-quote-both-sides (‚value‚/
+„value„) wrapping and plain labels (user-login/
+login-handle/profile-username/person-name/account-holder/
+registered-name/login-user; forgot-pin/reset-otp/
+recovery-otp/unlock-pin/temporary-pin/forgotten-pin;
+personal-token/access-secret — private key stays refused;
+inference/ai-url, model/llm/provider-endpoint,
+gateway/ollama-host; code/app/sangam/user/personal/
+music/videos folder — computer/pc folder stays refused;
+login-otp, sign-in/two-step/google/auth/confirm pin,
+mobile-otp, phone-verification-code; linking/
+mobile-pairing pin, sangam-code, pair/link otp) across
+login/forgot/reset/setup/provider/gateway/folder/
+one-time/pair surfaces with page mirrors, refusals still
+on cleaned values, relative folder never widened,
+cleaning before caps; draft write-cap evicts the oldest
+unprotected draft (newest-at-front kept) and version-meta
+cap keeps the 128 newest rows; settings hotel-booking/
+passport-renewal/resume-maker/calorie/blood-pressure/
+medicine-reminder/weather-forecast/cricket-score/
+recharge-plan guides; Show/Hide keeps caret/selection,
+every password box pinned on the shared Show/Hide +
+Caps Lock helper. test_raw_b 8 failed-first then 8
+passed; RAW-B + RAV/RAU/RAT/RAS-B + RAV/RAU judge +
+fix17 + rau_f neighbours 72 passed isolated
+(/dev/shm/sangam-raw-b; 1 pre-existing test_rav_f
+dialog-CSS failure on base — seam profile-popup eager
+rule, not this lane); Chromium desktop+390px no
+overflow, 4 Show toggles, caret kept, no page errors
+(static serve); first-load 419,865 -> 420,327/455,000 B
+gz (+462, 34,673 headroom, budget unchanged), 23 pins +
+AGENTS re-pinned truthfully. Gate not passed, not
+perfect; Windows/live-provider/phone/laptop owed.
 Updated 2026-12-28 (Round AV seam complete, local only,
 no file/push/merge: lanes A-F + judge merged serially;
 owner target file at 5,100 commits, fixing continues).
