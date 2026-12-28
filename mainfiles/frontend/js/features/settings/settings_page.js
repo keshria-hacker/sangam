@@ -710,6 +710,36 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'keyboard layout thesaurus synonyms antonyms typing language'],
     ['Password generator', 'There is no password-generator switch in Sangam — a password manager on your device generates and saves strong passwords, and your Sangam password itself is in Profile & password. This guide is in Data overview.',
       '[data-camera-guide]', 'password generator generate password strong password random password'],
+    // RAR-F: everyday words that dead-ended; honest guides
+    // naming the real tool/chat/device home, no fake switch
+    // and no promise of live data.
+    ['YouTube, Spotify, shopping & hotel', 'There is no YouTube, Spotify, shopping or hotel switch in Sangam — ask in chat to compare, plan or draft, and the booking or playing itself stays in your browser or that app. This guide is in Data overview.',
+      '[data-camera-guide]', 'youtube spotify shopping hotel recipe workout meditation call recording'],
+    ['Cricket, stocks, crypto & prices', 'There is no live score or price ticker switch in Sangam — ask in chat and Sangam will search the web when a search provider is connected; without one it will say so plainly. This guide is in Data overview.',
+      '[data-camera-guide]', 'cricket stock market bitcoin crypto gold price petrol'],
+    ['Homework, timetable & attendance', 'There is no homework, timetable or attendance switch in Sangam — ask in chat for help with homework or to build a timetable, and keep lists by asking Sangam to remember them. This guide is in Data overview.',
+      '[data-camera-guide]', 'homework timetable attendance'],
+    ['Poem & joke', 'There is no poem or joke switch in Sangam — just ask in chat and Sangam will write one. This guide is in Data overview.',
+      '[data-camera-guide]', 'poem joke'],
+    ['GST, tax & government documents', 'There is no GST, income-tax, PAN, Aadhaar or passport switch in Sangam — ask in chat for explanations or draft letters, and the filing or applying itself stays on the government website. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'gst income tax pan card aadhaar passport'],
+    // RAR judge: everyday words that dead-ended; honest
+    // guides naming the real tool/chat/device home, no fake
+    // switch and no promise of live data or booking.
+    ['Train, flight & movie tickets', 'There is no ticket-booking switch in Sangam — ask in chat to compare or plan, and the booking itself stays in your browser or that app. This guide is in Data overview.',
+      '[data-camera-guide]', 'train ticket flight ticket movie ticket'],
+    ['Food delivery, grocery & cab', 'There is no food-delivery, grocery or cab switch in Sangam — ask in chat for a list or plan, and ordering or booking stays in your browser or that app. This guide is in Data overview.',
+      '[data-camera-guide]', 'food delivery grocery cab taxi'],
+    ['Horoscope & lottery', 'There is no horoscope or lottery switch in Sangam — just ask in chat, and treat any answer as entertainment, not a prediction. This guide is in Data overview.',
+      '[data-camera-guide]', 'horoscope astrology lottery'],
+    ['Loan, insurance & banking', 'There is no loan, insurance, mutual-fund, bank or credit-card switch in Sangam — ask in chat for explanations or calculations, and the applying or paying itself stays with your bank or provider. Never paste account numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'loan insurance mutual fund bank credit card'],
+    ['Study help: plagiarism, citation & quiz', 'There is no plagiarism, citation, paraphrase, summarize, flashcard, quiz, syllabus, lecture or course switch in Sangam — ask in chat or use Create to write, check and study. This guide is in Data overview.',
+      '[data-camera-guide]', 'plagiarism citation paraphrase summarize flashcard quiz syllabus lecture course'],
+    ['Jobs, salary & investment', 'There is no internship, interview, salary or investment switch in Sangam — ask in chat to draft, practise or calculate, and applying or investing stays with the employer or provider. This guide is in Data overview.',
+      '[data-camera-guide]', 'internship interview salary investment'],
+    ['Recharge & electricity bill', 'There is no recharge or electricity-bill switch in Sangam — ask in chat for reminders or explanations, and paying stays in your provider app or website. This guide is in Data overview.',
+      '[data-camera-guide]', 'recharge electricity bill'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],

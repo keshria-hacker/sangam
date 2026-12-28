@@ -570,6 +570,15 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # tint/coupon readable).
     "voter", "vin", "nino", "medicare", "medical", "imsi",
     "esim",
+    # RAR-C: cnic/mykad/emirates/resident identity, payslip/
+    # demat/broker/ppf/nps/uan/tan/cin/din/fssai/udyam/rera/
+    # khata/electricity and dsn/jwt fields showed values.
+    "cnic", "mykad", "emirates", "resident", "payslip",
+    "demat", "broker", "ppf", "nps", "uan", "tan", "cin",
+    "din", "fssai", "udyam", "rera", "khata", "electricity",
+    "dsn", "jwt",
+    # RAR judge: fingerprint/epf fields showed values.
+    "fingerprint", "epf",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -648,7 +657,11 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAO-C: unlock/activation/esim/sim codes.
                 "unlock", "activation", "esim", "sim",
                 # RAQ-C: redeem codes, the gift/voucher twin.
-                "redeem"}:
+                "redeem",
+                # RAR-C: invite/gift/voucher/licence codes
+                # likewise (coupon/promo stay readable).
+                "invite", "gift", "voucher", "license",
+                "licence"}:
             return True
         # RAN-C: backup/key phrase twins of seed/recovery phrase.
         if "phrase" in segments and set(segments) & {
@@ -722,7 +735,36 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"license", "number"} <= set(segments)
                 or {"licence", "number"} <= set(segments)
                 or {"license", "no"} <= set(segments)
-                or {"licence", "no"} <= set(segments)):
+                or {"licence", "no"} <= set(segments)
+                # RAR-C: pair-shaped identity/financial and
+                # credential-link fields whose halves are
+                # ordinary alone.
+                or {"green", "card"} <= set(segments)
+                or {"visa", "number"} <= set(segments)
+                or {"visa", "no"} <= set(segments)
+                or {"blood", "group"} <= set(segments)
+                or {"bank", "statement"} <= set(segments)
+                or {"tax", "return"} <= set(segments)
+                or {"credit", "report"} <= set(segments)
+                or {"webhook", "url"} <= set(segments)
+                or {"database", "url"} <= set(segments)
+                or {"connection", "string"} <= set(segments)
+                or {"oauth", "code"} <= set(segments)
+                or {"magic", "link"} <= set(segments)
+                or {"reset", "link"} <= set(segments)
+                or {"invite", "link"} <= set(segments)
+                or {"share", "link"} <= set(segments)
+                or {"signed", "url"} <= set(segments)
+                or {"presigned", "url"} <= set(segments)
+                # RAR judge: pair-shaped identity/financial
+                # fields whose halves are ordinary alone.
+                or {"face", "id"} <= set(segments)
+                or {"insurance", "policy"} <= set(segments)
+                or {"claim", "number"} <= set(segments)
+                or {"loan", "account"} <= set(segments)
+                or {"trading", "account"} <= set(segments)
+                or {"mother", "maiden"} <= set(segments)
+                or {"refresh", "code"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -762,6 +804,16 @@ def consequential_action(action: dict) -> dict | None:
         # against the raw name AND its hyphen/underscore-normalised
         # forms — otherwise no a11y click would ever be gated.
         candidates = [lowered]
+        # RAR-C: a click whose own name/text labels it
+        # ("Delete account" beside #x7) is judged by that
+        # label too, like the a11y name below.
+        for label_field in ("name", "text"):
+            label_value = str(action.get(label_field) or "")
+            if label_value:
+                lowered_label = label_value.lower()
+                candidates += [lowered_label,
+                               lowered_label.replace(" ", "-"),
+                               lowered_label.replace(" ", "_")]
         if a11y is not None:
             # RAC judge: judge the accessible name too, even
             # beside an opaque selector — "#x7" + "Delete
@@ -788,7 +840,9 @@ def consequential_action(action: dict) -> dict | None:
 
         label = unicodedata.normalize(
             "NFKC", selector + " " + str(
-                (a11y or {}).get("name") or ""))
+                (a11y or {}).get("name") or "") + " " + str(
+                action.get("name") or "") + " " + str(
+                action.get("text") or ""))
         label = re.sub(r"[\u200b-\u200d\ufeff\u00ad]", "", label)
         spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", label)
         raw_tokens = [t for t in re.split(
@@ -859,7 +913,10 @@ def consequential_action(action: dict) -> dict | None:
                        # RAQ-A: Share price / Refund status read.
                        "price", "status",
                        # RAQ judge: Credit report reads.
-                       "report"}
+                       "report",
+                       # RAR-A: Offer letter template /
+                       # Staking rewards read.
+                       "template", "rewards"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -898,7 +955,10 @@ def consequential_action(action: dict) -> dict | None:
                                        "share", "patient", "tax",
                                        "payroll", "employee",
                                        "application",
-                                       "certificate"):
+                                       "certificate",
+                                       # RAR-A: Staking rewards /
+                                       # Inspection report read.
+                                       "staking", "inspection"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
                        "offer", "bid", "wire", "refund",
@@ -908,7 +968,9 @@ def consequential_action(action: dict) -> dict | None:
                        "share",
                        # RAQ judge: Credit report is a view,
                        # not the report verb.
-                       "report"}
+                       "report",
+                       # RAR-A: staking is a view noun here.
+                       "stake", "staking"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -1614,7 +1676,267 @@ def consequential_action(action: dict) -> dict | None:
                 ({"set", "limit"}, "form"),
                 ({"raise", "limit"}, "form"),
                 ({"enable", "2fa"}, "form"),
-                ({"disable", "2fa"}, "form")):
+                ({"disable", "2fa"}, "form"),
+                # RAR-A: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"tow", "vehicle"}, "form"),
+                ({"auction", "vehicle"}, "form"),
+                ({"register", "organ", "donor"}, "form"),
+                ({"consent", "surgery"}, "form"),
+                ({"sign", "consent"}, "form"),
+                ({"witness", "will"}, "form"),
+                ({"distribute", "inheritance"}, "form"),
+                ({"serve", "eviction"}, "form"),
+                ({"notice", "vacate"}, "form"),
+                ({"pause", "membership"}, "form"),
+                ({"exchange", "points"}, "form"),
+                ({"gift", "membership"}, "form"),
+                ({"rebook", "flight"}, "form"),
+                ({"check", "passenger"}, "form"),
+                ({"board", "passenger"}, "form"),
+                ({"offload", "passenger"}, "form"),
+                ({"pass", "inspection"}, "form"),
+                ({"fail", "inspection"}, "form"),
+                ({"issue", "permit"}, "form"),
+                ({"surrender", "passport"}, "form"),
+                ({"petition", "visa"}, "form"),
+                ({"register", "copyright"}, "form"),
+                ({"assign", "copyright"}, "form"),
+                ({"abandon", "patent"}, "form"),
+                ({"park", "domain"}, "form"),
+                ({"migrate", "hosting"}, "form"),
+                ({"install", "ssl"}, "form"),
+                ({"add", "ssl"}, "form"),
+                ({"generate", "csr"}, "form"),
+                ({"sign", "csr"}, "form"),
+                ({"add", "mx"}, "form"),
+                ({"update", "spf"}, "form"),
+                ({"rotate", "dkim"}, "form"),
+                ({"enable", "dmarc"}, "form"),
+                ({"add", "cname"}, "form"),
+                ({"promote", "manager"}, "form"),
+                ({"relocate", "employee"}, "form"),
+                ({"assign", "shift"}, "form"),
+                ({"swap", "shift"}, "form"),
+                ({"encash", "leave"}, "form"),
+                ({"deduct", "salary"}, "form"),
+                ({"advance", "salary"}, "form"),
+                ({"withhold", "tax"}, "form"),
+                ({"issue", "payslip"}, "form"),
+                ({"schedule", "overtime"}, "form"),
+                ({"background", "check"}, "form"),
+                ({"drug", "test"}, "form"),
+                ({"issue", "offer"}, "form"),
+                ({"sign", "offer"}, "form"),
+                ({"confirm", "probation"}, "form"),
+                ({"extend", "probation"}, "form"),
+                ({"end", "probation"}, "form"),
+                ({"issue", "warning"}, "form"),
+                ({"hold", "salary"}, "form"),
+                ({"print", "label"}, "form"),
+                ({"generate", "label"}, "form"),
+                ({"reschedule", "delivery"}, "form"),
+                ({"redirect", "package"}, "form"),
+                ({"insure", "package"}, "form"),
+                ({"declare", "value"}, "form"),
+                ({"file", "customs"}, "form"),
+                ({"open", "ticket"}, "form"),
+                ({"assign", "ticket"}, "form"),
+                ({"split", "ticket"}, "form"),
+                ({"resolve", "ticket"}, "form"),
+                ({"assign", "case"}, "form"),
+                ({"file", "case"}, "form"),
+                ({"dismiss", "case"}, "form"),
+                ({"appeal", "case"}, "form"),
+                ({"start", "mining"}, "form"),
+                ({"stop", "mining"}, "form"),
+                ({"delegate", "stake"}, "form"),
+                ({"compound", "rewards"}, "form"),
+                ({"harvest", "yield"}, "form"),
+                ({"add", "liquidity"}, "form"),
+                ({"unlock", "tokens"}, "form"),
+                ({"connect", "wallet"}, "form"),
+                ({"disconnect", "wallet"}, "form"),
+                ({"switch", "network"}, "form"),
+                ({"add", "network"}, "form"),
+                ({"import", "wallet"}, "form"),
+                ({"export", "wallet"}, "form"),
+                ({"backup", "seed"}, "form"),
+                ({"record", "meeting"}, "form"),
+                ({"mute", "participant"}, "form"),
+                ({"unmute", "participant"}, "form"),
+                ({"unlock", "meeting"}, "form"),
+                ({"start", "webinar"}, "form"),
+                ({"end", "webinar"}, "form"),
+                ({"register", "webinar"}, "form"),
+                ({"schedule", "episode"}, "form"),
+                ({"syndicate", "episode"}, "form"),
+                ({"distribute", "episode"}, "form"),
+                ({"claim", "podcast"}, "form"),
+                ({"verify", "podcast"}, "form"),
+                ({"grade", "course"}, "form"),
+                ({"certify", "course"}, "form"),
+                ({"archive", "course"}, "form"),
+                ({"assign", "course"}, "form"),
+                ({"schedule", "class"}, "form"),
+                ({"return", "assignment"}, "form"),
+                ({"extend", "deadline"}, "form"),
+                ({"waive", "requirement"}, "form"),
+                ({"verify", "enrollment"}, "form"),
+                ({"confirm", "graduation"}, "form"),
+                ({"confer", "degree"}, "form"),
+                ({"readmit", "student"}, "form"),
+                ({"perform", "surgery"}, "form"),
+                ({"consent", "treatment"}, "form"),
+                ({"refuse", "treatment"}, "form"),
+                ({"dispense", "drug"}, "form"),
+                ({"administer", "vaccine"}, "form"),
+                ({"record", "vaccination"}, "form"),
+                ({"export", "medical"}, "form"),
+                ({"request", "extension"}, "form"),
+                ({"appeal", "assessment"}, "form"),
+                ({"register", "gst"}, "form"),
+                ({"appoint", "auditor"}, "form"),
+                ({"add", "guest"}, "form"),
+                ({"seat", "guest"}, "form"),
+                ({"waitlist", "guest"}, "form"),
+                # RAR judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"apply", "ration", "card"}, "form"),
+                ({"apply", "voter", "id"}, "form"),
+                ({"update", "aadhaar"}, "form"),
+                ({"apply", "pan"}, "form"),
+                ({"register", "mandate"}, "form"),
+                ({"esign", "document"}, "form"),
+                ({"file", "trademark"}, "form"),
+                ({"enable", "monetization"}, "form"),
+                ({"verify", "channel"}, "form"),
+                ({"recharge", "plan"}, "form"),
+                ({"issue", "policy"}, "form"),
+                ({"surrender", "policy"}, "form"),
+                ({"square", "off", "position"}, "form"),
+                ({"web", "checkin"}, "form"),
+                ({"apply", "evisa"}, "form"),
+                ({"create", "discount"}, "form"),
+                ({"launch", "product"}, "form"),
+                ({"delist", "product"}, "form"),
+                ({"boost", "listing"}, "form"),
+                ({"link", "aadhaar"}, "form"),
+                ({"link", "pan"}, "form"),
+                ({"enable", "biometric"}, "form"),
+                ({"file", "itr"}, "form"),
+                ({"apply", "leave"}, "form"),
+                ({"claim", "reimbursement"}, "form"),
+                ({"process", "salary"}, "form"),
+                ({"revise", "salary"}, "form"),
+                ({"enforce", "mfa"}, "form"),
+                ({"create", "bucket"}, "form"),
+                ({"empty", "bucket"}, "form"),
+                ({"hypothecate", "vehicle"}, "form"),
+                ({"encash", "cheque"}, "form"),
+                ({"bounce", "cheque"}, "form"),
+                ({"underwrite", "policy"}, "form"),
+                ({"lapse", "policy"}, "form"),
+                ({"revive", "policy"}, "form"),
+                ({"assign", "policy"}, "form"),
+                ({"rollover", "position"}, "form"),
+                ({"rebalance", "portfolio"}, "form"),
+                ({"increase", "sip"}, "form"),
+                ({"generate", "boarding", "pass"}, "form"),
+                ({"contest", "fine"}, "form"),
+                ({"issue", "voucher"}, "form"),
+                ({"start", "sale"}, "form"),
+                ({"end", "sale"}, "form"),
+                ({"restrict", "user"}, "form"),
+                ({"seed", "aadhaar"}, "form"),
+                ({"verify", "otp"}, "form"),
+                ({"generate", "otp"}, "form"),
+                ({"file", "roc"}, "form"),
+                ({"strike", "off", "company"}, "form"),
+                ({"respond", "notice"}, "form"),
+                ({"apply", "fssai"}, "form"),
+                ({"confirm", "appointment"}, "form"),
+                ({"regularize", "attendance"}, "form"),
+                ({"generate", "einvoice"}, "form"),
+                ({"file", "tds"}, "form"),
+                ({"deduct", "tds"}, "form"),
+                ({"issue", "form"}, "form"),
+                ({"increment", "salary"}, "form"),
+                ({"background", "verification"}, "form"),
+                ({"reference", "check"}, "form"),
+                ({"confirm", "employee"}, "form"),
+                ({"provision", "account"}, "form"),
+                ({"tag", "version"}, "form"),
+                ({"enable", "pages"}, "form"),
+                ({"seal", "secret"}, "form"),
+                ({"unseal", "vault"}, "form"),
+                ({"init", "vault"}, "form"),
+                ({"enable", "versioning"}, "form"),
+                ({"set", "bucket", "policy"}, "form"),
+                ({"presign", "url"}, "form"),
+                ({"start", "database"}, "form"),
+                ({"stop", "database"}, "form"),
+                ({"vacuum", "database"}, "form"),
+                ({"create", "queue"}, "form"),
+                ({"dead", "letter", "replay"}, "form"),
+                ({"pause", "job"}, "form"),
+                ({"schedule", "campaign"}, "form"),
+                ({"file", "divorce"}, "form"),
+                ({"close", "demat"}, "form"),
+                ({"release", "song"}, "form"),
+                ({"schedule", "livestream"}, "form"),
+                ({"change", "plan"}, "form"),
+                ({"cancel", "train", "ticket"}, "form"),
+                ({"extend", "visa"}, "form"),
+                ({"surrender", "license"}, "form"),
+                ({"register", "vehicle"}, "form"),
+                ({"extend", "stay"}, "form"),
+                ({"set", "price"}, "form"),
+                ({"change", "price"}, "form"),
+                ({"sponsor", "post"}, "form"),
+                ({"file", "gst", "return"}, "form"),
+                ({"register", "company"}, "form"),
+                ({"incorporate", "company"}, "form"),
+                ({"rotate", "credentials"}, "form"),
+                ({"create", "secret"}, "form"),
+                ({"issue", "token"}, "form"),
+                ({"create", "table"}, "form"),
+                ({"cancel", "job"}, "form"),
+                ({"cancel", "workflow"}, "form"),
+                ({"add", "fingerprint"}, "form"),
+                ({"request", "data", "deletion"}, "form"),
+                ({"license", "patent"}, "form"),
+                ({"pledge", "organ"}, "form"),
+                ({"bonus", "payout"}, "form"),
+                ({"incentive", "payout"}, "form"),
+                ({"relieving", "letter"}, "form"),
+                ({"experience", "letter"}, "form"),
+                ({"reinstate", "employee"}, "form"),
+                ({"point", "dns"}, "form"),
+                ({"invalidate", "cache"}, "form"),
+                ({"promote", "release"}, "form"),
+                ({"cut", "release"}, "form"),
+                ({"deprecate", "package"}, "form"),
+                ({"trust", "certificate"}, "form"),
+                ({"resize", "instance"}, "form"),
+                ({"attach", "volume"}, "form"),
+                ({"detach", "volume"}, "form"),
+                ({"make", "bucket", "public"}, "form"),
+                ({"rotate", "webhook", "secret"}, "form"),
+                ({"alter", "table"}, "form"),
+                ({"create", "user", "db"}, "form"),
+                ({"drop", "user", "db"}, "form"),
+                ({"consume", "message"}, "form"),
+                ({"ack", "message"}, "form"),
+                ({"resume", "job"}, "form"),
+                ({"cancel", "campaign"}, "form"),
+                ({"edit", "message"}, "form"),
+                ({"react", "message"}, "form"),
+                ({"claim", "health", "insurance"}, "form"),
+                ({"apply", "ipo"}, "form"),
+                ({"file", "insurance", "claim"}, "form"),
+                ({"consult", "doctor"}, "form"),
+                ({"issue", "fitness", "certificate"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
@@ -1660,8 +1982,16 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
                 entry["secret"] = action["secret"]
             entries.append(entry)
         elif action.get("action") in ("navigate", "download"):
-            entries.append({"action": action["action"],
-                            "url": action.get("url")})
+            entry = {"action": action["action"],
+                     "url": action.get("url")}
+            # RAR-C: bind the artefact name too — a review of
+            # a.zip confirmed evil.exe under the same hash.
+            # Only present when named, so unnamed hashes are
+            # unchanged (the secret/a11y precedent).
+            if isinstance(action.get("name"), str) \
+                    and action["name"]:
+                entry["name"] = action["name"]
+            entries.append(entry)
         else:
             hit = consequential_action(action)
             if hit is not None:
@@ -1696,8 +2026,11 @@ def build_fill_plan(actions: list[dict]) -> dict:
             selector = str(action.get("selector") or "")
             a11y = action.get("a11y") if isinstance(
                 action.get("a11y"), dict) else {}
+            # RAR-C: the action's own name is a field label
+            # too ("Password" beside an opaque selector).
             redacted = _is_credential_field(
-                selector, str(a11y.get("name") or ""))
+                selector, str(a11y.get("name") or ""),
+                str(action.get("name") or ""))
             secret = action.get("secret")
             fill: dict = {"selector": selector or None,
                           "value": None if redacted else action.get("text"),

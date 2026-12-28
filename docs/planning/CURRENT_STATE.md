@@ -1,5 +1,129 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AR seam complete, local only,
+no file/push/merge: lanes A/C/F + independent judge
+merged serially; lanes B/D/E classifier-blocked in new
+worktrees sangam-rar-b/sangam-rar-d/sangam-rar-e, zero
+commits, pending owner plain yes; older blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched -- A controller/agent/MCP/model/file floors;
+C defensive preview/hiding/robots/fix-verify/paired/
+tracker/browser-review; F coarse floors/drag/AA/
+colour-vision cues/settings words/CSS deferred; judge
+fresh breaks fixed failing-first incl beginner/life/
+create probes, reads ordinary. Seam evidence final
+tree: RAR A/C/F+judge+docs-drift 38 passed isolated,
+browser release exact CI EXIT 0 562 PASS (two timeout
+flakes rerun green, fixtures copied from RAQ seam),
+PoC changed-files PASS no new HIGH (40 files, 1 known
+baseline; test string reworded), secret grep 0,
+first-load 421,878/455,000 B gz (33,122 headroom,
+budget unchanged). Residuals: rar-b/rar-d/rar-e plus
+rai-d/raj-c/ral-a/ral-b/ram-c blocked pending owner
+yes; Windows GUI/controller, live provider/mailbox/
+media/mic, real phone/screen-reader, owner laptop, CI
+green post-push; gate not passed, not perfect.
+
+Updated 2026-12-28 (Round AR independent judge, local
+`rar/judge`, base merged rar/seam `17f93e185`; no
+file/push/merge; blocked sangam-rai-d/raj-c/sangam-ral-a/
+ral-b/sangam-ram-c/sangam-rar-b/sangam-rar-d/sangam-rar-e
+untouched): fresh stranger variants fixed failing-first
+across controller/agent/browser/MCP/model/file floors
+(identity/mandate/e-sign/trademark/policy/position/
+bucket/vault/database/queue/campaign acts + joined,
+shell wall/tmux/resolver/package/vcs/deploy/compress,
+code cut/requestSubmit/subprocess, labels aligned,
+Indian/global bank-broker-payment-identity refusal apps,
+MCP identity/account query+display and env pointers,
+secret bank/broker/payment stores, Auto tabbyapi/trtllm
+and image/deck parts), defensive approval-preview UPI-
+app/intent/spotify/maps/vbscript destinations and
+fingerprint/face/policy/claim/loan/trading/epf/maiden/
+refresh hiding (fill twins), robots trailing-comment
+delays, tracker tiktok/reddit/quora/yahoo/zergnet/
+content.ad/undertone/adblade/adtech hosts, paired/PAT
+whole-export and fix-verify pins, plus beginner
+~name~/>> paste, life evening-briefing/backup/message
+plain spellings, my-events/unread-emails/to-dos sections
+and daily@9.30 dot time (born off, IST exact), create
+diagram PNG empty-blob honesty and settings everyday
+guides; reads/views/guides ordinary, rejects reasoned in
+test_rar_judge docstring. test_rar_judge 6 failed-first
+then passed; RAR A/C/F + RAQ A-F/judge + docs-drift 95
+passed and RAP/RAO/RAN neighbours 99 passed isolated.
+First-load unchanged 421,878/455,000 B gz (33,122
+headroom, budget unchanged). Gate not passed, not
+perfect.
+Updated 2026-12-28 (Round AR lane A, local `rar/a`, base
+RAQ seam `61cbc37a6`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): controller/agent/browser/MCP/model/file
+safety fresh variants fixed failing-first (dynamic/
+joined vehicle/organ/consent/will/eviction/membership/
+flight/passenger/inspection/permit/copyright/domain/
+hosting/SSL/DNS/HR/salary/offer/probation/label/
+delivery/customs/ticket/case/mining/wallet/network/
+meeting/webinar/episode/podcast/course/degree/surgery/
+drug/vaccine/medical/GST/auditor/guest acts, shell/code
+publish/upload/dump/vault/daemon/network/host/time/
+backup/container/dependency/remote spellings, label
+alignment + offer-template/staking-rewards/inspection-
+report views read, refusal bank/broker/payment/HR/MSP/
+security/network/NAS/infra apps + already-open windows
+incl. digit names, MCP query/env/display scrubbing,
+secret stores incl. generic token/key/password/auth
+JSON, Auto local/needs; PAT/paired doors and restore
+consent switches pinned, reads ordinary, rejects
+reasoned in test_rar_a docstring); test_rar_a 9 passed
+(7 failed-first, 2 pins), neighbours RAQ/ RAP/RAO/RAN
+A+judge 84 passed isolated; earlier A/judge neighbours
+117 passed with 6 pre-existing seam failures (same 6 on
+clean RAQ seam, untouched). Details in CHANGELOG. Gate
+not passed, not perfect.
+Updated 2026-12-28 (Round AR lane C, local `rar/c`, base
+RAQ seam `61cbc37a6`; no file/push/merge; blocked sangam-
+rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+defensive only — approval preview unwraps 【】/〈〉/‹›,
+markdown parenthesised title, reference markdown and HTML
+anchors, names slash/plus/and-also joined recipients,
+imessage/viber/paytmmp/phonepe/gpay/filesystem/geo
+destinations and tel:0091… plainly, ?mfa= query secret
+scrubbed; cnic/mykad/emirates/resident/green-card/visa/
+blood-group/bank-statement/tax-return/payslip/credit-
+report/demat/broker/ppf/nps/uan/tan/cin/din/fssai/udyam/
+rera/khata/electricity redacted, fill plan hides the twins
+plus invite/gift/voucher/licence codes, webhook/database/
+connection-string/dsn/jwt and magic/reset/invite/share/
+signed/presigned link fields and a name-labelled Password
+field; robots honours "5; comment", Request-rate per/multi
+(slowest wins), &/+ group lists and the * pause when the
+Sangam group states none; fix-verify accepts the same
+wraps, parenthesised-title markdown, :10- and :10:5-20:3
+and placeholder filenames read unnamed honestly; paired
+phone and PAT cannot export a whole project or workflow
+run; tracker hosts serving-sys/adform/triplelift/33across/
+lijit/sonobi/flashtalking/innovid/eyeota/tapad/lotame/
+id5-sync/uidapi/imrworldwide/gemius/yadro blocked; browser
+review binds a name/text-labelled consequential click and
+the navigate/download artefact name, consumed once, batch
+canonical/distinct and SSRF special ranges pinned.
+test_rar_c 11 failed-first then 13 passed; lane-C
+neighbours 127 passed and browser/security neighbours 58
+passed isolated. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AR lane F, local `rar/f`, base
+RAQ seam `61cbc37a6`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): coarse floors re-won (subnav/calendar/
+summaries/split Close/split composer), knowledge hit
+disc 44px on screen, status-on-tint AA 75% mix,
+colour-vision shape cues (dots eager, wf borders),
+settings plain-word guides, dialog/tool-picker/badge
+CSS deferred; test_rar_f 7 failed-first then passed,
+lane+neighbours 72 passed isolated. First-load
+421,878/455,000 B gz (33,122 headroom, budget
+unchanged). Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AQ seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

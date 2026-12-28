@@ -1060,7 +1060,9 @@ export async function renderDiagramsSection(bodyEl) {
       URL.revokeObjectURL(url);
       canvas.toBlob((blob) => {
         finishPng();
-        if (blob) {
+        // RAR judge: an empty canvas blob saved as a whole
+        // PNG file; refuse it plainly like other downloads.
+        if (blob && blob.size > 0) {
           download(exportedName, blob);
           const staleParts = [
             editor.value !== exportedSource

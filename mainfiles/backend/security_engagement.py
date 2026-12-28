@@ -317,7 +317,7 @@ def fix_verification_record(*, before_validated: int,
         # name the same file too.
         markdown = re.fullmatch(
             r"!?\[[^\]]*\]\(<?([^<>\s]+)>?"
-            r"(?:\s+[\"'][^\"']*[\"'])?\)", text)
+            r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)", text)
         if markdown:
             text = markdown.group(1).strip()
         if len(text) > 2 and text[0] in "<(" \
@@ -327,7 +327,8 @@ def fix_verification_record(*, before_validated: int,
         # wraps name the same file too.
         for left, right in (("«", "»"), ("“", "”"),
                             ("‘", "’"), ("||", "||"),
-                            ("==", "==")):
+                            ("==", "=="), ("【", "】"),
+                            ("〈", "〉"), ("‹", "›")):
             if len(text) > len(left) + len(right) \
                     and text.startswith(left) \
                     and text.endswith(right):
@@ -384,8 +385,9 @@ def fix_verification_record(*, before_validated: int,
         # :10-20,30-40, an en-dash range, :10..20 and a
         # trailing colon after the range likewise.
         text = re.sub(
-            r":L?\d+(?:\s*(?:[-–—,]|\.\.)\s*L?\d+)*"
-            r"(?::\d+)?\s*:?$", "", text, flags=re.IGNORECASE)
+            r":L?\d+(?::\d+)?"
+            r"(?:\s*(?:[-–—,]|\.\.)\s*L?\d+(?::\d+)?)*"
+            r"\s*-?\s*:?$", "", text, flags=re.IGNORECASE)
         # RAL judge: trailing colon / unmatched paren too.
         text = text.rstrip(".,;:!)]}")
         cleaned = posixpath.normpath(unicodedata.normalize(
@@ -400,6 +402,11 @@ def fix_verification_record(*, before_validated: int,
 
     checked = _norm(checked_file) if isinstance(
         checked_file, str) else ""
+    # RAR-C: a placeholder filename ("unknown"/"paste"/"-")
+    # names no file — unnamed honesty, not a different file.
+    if checked in ("unknown", "paste", "-", "n/a", "none",
+                   "untitled"):
+        checked = ""
     known_files = {_norm(f) for f in baseline_files
                    if isinstance(f, str) and f.strip()} \
         if isinstance(baseline_files, (list, tuple, set)) else set()

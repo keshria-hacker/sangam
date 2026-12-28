@@ -1,5 +1,170 @@
 # Sangam changelog
 
+- Round AR seam (2026-12-28, local only, no
+  file/push/merge): lanes A/C/F + judge merged serially,
+  B/D/E classifier-blocked (sangam-rar-b/d/e, zero
+  commits, owner yes pending); evidence RAR
+  A/C/F+judge+docs-drift 38 passed, browser EXIT 0 562
+  PASS, PoC PASS no new HIGH (40 files, 1 baseline),
+  secret grep 0, first-load 421,878/455,000 B gz.
+- Round AR independent judge (2026-12-28, local
+  `rar/judge`, base merged rar/seam `17f93e185`; no
+  file/push/merge; blocked sangam-rai-d/raj-c/sangam-
+  ral-a/ral-b/sangam-ram-c/sangam-rar-b/sangam-rar-d/
+  sangam-rar-e untouched): fresh stranger variants fixed
+  failing-first (test_rar_judge 6 failed-first then
+  passed; RAR A/C/F + RAQ A-F/judge + docs-drift 95 and
+  RAP/RAO/RAN neighbours 99 passed isolated; first-load
+  unchanged 421,878/455,000 B gz) — dynamic/joined
+  identity/mandate/e-sign/trademark/book/monetization/
+  channel/plan/policy/position/check-in/e-visa/discount/
+  product/listing/biometric/tax/leave/salary/MFA/bucket/
+  cheque/portfolio/SIP/boarding/voucher/sale/OTP/company/
+  notice/appointment/invoice/TDS/verification/employee/
+  version/pages/secret/vault/database/queue/job/campaign
+  acts ask every time (status/slip/list views read),
+  shell wall/tmux-daemon/resolvectl/rmmod/dpkg-rpm/uv-
+  pipx-conda/svn-hg/flyctl/xz-bzip2-zstd/gpg-encrypt and
+  code execCommand-cut/requestSubmit/subprocess.call-run
+  ask, browser/computer labels aligned (views read),
+  refusal IDFC/5paisa/Motilal/Sharekhan/IIFL/Edelweiss/
+  CCAvenue/BillDesk/Juspay/Freecharge/UIDAI/DigiLocker
+  and global bank apps incl. already-open windows
+  (travel/ordinary apps stay ordinary), MCP identity/
+  account query keys, env pointers and display labels
+  refused/scrubbed (owner-set server keys, PATH/HOME and
+  plain ids stay), secret Indian/global bank-broker-
+  payment stores closed (guides/travel names read), Auto
+  tabbyapi/trtllm-local known-free and selfie/portrait/
+  landscape/panorama/thumbnail/avatar/banner/poster/
+  flyer/brochure/infographic/deck needs routed (table
+  stays ordinary per RAR-A), beginner ~name~/>> paste,
+  automation evening/night/give-prepare-create briefing,
+  back-up-my-data/save-create backup, message-me,
+  my-events/unread-emails/to-dos sections and daily@9.30
+  dot time (born off, IST exact, ambiguous notify/remind
+  refuse), approval preview bhim/cred/jio/airtel UPI
+  payees and intent/spotify/maps/vbscript destinations
+  named, fingerprint/face-id/insurance-policy/claim/
+  loan/trading/epf/mother-maiden/refresh-code hidden in
+  preview and fill plan (mobile/email destinations stay
+  readable), robots trailing-comment delays honoured,
+  tracker tiktok/reddit/quora/yahoo/zergnet/content.ad/
+  undertone/adblade/adtech hosts blocked, paired/PAT
+  whole exports and fix-verify @10/+10/foreign-URL pins
+  held, diagram PNG empty blob refused plainly, settings
+  train/food/cab/horoscope/loan/study/job/recharge
+  guides. Gate not passed, not perfect.
+- Round AR lane A (2026-12-28, local `rar/a`, base RAQ
+  seam `61cbc37a6`; no file/push/merge; blocked
+  sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+  untouched): controller/agent/browser/MCP/model/file
+  safety fresh variants fixed failing-first
+  (test_rar_a 9, 7 failed-first + 2 pins) — dynamic/
+  joined vehicle/organ-donor/consent/will/inheritance/
+  eviction/membership/points/flight/passenger/
+  inspection/permit/passport/visa/copyright/patent/
+  domain/hosting/SSL/CSR/DNS-record/HR/salary/tax/
+  offer/probation/label/delivery/customs/ticket/case/
+  mining/stake/liquidity/token/wallet/network/seed/
+  meeting/webinar/episode/podcast/course/class/
+  assignment/deadline/degree/student/surgery/drug/
+  vaccine/medical/extension/assessment/GST/auditor/
+  guest acts ask every time (offer-letter template,
+  staking rewards and noun views read), shell nerdctl/
+  img/ko/changeset/lerna/turbo/elm/goreleaser/release/
+  chartmuseum/jfrog/az-blob/sqlite-dump/duckdb-copy/
+  vault-create/sops/age-keygen/openssl-CSR/cert-trust/
+  daemon/network/host/time/capability/LVM/RAID/pool/
+  backup/docker-run-commit/terraform-import/MR-PR/
+  dependency-add/SMTP/remote-session/desktop-setting
+  spellings ask (local transforms, git pull/fetch/clone/
+  commit/tag, env and view commands stay ordinary),
+  code getoutput/asyncio-subprocess/posix-spawn/
+  LoadLibrary/torch-load/allow-pickle/k8s-helm-terraform/
+  websocket/bz2-lzma-write/SharedWorker/push-credentials-
+  device-request/clipboard-paste ask (urlopen read,
+  compile, client constructors and local DOM stay
+  ordinary), browser/computer labels aligned (views
+  read), refusal bank/broker/crypto/payment/remittance/
+  HR/MSP/security/network/NAS/infra apps + already-open
+  distinctive windows incl. Trading 212 digit names
+  (Slack/Teams/Zoom/Notion/Jira/GitHub/Salesforce and
+  ordinary-word titles stay ordinary), MCP identity/
+  credential query keys, hijack/pointer env and
+  session/fingerprint/phone/kerberos/certificate display
+  labels refused/scrubbed (owner-set server keys and
+  plain config stay), secret bank/broker/payment/HR/
+  MSP/security/network/NAS/infra/passkey/device/
+  identity/financial/medical stores and generic
+  *-token/*-key/*-password/*-auth JSON closed (guides
+  and public certs/keys read), Auto mlc/gguf/executorch/
+  litert/media/OCR/vision -local spellings known-free
+  (copilot/cursor/devin-local stay unknown) and radio/
+  tv/film/sticker/icon/logo/whiteboard/canvas/slide/
+  receipt/invoice/contract/form/window/desktop/browser/
+  website needs routed; PAT/paired blocked doors and
+  restore consent-switch quarantine pinned. Neighbours
+  RAQ/RAP/RAO/RAN A+judge 84 passed isolated; earlier
+  A/judge neighbours 117 passed, 6 pre-existing seam
+  failures unchanged. Gate not passed, not perfect.
+- Round AR lane C (2026-12-28, local `rar/c`, base RAQ
+  seam `61cbc37a6`; no file/push/merge; blocked sangam-
+  rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+  defensive only, fresh variants beyond AQ fixed
+  failing-first (test_rar_c 11 failed-first, 13 passed;
+  lane-C neighbours 127 and browser/security neighbours
+  58 passed isolated) — approval preview 【】/〈〉/‹› wraps,
+  markdown parenthesised title, reference markdown, HTML
+  anchors, slash/plus/and-also joined recipients,
+  imessage/viber/paytmmp/phonepe/gpay/filesystem/geo
+  destinations, tel:0091… plain, ?mfa= scrubbed; identity/
+  financial redaction + fill-plan twins (cnic/mykad/
+  emirates/resident/green-card/visa/blood-group/bank-
+  statement/tax-return/payslip/credit-report/demat/
+  broker/ppf/nps/uan/tan/cin/din/fssai/udyam/rera/khata/
+  electricity, invite/gift/voucher/licence codes,
+  webhook/database/connection-string/dsn/jwt, magic/reset/
+  invite/share/signed/presigned links, name-labelled
+  Password field; coupon/promo/public-key stay readable);
+  robots "5; comment", Request-rate per/multi slowest,
+  &/+ group lists, * pause fallback; fix-verify same
+  wraps, :10-, :10:5-20:3, placeholder filename unnamed;
+  paired/PAT whole-project + workflow-run export refused
+  (single exports ordinary); tracker hosts serving-sys/
+  adform/triplelift/33across/lijit/sonobi/flashtalking/
+  innovid/eyeota/tapad/lotame/id5-sync/uidapi/
+  imrworldwide/gemius/yadro blocked; browser review binds
+  name/text-labelled consequential clicks and navigate/
+  download artefact names, consumed once; batch canonical/
+  distinct spellings and SSRF special ranges pinned.
+  Rejects reasoned in test_rar_c docstring. Gate not
+  passed, not perfect.
+- Round AR lane F (2026-12-28, local `rar/f`, base RAQ seam
+  `61cbc37a6`; no file/push/merge; blocked sangam-rai-d/
+  raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched): coarse
+  44px floors re-won from later rules (subnav chip 40
+  tablet, calendar prev/next width 40, files/tool summary
+  40, split Close 36, split-composer buttons/select 36
+  tablet), knowledge hit disc stays 44px on screen under
+  viewBox meet scale, status words on soft tints AA via
+  75% mix (token counter, badges, inv, diff, change
+  review; worst 4.64:1), colour-vision shape cues (status
+  dots eager, workflow node border styles), settings
+  plain words (youtube/spotify/shopping/hotel/recipe/
+  workout/meditation/call recording, cricket/stocks/
+  crypto/gold/petrol, homework/timetable/attendance,
+  poem/joke, gst/tax/pan/aadhaar/passport) as honest
+  guides, chat dialogs/file preview/tool-picker/badges
+  CSS deferred to lazy sheet (coarse floors re-asserted);
+  rejects reasoned in test_rar_f docstring. test_rar_f 7
+  failed-first then passed, lane+neighbours 72 passed
+  isolated. First-load 421,878/455,000 B gz (33,122
+  headroom, budget unchanged; 636 B reclaimed from RAQ
+  seam 422,514). Windows GUI/controller, live provider/
+  mailbox/media/mic, real phone/screen-reader, owner
+  laptop, CI green post-push owed; gate not passed, not
+  perfect.
 - Round AQ seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + independent judge merged
   serially, blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

@@ -137,6 +137,14 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # fill-plan twins already hide swift/routing/bic).
     "pan", "aadhar", "voter", "vin", "chassis", "nino",
     "medicare", "swift", "bic", "routing",
+    # RAR-C: cnic/mykad/emirates/resident identity, payslip/
+    # demat/broker/ppf/nps/uan/tan/cin/din/fssai/udyam/rera/
+    # khata/electricity financial identifiers rode verbatim.
+    "cnic", "mykad", "emirates", "resident", "payslip",
+    "demat", "broker", "ppf", "nps", "uan", "tan", "cin",
+    "din", "fssai", "udyam", "rera", "khata", "electricity",
+    # RAR judge: epf is the ppf/nps twin.
+    "epf",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -394,7 +402,20 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       # assertion and a vehicle registration
                       # rode verbatim.
                       "serialnumber", "taxnumber", "vatid",
-                      "samlassertion", "vehicleregistration")
+                      "samlassertion", "vehicleregistration",
+                      # RAR-C: green-card/visa-number/blood-
+                      # group/bank-statement/tax-return/credit-
+                      # report compounds rode verbatim.
+                      "greencard", "visanumber", "bloodgroup",
+                      "bankstatement", "taxreturn",
+                      "creditreport",
+                      # RAR judge: face/insurance/claim/
+                      # loan/trading/mother-maiden/refresh
+                      # compounds rode verbatim.
+                      "faceid", "insurancepolicy",
+                      "claimnumber", "loanaccount",
+                      "tradingaccount", "mothermaiden",
+                      "refreshcode")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -433,7 +454,7 @@ _SECRET_IN_TEXT_RES = (
     # whole. Only credential-length values redact, so a short
     # product/country code stays readable.
     re.compile(r"(?i)([?&#](?:code|invite|magic|reset|verify|"
-               r"confirm|share|refresh|awsaccesskeyid))([=])"
+               r"confirm|share|refresh|mfa|awsaccesskeyid))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -463,6 +484,11 @@ def _is_secret_key(key: str) -> bool:
     # the preview none. A trailing number is a sibling, not a
     # different word ("author2" stays readable: author is no secret).
     lowered = [s.lower().rstrip("0123456789") for s in segments]
+    # RAR judge: a bare fingerprint key is biometric
+    # material; after_fingerprint (undo bookkeeping) stays
+    # readable, so judge the exact key only.
+    if lowered == ["fingerprint"]:
+        return True
     if any(segment in _SECRET_KEY_SEGMENTS for segment in lowered):
         return True
     # RAQ-C: pass_word/pass_phrase (and passWord/passPhrase)
@@ -714,9 +740,23 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             # [click](<url> 't')) hid the same way.
             markdown = re.fullmatch(
                 r"!?\[[^\]]*\]\(<?(\S+?)>?"
-                r"(?:\s+[\"'][^\"']*[\"'])?\)", text)
+                r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)", text)
             if markdown:
                 text = markdown.group(1)
+                continue
+            # RAR-C: reference-style markdown and an HTML
+            # anchor name their destination the same way.
+            reference = re.fullmatch(
+                r"!?\[[^\]]*\]\[[^\]]*\]\s*"
+                r"\[[^\]]*\]:\s*<?(\S+?)>?", text)
+            if reference:
+                text = reference.group(1)
+                continue
+            anchor = re.fullmatch(
+                r"(?is)<a\s+[^>]*href\s*=\s*"
+                r"[\"']([^\"']+)[\"'][^>]*>.*</a>", text)
+            if anchor:
+                text = anchor.group(1)
                 continue
             chat = re.fullmatch(r"<(\S+)\|[^>]*>", text)
             if chat:
@@ -744,7 +784,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             paired = False
             for left, right in (("«", "»"), ("“", "”"),
                                 ("‘", "’"), ("||", "||"),
-                                ("==", "==")):
+                                ("==", "=="), ("【", "】"),
+                                ("〈", "〉"), ("‹", "›")):
                 if len(text) > len(left) + len(right) \
                         and text.startswith(left) \
                         and text.endswith(right):
@@ -799,7 +840,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source"
                 r"|tg|upi|bitcoin|ethereum|callto|skype|facetime|xmpp"
                 r"|matrix|magnet|solana|litecoin|dogecoin"
-                r"|lightning):\S+",
+                r"|lightning|imessage|geo|filesystem|viber"
+                r"|paytmmp|phonepe|gpay"
+                # RAR judge: UPI-app/intent/spotify/maps/
+                # vbscript destinations hid the same way.
+                r"|bhim|cred|jio|airtel|intent|spotify|maps"
+                r"|vbscript):\S+",
                 text):
             return True
         # RAP judge: a bare international phone number is a
@@ -813,7 +859,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         if len(parts) > 1 and all(
                 _exact_address(p) for p in parts):
             return True
-        joined = re.split(r"\s+(?:and|&)\s+", text)
+        joined = re.split(
+            r"\s+(?:and also|and|&|\+)\s+|\s*/\s*", text)
         if len(joined) > 1 and all(
                 _exact_address(p) for p in joined):
             return True
@@ -831,7 +878,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source"
                 r"|tg|upi|bitcoin|ethereum|callto|skype|facetime|xmpp"
                 r"|matrix|magnet|solana|litecoin|dogecoin"
-                r"|lightning):\S+",
+                r"|lightning|imessage|geo|filesystem|viber"
+                r"|paytmmp|phonepe|gpay"
+                # RAR judge: UPI-app/intent/spotify/maps/
+                # vbscript destinations hid the same way.
+                r"|bhim|cred|jio|airtel|intent|spotify|maps"
+                r"|vbscript):\S+",
                 text) or re.fullmatch(
                 r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?", text):
             return True
@@ -889,7 +941,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             for part in parts:
                 _note(part)
             return
-        joined = re.split(r"\s+(?:and|&)\s+", value.strip())
+        joined = re.split(
+            r"\s+(?:and also|and|&|\+)\s+|\s*/\s*",
+            value.strip())
         if len(joined) > 1 and all(
                 _exact_address(p) for p in joined):
             for part in joined:
@@ -1071,9 +1125,22 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     # or named no site.
                     markdown = re.fullmatch(
                         r"!?\[[^\]]*\]\(<?(\S+?)>?"
-                        r"(?:\s+[\"'][^\"']*[\"'])?\)", cleaned)
+                        r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)", cleaned)
                     if markdown:
                         cleaned = markdown.group(1)
+                        continue
+                    reference = re.fullmatch(
+                        r"!?\[[^\]]*\]\[[^\]]*\]\s*"
+                        r"\[[^\]]*\]:\s*<?(\S+?)>?", cleaned)
+                    if reference:
+                        cleaned = reference.group(1)
+                        continue
+                    anchor = re.fullmatch(
+                        r"(?is)<a\s+[^>]*href\s*=\s*"
+                        r"[\"']([^\"']+)[\"'][^>]*>.*</a>",
+                        cleaned)
+                    if anchor:
+                        cleaned = anchor.group(1)
                         continue
                     display = re.fullmatch(
                         r"[^<>]+<([^<>\s]+)>", cleaned)
@@ -1095,7 +1162,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     for left, right in (("«", "»"), ("“", "”"),
                                         ("‘", "’"),
                                         ("||", "||"),
-                                        ("==", "==")):
+                                        ("==", "=="),
+                                        ("【", "】"),
+                                        ("〈", "〉"),
+                                        ("‹", "›")):
                         if len(cleaned) > len(left) + len(right) \
                                 and cleaned.startswith(left) \
                                 and cleaned.endswith(right):
@@ -1141,7 +1211,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # RAN-C: blob:/view-source: wrap a real address;
                 # name its inner host, not "(no site named)".
                 inner = re.match(
-                    r"(?i)(?:blob|view-source):(\S+://\S+)$", cleaned)
+                    r"(?i)(?:blob|view-source|filesystem):"
+                    r"(\S+://\S+)$", cleaned)
                 if inner:
                     cleaned = inner.group(1)
                 parsed = urlparse(cleaned)
@@ -1151,7 +1222,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     parsed = urlparse(
                         f"{parsed.scheme}://"
                         + parsed.path.lstrip("/"))
-                if not parsed.hostname and re.fullmatch(
+                # RAR-C: tel:0091… is a scheme spelling, not a
+                # bare host with a port — do not reparse it.
+                if not parsed.hostname and not parsed.scheme \
+                        and re.fullmatch(
                         r"(\[[0-9A-Fa-f:]+\]|"
                         r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)"
                         r"(:\d+)?([/?#]\S*)?", cleaned):
@@ -1230,7 +1304,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # recipient in the generic host branch — the
                 # number/user/payee IS the destination judged.
                 _special = None
-                if host in ("wa.me", "api.whatsapp.com"):
+                if scheme in ("tel", "sms", "callto", "skype") \
+                        and (parsed.path or parsed.netloc):
+                    # RAR-C: tel:0091… parses the number as a
+                    # host with an invalid port; it is the
+                    # recipient, not a service.
+                    _special = (f"{scheme}:"
+                                f"{parsed.path or parsed.netloc}")
+                elif host in ("wa.me", "api.whatsapp.com"):
                     _num = re.search(r"\d{7,}", parsed.path)
                     if _num:
                         _special = f"{host}/{_num.group(0)}"
@@ -1247,6 +1328,23 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                        parsed.query)
                     if _phone:
                         _special = f"whatsapp:{_phone.group(1)}"
+                elif scheme == "viber":
+                    # RAR-C: viber://chat?number=91… named only
+                    # "chat" — the number is the recipient.
+                    _num = re.search(r"number=([^&]+)",
+                                       parsed.query)
+                    if _num:
+                        _special = f"viber:{_num.group(1)}"
+                elif scheme in ("paytmmp", "phonepe", "gpay",
+                                # RAR judge: the other UPI
+                                # apps name their payee too.
+                                "bhim", "cred", "jio",
+                                "airtel"):
+                    # RAR-C: the pa= payee is the destination
+                    # judged, like upi://pay?pa=….
+                    _pa = re.search(r"pa=([^&]+)", parsed.query)
+                    if _pa:
+                        _special = f"{scheme}:{_pa.group(1)}"
                 elif scheme == "upi":
                     _pa = re.search(r"pa=([^&]+)", parsed.query)
                     # RAQ-C: upi:bob@okbank (payee in the path,
@@ -1262,7 +1360,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 # address in the path.
                                 "facetime", "xmpp", "matrix",
                                 "solana", "litecoin",
-                                "dogecoin", "lightning") \
+                                "dogecoin", "lightning",
+                                # RAR-C: imessage:/geo: name
+                                # their recipient/place in
+                                # the path.
+                                "imessage", "geo",
+                                # RAR judge: spotify/maps/
+                                # vbscript name their
+                                # item/place/script in path.
+                                "spotify", "maps",
+                                "vbscript") \
                         and parsed.path:
                     _special = f"{scheme}:{parsed.path}"
                 elif scheme == "magnet":
@@ -1327,12 +1434,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     host = cleaned
                 elif scheme in ("tel", "sms", "whatsapp",
                                 "callto", "skype") \
-                        and parsed.path:
+                        and (parsed.path or parsed.netloc):
+                    # RAR-C: tel:0091… parses the number as a
+                    # host with an invalid port; it is the
+                    # recipient, not a service.
                     # RAP-C: tel:/sms: named no destination —
                     # the number IS the recipient the owner
                     # judges (a phone key already shows it).
                     # RAQ-C: callto:/skype: likewise.
-                    host = f"{scheme}:{parsed.path}"
+                    host = (f"{scheme}:"
+                            f"{parsed.path or parsed.netloc}")
                 elif scheme == "data":
                     # RAQ-C: data: read "(no site named)" —
                     # the data is in the address itself, and

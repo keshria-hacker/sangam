@@ -2174,6 +2174,15 @@ def is_secret_file_path(path: str) -> bool:
     # RAN judge: identity/financial/medical documents by name
     # are sensitive material like a passport value; resume/
     # photo/notes/degree/contract stay readable.
+    # RAR-A: a generic *-token/*-key/*-password/*-auth JSON
+    # store is credential material like the named provider
+    # stores; a public-key file stays readable.
+    if name.endswith(("-token.json", "_token.json",
+                      "-key.json", "_key.json",
+                      "-password.json", "_password.json",
+                      "-auth.json", "_auth.json")) \
+            and not name.startswith(("public-", "public_")):
+        return True
     return "secret" in name or "credential" in name or \
         "private_key" in name or "private-key" in name or \
         name.startswith((
@@ -2312,7 +2321,58 @@ def is_secret_file_path(path: str) -> bool:
                  "card-number.json", "cvv.json",
                  "swift-code.json", "routing-number.json",
                  "account-number.json", "policy-number.json",
-                 "health-insurance.json", "wallet-seed.txt") or \
+                 "health-insurance.json", "wallet-seed.txt",
+                 # RAR-A: bank/broker/crypto/identity/
+                 # cloud/HR/MSP/security/network/NAS/infra
+                 # and identity/financial/medical stores are
+                 # credential material by exact name; guides
+                 # and public certs stay readable.
+                 "lloyds.json", "natwest.json", "santander.json",
+                 "bnp-paribas.json", "ubs.json", "credit-suisse.json",
+                 "julius-baer.json", "td-ameritrade.json", "trading212.json",
+                 "freetrade.json", "hargreaves-lansdown.json", "degiro.json",
+                 "huobi.json", "green-wallet.json", "forgerock.json",
+                 "fastly-token.json", "akamai-token.json", "webflow-token.json",
+                 "wordpress-admin.json", "shopify-admin.json", "magento-admin.json",
+                 "bigcommerce.json", "square-token.json", "samsung-pay.json",
+                 "worldremit.json", "currencyfair.json", "neteller.json",
+                 "paysafe.json", "astropay.json", "bitpay.json",
+                 "coinpayments.json", "nowpayments.json", "personio.json",
+                 "hibob.json", "oyster-hr.json", "papaya-global.json",
+                 "ceridian.json", "dayforce.json", "oracle-hcm.json",
+                 "superops.json", "hudu.json", "it-glue.json",
+                 "mcafee.json", "avast.json", "paloalto.json",
+                 "fortinet.json", "checkpoint.json", "cisco.json",
+                 "juniper.json", "arista.json", "ubiquiti.json",
+                 "mikrotik.json", "netgear.json", "tp-link.json",
+                 "d-link.json", "synology.json", "qnap.json",
+                 "truenas.json", "unraid.json", "parallels.json",
+                 "kubernetes-config.json", "kubeconfig.yaml", "terraform-state.json",
+                 "pulumi-state.json", "passkey.json", "webauthn.json",
+                 "fido2.json", "yubikey.json", "hardware-key.json",
+                 "security-key.json", "smart-card.json", "sim-card.json",
+                 "esim.json", "imei.txt", "imsi.txt",
+                 "iccid.txt", "phone-number.txt", "email-address.txt",
+                 "home-address.txt", "date-of-birth.txt", "mother-maiden.txt",
+                 "security-answer.txt", "saml-assertion.xml", "kerberos-ticket.txt",
+                 "ntlm-hash.txt", "exchange-api.json", "trading-api.json",
+                 "payment-token.json", "stripe-key.json", "twilio-auth.json",
+                 "sendgrid-key.json", "mailgun-key.json", "firebase-key.json",
+                 "supabase-key.json", "okta-token.json", "github-token.json",
+                 "gitlab-token.json", "npm-token.json", "pypi-token.json",
+                 "docker-token.json", "openai-key.json", "anthropic-key.json",
+                 "pgp-private.asc", "gpg-private.asc", "encryption-key.json",
+                 "root-key.json", "admin-key.json", "database-password.json",
+                 "redis-password.json", "mongo-password.json", "smtp-password.json",
+                 "ftp-password.json", "wifi-password.txt", "pin-code.txt",
+                 "card-cvv.txt", "bank-account.json", "iban.txt",
+                 "swift-code.txt", "routing-number.txt", "ssn.txt",
+                 "ein.json", "vat-number.json", "face-data.json",
+                 "voice-data.json", "location-data.json",
+                 # RAR judge: Indian/global bank, broker and
+                 # payment stores are credential material by
+                 # exact name; travel/guide names stay readable.
+                 "hdfc-bank.json", "icici-bank.json", "sbi.json", "axis-bank.json", "kotak-mahindra.json", "yes-bank.json", "idfc-first.json", "bandhan-bank.json", "federal-bank.json", "indusind-bank.json", "punjab-national-bank.json", "bank-of-baroda.json", "canara-bank.json", "union-bank.json", "rbl-bank.json", "paytm-payments-bank.json", "airtel-payments-bank.json", "upstox.json", "angel-one.json", "fyers.json", "5paisa.json", "icici-direct.json", "hdfc-securities.json", "motilal-oswal.json", "sharekhan.json", "iifl-securities.json", "edelweiss.json", "cleartax.json", "zoho-books.json", "tallyprime.json", "cashfree.json", "payu.json", "ccavenue.json", "billdesk.json", "juspay.json", "phonepe.json", "google-pay.json", "paytm.json", "bhim-upi.json", "mobikwik.json", "freecharge.json", "amazon-pay.json", "uidai.json", "digilocker.json", "barclays.json", "hsbc.json", "standard-chartered.json", "deutsche-bank.json", "societe-generale.json", "mizuho.json", "mufg.json", "dbs-bank.json", "ocbc.json", "uob.json", "maybank.json", "cimb.json", "anz.json", "westpac.json", "scotiabank.json", "desjardins.json", "fidelity.json", "vanguard.json", "charles-schwab.json", "etrade.json", "robinhood.json", "webull.json", "interactive-brokers.json", "etoro.json", "plus500.json", "cmc-markets.json", "saxo-bank.json", "swissquote.json", "trade-republic.json", "n26.json", "wise.json", "monzo.json", "citibank.json", "american-express.json", "bbva.json", "rabobank.json", "abn-amro.json", "nordea.json", "swedbank.json", "unicredit.json", "intesa-sanpaolo.json") or \
         (name.startswith("pulumi.") and
          name.endswith((".yaml", ".yml")) and
          name not in ("pulumi.yaml", "pulumi.yml")) or \
