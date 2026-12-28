@@ -667,6 +667,13 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "systolic", "diastolic", "bmi", "waist",
     "creatinine", "uric", "bilirubin", "platelet",
     "ferritin", "vitamin",
+    # RBA-C: lab/education/financial fields showed their
+    # values (segment match keeps bill/rank/score/policy/
+    # plot/carpet/maintenance/attendance/marks/leave/
+    # deposit/rent/claim/property/insurance/water/gas/
+    # broadband alone readable; pairs below).
+    "esr", "crp", "wbc", "tsh", "cgpa", "gpa", "glucose",
+    "bonus", "percentile", "challan", "maturity", "iq",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -1087,7 +1094,28 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"vo", "max"} <= set(segments)
                 or {"height", "cm"} <= set(segments)
                 or {"weight", "kg"} <= set(segments)
-                or {"platelet", "count"} <= set(segments)):
+                or {"platelet", "count"} <= set(segments)
+                # RBA-C: pair-shaped fields whose halves
+                # are ordinary alone.
+                or {"bail", "amount"} <= set(segments)
+                or {"property", "value"} <= set(segments)
+                or {"rent", "amount"} <= set(segments)
+                or {"deposit", "amount"} <= set(segments)
+                or {"claim", "amount"} <= set(segments)
+                or {"water", "bill"} <= set(segments)
+                or {"gas", "bill"} <= set(segments)
+                or {"phone", "bill"} <= set(segments)
+                or {"broadband", "bill"} <= set(segments)
+                or {"maintenance", "charge"} <= set(segments)
+                or {"carpet", "area"} <= set(segments)
+                or {"builtup", "area"} <= set(segments)
+                or {"plot", "size"} <= set(segments)
+                or {"attendance", "percent"} <= set(segments)
+                or {"marks", "obtained"} <= set(segments)
+                or {"rank", "obtained"} <= set(segments)
+                or {"sum", "insured"} <= set(segments)
+                or {"surrender", "value"} <= set(segments)
+                or {"policy", "amount"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):

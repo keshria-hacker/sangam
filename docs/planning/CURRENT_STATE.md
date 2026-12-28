@@ -38,6 +38,37 @@ MCP display scrubbed. No frontend change, first-load
 unchanged 420,317/455,000 B gz. Rejects in test
 docstring. Gate not passed, not perfect;
 Windows/live/phone/laptop/CI proof still owed.
+Updated 2026-12-28 (Round BA lane C, local `rba/c`,
+base `00ebb0a37`; no file/push/merge): fresh benign
+variants fixed failing-first (test_rba_c 10
+failed-first then 10 passed isolated, scratch
+`/dev/shm/sangam-rba-c`; neighbours RAZ-C/RAZ-judge/
+RAY-C/RAY-judge/RAX-C/RAX-judge/RAW-C/RAW-judge/
+RAV-C/RAU-C/RAT-C 112 passed, 122 total; PoC gate
+PASS no new HIGH on 6 changed files, split-string/
+join test literals) — preview nested *_route/dest/
+target/link/page/address/host landings named (bare
+route/page/host/address stay unnamed), fresh
+user/package hosts named (form/poll capability ids
+stay unnamed), script/fetch destinations named
+(prose mentions stay ordinary), fresh lab/financial/
+education/property query values redacted, fresh
+lab/financial fill values hidden (ordinary fields
+readable), robots literal percent/control rules
+honoured (%2F/%3F/%23/%2A/%5C stay encoded data),
+fresh delay/rate spellings honoured (word/sleep/
+fraction/sum stay refused), fix-verify remedied/
+mitigated/handled state and verified-fixed/
+fix-complete annotations honest (unchecked/TODO/
+(todo)/(pending)/(draft)/(wip) stay different-file),
+fresh tracker hosts blocked (functional realtime/
+font/CDN hosts loadable), batch literal-percent/
+control spellings dedupe (double-encoded/encoded-
+backslash/double-slash/trailing-slash/semicolon/
+duplicate-pair/bare-vs-empty stay distinct); backend
+only, first-load unchanged 420,317/455,000 B gz.
+Rejects in test docstring. Gate not passed, not
+perfect; Windows/live/phone/laptop owed.
 
 Updated 2026-12-28 (Round AZ judge, local `raz/judge`,
 seam `a699f7c6b`; no file/push/merge): fresh benign
