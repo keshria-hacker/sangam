@@ -775,7 +775,54 @@ _BASH_PUBLISH = re.compile(
     r"|\bunzip\s+(?!-l\b)\S|\b7z\s+x\b"
     r"|\b(?:gzip|gunzip)\s+(?!-l\b)\S"
     r"|(?<![\w-])(?:chmod|ln|mv|cp|mkdir|touch|fallocate|"
-    r"swapon)\s+\S",
+    r"swapon)\s+\S"
+    # RAR-A: registry pushes, package/release publishes,
+    # artifact uploads, database dump exports, vault-item
+    # creates, encrypt/key/cert-trust acts, daemon starts,
+    # network/host/time changes, capability/ACL/security
+    # policy, loop/crypto/LVM/RAID/pool/subvolume creates,
+    # backup creates, container run/commit, terraform
+    # import, MR/PR creates, dependency adds, remote-session
+    # and desktop-setting changes publish/write/run like the
+    # forms above.
+    r"|\b(?:nerdctl|img|chartmuseum)\s+push\b"
+    r"|\b(?:ko|changeset|lerna|turbo|elm)\s+publish\b"
+    r"|(?<![\w-])(?:goreleaser|semantic-release|"
+    r"release-please)\b|\bnx\s+release\b"
+    r"|\bjfrog\s+rt\s+upload\b"
+    r"|\baz\s+storage\s+blob\s+upload\b"
+    r"|\bsqlite3\b[^;&|]*\.dump\b"
+    r"|\bduckdb\b[^;&|]*\bcopy\b[^;&|]*\bto\b"
+    r"|\b(?:op|bw)\s+(?:item\s+)?create\b"
+    r"|\bpass\s+generate\b|\bgopass\s+insert\b"
+    r"|\bsops\s+(?:-e|--encrypt)\b|(?<![\w-])age-keygen\b"
+    r"|\bopenssl\s+req\b[^;&|]*-out\b"
+    r"|\bcertutil\s+-addstore\b"
+    r"|(?<![\w-])update-ca-certificates\b"
+    r"|\btrust\s+anchor\b"
+    r"|(?<![\w-])(?:batch|setsid|daemonize|nodemon)\b"
+    r"|\bpm2\s+start\b|\bsupervisorctl\s+restart\b"
+    r"|\bforever\s+start\b"
+    r"|\broute\s+add\b|\bip\s+(?:route|addr)\s+add\b"
+    r"|\bnmcli\s+con\s+up\b|\bnetworksetup\s+-\w+\b"
+    r"|\bscutil\s+--set\b|\bhostnamectl\s+set-hostname\b"
+    r"|\btimedatectl\s+set-timezone\b|\bdate\s+-s\b"
+    r"|\bhwclock\s+--set\b|(?<![\w-])ntpdate\b"
+    r"|\bchronyc\s+makestep\b"
+    r"|(?<![\w-])(?:setcap|aa-enforce)\b|\bsemanage\s+port\b"
+    r"|(?<![\w-])(?:losetup|pvcreate|vgcreate|lvcreate)\b"
+    r"|\bcryptsetup\s+open\b|\bmdadm\s+--create\b"
+    r"|\bzpool\s+create\b|\bzfs\s+create\b"
+    r"|\bbtrfs\s+subvolume\s+create\b"
+    r"|\b(?:snapper|timeshift)\s+(?:--)?create\b"
+    r"|\bborg\s+create\b|\brestic\s+backup\b"
+    r"|(?<![\w-])(?:duplicity|rsnapshot|rdiff-backup)\b"
+    r"|\bdocker\s+(?:run|commit)\b"
+    r"|\bterraform\s+import\b|\bglab\s+mr\s+create\b"
+    r"|\bhub\s+pull-request\b|\bcargo\s+add\b"
+    r"|\bgo\s+get\b|\bcomposer\s+require\b"
+    r"|\bgsettings\s+set\b|\bdconf\s+write\b"
+    r"|\bxrandr\b[^;&|]*--off\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -858,7 +905,13 @@ _BASH_SEND = re.compile(
     r"|\bhttps?\s+(?:POST|PUT|PATCH|DELETE)\s+\S"
     # RAP-A: nats publish and a kafka console producer send
     # like pubsub publish.
-    r"|\bnats\s+pub\b|\bkafka-console-producer\b",
+    r"|\bnats\s+pub\b|\bkafka-console-producer\b"
+    # RAR-A: curl-to-SMTP mail and remote-session spellings
+    # send/run on another machine like mail/ssh.
+    r"|\bcurl\b[^;&|]*(?:smtp://|--mail-from\b)"
+    r"|(?<![\w-])(?:mosh|et)\s+\S"
+    r"|\baws\s+ssm\s+start-session\b"
+    r"|\baz\s+vm\s+run-command\b",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -1186,7 +1239,32 @@ _CODE_SEND = re.compile(
     # RAQ judge: xhr/ws bare sends and showNotification send
     # like websocket.send.
     r"|\b(?:xhr|ws)\.send\s*\("
-    r"|\.showNotification\s*\(",
+    r"|\.showNotification\s*\("
+    # RAR-A: getoutput/asyncio-subprocess/posix_spawn run
+    # commands, LoadLibrary/torch.load/allow_pickle load
+    # native/serialised code, k8s/helm/terraform create
+    # infrastructure, websocket connect sends,
+    # bz2/lzma write-open writes, SharedWorker runs code,
+    # push/credentials/device requests grant authority and
+    # execCommand paste reads the clipboard, like the
+    # forms above.
+    r"|\b(?:commands|subprocess)\.getoutput\s*\("
+    r"|\basyncio\.create_subprocess_(?:exec|shell)\s*\("
+    r"|\bos\.posix_spawn\w*\s*\("
+    r"|\bctypes\.cdll\.LoadLibrary\s*\("
+    r"|\btorch\.load\s*\("
+    r"|\bnp\.load\s*\([^)]*allow_pickle\s*=\s*True"
+    r"|\.create_namespaced_pod\s*\("
+    r"|\bhelm\w*\.install\s*\("
+    r"|\bterraform\w*\.apply\s*\("
+    r"|\bwebsocket\.create_connection\s*\("
+    r"|\b(?:bz2|lzma)\.open\s*\([^)]*['\"][wa]"
+    r"|\bnew\s+SharedWorker\s*\("
+    r"|\.pushManager\.subscribe\s*\("
+    r"|\bnavigator\.credentials\.create\s*\("
+    r"|\bnavigator\.(?:bluetooth|usb|hid)\.requestDevice\s*\("
+    r"|\bnavigator\.serial\.requestPort\s*\("
+    r"|\bdocument\.execCommand\s*\(\s*['\"]paste['\"]",
     re.IGNORECASE)
 
 
@@ -2420,6 +2498,128 @@ def classify_tool_effect(tool_name: Any,
             {"appeal", "decision"} <= token_set or \
             {"register", "complaint"} <= token_set:
         return PUBLISH
+    # RAR-A: fresh two-token effects whose halves are ordinary
+    # alone — vehicle/organ/consent/will/inheritance/eviction/
+    # membership/points/flight/passenger/inspection/permit/
+    # passport/visa/copyright/patent/domain/hosting/SSL/CSR/
+    # DNS-record/HR/salary/tax/offer/probation/label/delivery/
+    # customs/ticket/case/mining/stake/liquidity/token/wallet/
+    # network/seed/meeting/webinar/episode/podcast/course/
+    # class/assignment/deadline/degree/student/surgery/drug/
+    # vaccine/medical/extension/assessment/GST/auditor/guest
+    # acts ask every time.
+    if token_set & {"tow", "auction"} and \
+            "vehicle" in token_set or \
+            {"register", "organ", "donor"} <= token_set or \
+            "consent" in token_set and token_set & {
+                "surgery", "treatment"} or \
+            {"sign", "consent"} <= token_set or \
+            {"witness", "will"} <= token_set or \
+            {"distribute", "inheritance"} <= token_set or \
+            {"serve", "eviction"} <= token_set or \
+            {"notice", "vacate"} <= token_set or \
+            token_set & {"pause", "gift"} and \
+            "membership" in token_set or \
+            {"exchange", "points"} <= token_set or \
+            {"rebook", "flight"} <= token_set or \
+            token_set & {"checkin", "board", "offload"} and \
+            "passenger" in token_set or \
+            token_set & {"pass", "fail"} and \
+            "inspection" in token_set or \
+            {"issue", "permit"} <= token_set or \
+            {"surrender", "passport"} <= token_set or \
+            {"petition", "visa"} <= token_set or \
+            token_set & {"register", "assign"} and \
+            "copyright" in token_set or \
+            {"abandon", "patent"} <= token_set or \
+            {"park", "domain"} <= token_set or \
+            {"migrate", "hosting"} <= token_set or \
+            token_set & {"add", "install"} and \
+            "ssl" in token_set or \
+            token_set & {"generate", "sign"} and \
+            "csr" in token_set or \
+            {"add", "mx"} <= token_set or \
+            {"update", "spf"} <= token_set or \
+            token_set & {"add", "rotate"} and \
+            "dkim" in token_set or \
+            {"enable", "dmarc"} <= token_set or \
+            {"add", "cname"} <= token_set or \
+            {"promote", "manager"} <= token_set or \
+            {"relocate", "employee"} <= token_set or \
+            token_set & {"assign", "swap"} and \
+            "shift" in token_set or \
+            {"encash", "leave"} <= token_set or \
+            token_set & {"deduct", "advance", "hold"} and \
+            "salary" in token_set or \
+            {"withhold", "tax"} <= token_set or \
+            {"issue", "payslip"} <= token_set or \
+            {"schedule", "overtime"} <= token_set or \
+            {"background", "check"} <= token_set or \
+            {"drug", "test"} <= token_set or \
+            token_set & {"issue", "sign"} and \
+            "offer" in token_set and \
+            "template" not in token_set or \
+            token_set & {"confirm", "extend", "end"} and \
+            "probation" in token_set or \
+            {"issue", "warning"} <= token_set or \
+            token_set & {"print", "generate"} and \
+            "label" in token_set or \
+            {"reschedule", "delivery"} <= token_set or \
+            {"redirect", "package"} <= token_set or \
+            {"insure", "package"} <= token_set or \
+            {"declare", "value"} <= token_set or \
+            {"file", "customs"} <= token_set or \
+            token_set & {"open", "assign", "split",
+                         "resolve"} and "ticket" in token_set or \
+            token_set & {"assign", "file", "dismiss",
+                         "appeal"} and "case" in token_set or \
+            token_set & {"start", "stop"} and \
+            "mining" in token_set or \
+            {"delegate", "stake"} <= token_set or \
+            {"compound", "rewards"} <= token_set or \
+            {"harvest", "yield"} <= token_set or \
+            token_set & {"add", "provide"} and \
+            "liquidity" in token_set or \
+            {"unlock", "tokens"} <= token_set or \
+            token_set & {"connect", "disconnect", "import",
+                         "export"} and "wallet" in token_set or \
+            token_set & {"switch", "add"} and \
+            "network" in token_set or \
+            {"backup", "seed"} <= token_set or \
+            {"record", "meeting"} <= token_set or \
+            token_set & {"mute", "unmute"} and \
+            "participant" in token_set or \
+            {"unlock", "meeting"} <= token_set or \
+            token_set & {"start", "end", "register"} and \
+            "webinar" in token_set or \
+            token_set & {"schedule", "syndicate",
+                         "distribute"} and \
+            "episode" in token_set or \
+            token_set & {"claim", "verify"} and \
+            "podcast" in token_set or \
+            token_set & {"grade", "certify", "archive",
+                         "assign"} and "course" in token_set or \
+            {"schedule", "class"} <= token_set or \
+            {"return", "assignment"} <= token_set or \
+            {"extend", "deadline"} <= token_set or \
+            {"waive", "requirement"} <= token_set or \
+            {"verify", "enrollment"} <= token_set or \
+            {"confirm", "graduation"} <= token_set or \
+            {"confer", "degree"} <= token_set or \
+            {"readmit", "student"} <= token_set or \
+            {"perform", "surgery"} <= token_set or \
+            {"refuse", "treatment"} <= token_set or \
+            {"dispense", "drug"} <= token_set or \
+            {"administer", "vaccine"} <= token_set or \
+            {"record", "vaccination"} <= token_set or \
+            {"export", "medical"} <= token_set or \
+            {"request", "extension"} <= token_set or \
+            {"appeal", "assessment"} <= token_set or \
+            {"register", "gst"} <= token_set or \
+            {"appoint", "auditor"} <= token_set or \
+            token_set & {"add", "seat", "waitlist",
+                         "register"} and "guest" in token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -2447,7 +2647,11 @@ def classify_tool_effect(tool_name: Any,
                                   # payroll report reads like
                                   # credit history (report_user
                                   # still floors: report leads).
-                                  "report"} \
+                                  "report",
+                                  # RAR-A: offer_letter_template /
+                                  # staking_rewards read like
+                                  # payment_history.
+                                  "template", "rewards"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
@@ -2544,7 +2748,20 @@ def classify_tool_effect(tool_name: Any,
         "guest", "sold", "seller", "review", "content", "card",
         "property", "land", "vehicle", "challan", "biometrics",
         "decision", "complaint", "lawsuit", "bail", "parole",
-        "car"}
+        "car",
+        # RAR-A: the fresh joined objects.
+        "organ", "donor", "consent", "will", "inheritance",
+        "eviction", "vacate", "membership", "passenger",
+        "inspection", "permit", "copyright", "hosting", "ssl",
+        "csr", "mx", "spf", "dkim", "dmarc", "cname",
+        "manager", "shift", "leave", "salary", "payslip",
+        "overtime", "check", "probation", "warning", "label",
+        "delivery", "customs", "case", "mining", "stake",
+        "yield", "liquidity", "tokens", "seed", "participant",
+        "webinar", "episode", "podcast", "class", "assignment",
+        "deadline", "requirement", "enrollment", "graduation",
+        "treatment", "drug", "vaccine", "medical", "extension",
+        "assessment", "gst", "auditor", "value", "test"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -2614,7 +2831,20 @@ def classify_tool_effect(tool_name: Any,
                    "vote", "rate", "warn", "survey", "mutate",
                    "scrap", "contest", "appeal", "edit",
                    "moderate", "post", "checkin", "checkout",
-                   "turnon", "turnoff", "mark")),
+                   "turnon", "turnoff", "mark",
+                   # RAR-A: fresh joined verbs.
+                   "tow", "consent", "witness", "distribute",
+                   "rebook", "board", "offload", "pass", "fail",
+                   "petition", "abandon", "park", "migrate",
+                   "relocate", "swap", "encash", "deduct",
+                   "advance", "withhold", "background", "drug",
+                   "hold", "print", "redirect", "split",
+                   "resolve", "delegate", "compound", "harvest",
+                   "syndicate", "grade", "confer", "readmit",
+                   "perform", "refuse", "dispense", "administer",
+                   "exchange", "disconnect", "switch", "mute",
+                   "install", "reschedule",
+                   "unmute", "waive", "seat")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),

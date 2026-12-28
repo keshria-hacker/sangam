@@ -164,7 +164,30 @@ LOCAL_PROVIDERS = frozenset({
     "baichuan-local", "chatglm-local", "solar-local",
     "zephyr-local", "openchat-local", "dolphin-local",
     "hermes-local", "wizardlm-local", "vicuna-local",
-    "alpaca-local"})
+    "alpaca-local",
+    # RAR-A: the same local engines/models/media/ocr/vision
+    # tools in their -local spellings are known-free too.
+    # Cloud/IDE-agent brands (copilot/cursor/devin-local)
+    # stay unknown.
+    "mlc-local", "gguf-local", "executorch-local",
+    "litert-local", "whispercpp-local", "tortoise-local",
+    "animatediff-local", "svd-local", "ipadapter-local",
+    "instantid-local", "facefusion-local", "roop-local",
+    "wav2lip-local", "sadtalker-local", "liveportrait-local",
+    "musetalk-local", "hallo-local", "echomimic-local",
+    "sonic-local", "rapidocr-local", "mineru-local",
+    "olmocr-local", "got-ocr-local", "nougat-local",
+    "pix2tex-local", "donut-local", "layoutlm-local",
+    "detectron-local", "yolo-local", "sam-local",
+    "grounding-dino-local", "florence-local",
+    "moondream-local", "llava-local", "minicpm-local",
+    "internvl-local", "qwen-vl-local", "deepseek-vl-local",
+    "phi-vision-local", "gemma-vision-local",
+    "paligemma-local", "idefics-local", "blip-local",
+    "clip-local", "siglip-local", "timm-local",
+    "diffusers-local", "gptq-local", "awq-local",
+    "exllamav2-local", "tensorrt-llm-local",
+    "openwebui-local", "tabby-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1100,7 +1123,14 @@ def _needs_from_request(
                                          # name parts are
                                          # documents too.
                                          "excel", "word",
-                                         "powerpoint")
+                                         "powerpoint",
+                                         # RAR-A: slide/
+                                         # receipt/invoice/
+                                         # contract/form
+                                         # parts likewise.
+                                         "slide", "receipt",
+                                         "invoice", "contract",
+                                         "form")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
@@ -1130,7 +1160,16 @@ def _needs_from_request(
                                          # sketch/map parts
                                          # need image input.
                                          "drawing", "sketch",
-                                         "map")
+                                         "map",
+                                         # RAR-A: sticker/
+                                         # icon/logo/
+                                         # whiteboard/canvas/
+                                         # window/desktop
+                                         # parts likewise.
+                                         "sticker", "icon",
+                                         "logo", "whiteboard",
+                                         "canvas", "window",
+                                         "desktop")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)
@@ -1157,7 +1196,10 @@ def _needs_from_request(
                                          # note/audio-file
                                          # parts likewise.
                                          "voice-note",
-                                         "audio-file")
+                                         "audio-file",
+                                         # RAR-A: radio
+                                         # parts likewise.
+                                         "radio")
                    for p in parts):
                 needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
@@ -1190,7 +1232,12 @@ def _needs_from_request(
                                          # file/webpage parts
                                          # need vision too.
                                          "video-file",
-                                         "webpage")
+                                         "webpage",
+                                         # RAR-A: tv/film/
+                                         # browser/website
+                                         # parts likewise.
+                                         "tv", "film",
+                                         "browser", "website")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

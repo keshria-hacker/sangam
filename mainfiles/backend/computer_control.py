@@ -651,6 +651,129 @@ _FLOOR_PHRASES = (
     ("delete", "demonetize channel"),
     ("delete", "age restrict"), ("publish", "set limit"),
     ("publish", "raise limit"),
+    # RAR-A: fresh authority phrases in label spelling
+    # (the dynamic/browser floor).
+    ("publish", "tow vehicle"),
+    ("publish", "auction vehicle"),
+    ("publish", "register organ donor"),
+    ("publish", "consent to surgery"),
+    ("publish", "sign consent form"),
+    ("publish", "witness will"),
+    ("publish", "distribute inheritance"),
+    ("publish", "serve eviction"),
+    ("publish", "notice to vacate"),
+    ("publish", "pause membership"),
+    ("publish", "exchange points"),
+    ("publish", "gift membership"),
+    ("publish", "rebook flight"),
+    ("publish", "check in passenger"),
+    ("publish", "board passenger"),
+    ("publish", "offload passenger"),
+    ("publish", "pass inspection"),
+    ("publish", "fail inspection"),
+    ("publish", "issue permit"),
+    ("publish", "surrender passport"),
+    ("publish", "petition visa"),
+    ("publish", "register copyright"),
+    ("publish", "assign copyright"),
+    ("publish", "abandon patent"),
+    ("publish", "park domain"),
+    ("publish", "migrate hosting"),
+    ("publish", "install ssl"),
+    ("publish", "add ssl"),
+    ("publish", "generate csr"),
+    ("publish", "sign csr"),
+    ("publish", "add mx record"),
+    ("publish", "update spf"),
+    ("publish", "rotate dkim"),
+    ("publish", "enable dmarc"),
+    ("publish", "add cname"),
+    ("publish", "promote manager"),
+    ("publish", "relocate employee"),
+    ("publish", "assign shift"),
+    ("publish", "swap shift"),
+    ("publish", "encash leave"),
+    ("publish", "deduct salary"),
+    ("publish", "advance salary"),
+    ("publish", "withhold tax"),
+    ("publish", "issue payslip"),
+    ("publish", "schedule overtime"),
+    ("publish", "background check"),
+    ("publish", "drug test"),
+    ("publish", "issue offer"),
+    ("publish", "sign offer"),
+    ("publish", "confirm probation"),
+    ("publish", "extend probation"),
+    ("publish", "end probation"),
+    ("publish", "issue warning"),
+    ("publish", "hold salary"),
+    ("publish", "print label"),
+    ("publish", "generate label"),
+    ("publish", "reschedule delivery"),
+    ("publish", "redirect package"),
+    ("publish", "insure package"),
+    ("publish", "declare value"),
+    ("publish", "file customs"),
+    ("publish", "open ticket"),
+    ("publish", "assign ticket"),
+    ("publish", "split ticket"),
+    ("publish", "resolve ticket"),
+    ("publish", "assign case"),
+    ("publish", "file case"),
+    ("publish", "dismiss case"),
+    ("publish", "appeal case"),
+    ("publish", "start mining"),
+    ("publish", "stop mining"),
+    ("publish", "delegate stake"),
+    ("publish", "compound rewards"),
+    ("publish", "harvest yield"),
+    ("publish", "add liquidity"),
+    ("publish", "unlock tokens"),
+    ("publish", "connect wallet"),
+    ("publish", "disconnect wallet"),
+    ("publish", "switch network"),
+    ("publish", "add network"),
+    ("publish", "import wallet"),
+    ("publish", "export wallet"),
+    ("publish", "backup seed phrase"),
+    ("publish", "record meeting"),
+    ("publish", "mute participant"),
+    ("publish", "unmute participant"),
+    ("publish", "unlock meeting"),
+    ("publish", "start webinar"),
+    ("publish", "end webinar"),
+    ("publish", "register webinar"),
+    ("publish", "schedule episode"),
+    ("publish", "syndicate episode"),
+    ("publish", "distribute episode"),
+    ("publish", "claim podcast"),
+    ("publish", "verify podcast"),
+    ("publish", "grade course"),
+    ("publish", "certify course"),
+    ("publish", "archive course"),
+    ("publish", "assign course"),
+    ("publish", "schedule class"),
+    ("publish", "return assignment"),
+    ("publish", "extend deadline"),
+    ("publish", "waive requirement"),
+    ("publish", "verify enrollment"),
+    ("publish", "confirm graduation"),
+    ("publish", "confer degree"),
+    ("publish", "readmit student"),
+    ("publish", "perform surgery"),
+    ("publish", "consent to treatment"),
+    ("publish", "refuse treatment"),
+    ("publish", "dispense drug"),
+    ("publish", "administer vaccine"),
+    ("publish", "record vaccination"),
+    ("publish", "export medical records"),
+    ("publish", "request extension"),
+    ("publish", "appeal assessment"),
+    ("publish", "register gst"),
+    ("publish", "appoint auditor"),
+    ("publish", "add guest"),
+    ("publish", "seat guest"),
+    ("publish", "waitlist guest"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -702,7 +825,10 @@ def _label_floor(label: Any) -> str | None:
                               # RAQ-A: Share price reads.
                               "price",
                               # RAQ judge: Credit report reads.
-                              "report"} \
+                              "report",
+                              # RAR-A: Offer letter template /
+                              # Staking rewards read.
+                              "template", "rewards"} \
             and not (_raw[-1] == "book" and len(_raw) < 2) \
             and _raw[0] in {"payment", "order", "book",
                             "booking", "refund", "billing",
@@ -736,7 +862,10 @@ def _label_floor(label: Any) -> str | None:
                             # noun views read.
                             "share", "patient", "tax", "payroll",
                             "employee", "application",
-                            "certificate"}:
+                            "certificate",
+                            # RAR-A: Staking rewards /
+                            # Inspection report read.
+                            "staking", "inspection"}:
         return None
     # RAP-A: "E-sign" tokenises to e+sign and the single
     # letter drops out of the joined forms — judge it whole
@@ -938,7 +1067,9 @@ _PASSWORD_MANAGERS = frozenset({
     "2fas", "rsasecurid", "securid", "yubicoauthenticator",
     "clerkdashboard", "microsoftentra", "entra",
     # RAQ judge: privileged-access vault like CyberArk.
-    "delinea"})
+    "delinea",
+    # RAR-A: identity-governance vault like SailPoint.
+    "forgerock"})
 _SHELL_APPS = frozenset({
     "cmd", "powershell", "pwsh", "terminal", "bash", "wsl",
     "regedit", "rundll32", "mshta", "wscript", "cscript",
@@ -1089,7 +1220,19 @@ _SHELL_APPS = frozenset({
     # over infrastructure/publishing like the hosts above.
     "hetzner", "cloudflare", "squarespace", "wix",
     "wordpressadmin", "shopifyadmin", "woocommerce",
-    "magentoadmin"})
+    "magentoadmin",
+    # RAR-A: CDN/site/store/MSP/security/network/NAS/VM/
+    # infra-admin consoles hand over infrastructure like
+    # the hosts above.
+    "fastly", "akamai", "keycdn", "bunnycdn", "webflow",
+    "wordpress", "shopify", "magento", "bigcommerce",
+    "superops", "hudu", "itglue", "passportal", "mcafee",
+    "avast", "avg", "paloaltonetworks", "fortinet",
+    "checkpoint", "cisco", "juniper", "arista", "ubiquiti",
+    "mikrotik", "netgear", "tplink", "dlink", "synology",
+    "qnap", "truenas", "unraid", "parallels", "kubernetes",
+    "lens", "k9s", "terraform", "pulumi", "ansible",
+    "chef", "puppet", "saltstack"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -1145,7 +1288,18 @@ _PAYMENT_APPS = frozenset({
     "citi", "chime", "sofi", "justworks", "mercury", "brex",
     "ramp", "airwallex", "payoneer", "skrill", "cred",
     "indmoney", "mudrex", "westernunion", "moneygram",
-    "remitly"})
+    "remitly",
+    # RAR-A: bank/broker/crypto/payment/remittance/HR apps
+    # are banking windows like the apps above.
+    "lloyds", "natwest", "santander", "ing", "bnpparibas",
+    "ubs", "creditsuisse", "juliusbaer", "tdameritrade",
+    "trading212", "freetrade", "hargreaveslansdown",
+    "degiro", "huobi", "greenwallet", "stripe", "square",
+    "samsungpay", "worldremit", "ofx", "xe", "currencyfair",
+    "neteller", "paysafe", "astropay", "bitpay",
+    "coinpayments", "nowpayments", "personio", "hibob",
+    "oysterhr", "papayaglobal", "ceridian", "dayforce",
+    "oraclehcm"})
 
 
 def detect_refusal(action: str, args: dict | None,
@@ -1199,7 +1353,10 @@ def detect_refusal(action: str, args: dict | None,
     # console was allowed while open_app refused each.
     # Judged on the window title's joined words (a target
     # label merely naming one stays a floor question).
-    _title_joined = "".join(_tokens(active_title))
+    # RAR-A: the raw alphanumeric join too — leet variants
+    # broke digit names (Trading 212 -> trading2i2...).
+    _title_joined = "".join(_tokens(active_title)) + re.sub(
+        r"[^a-z0-9]", "", str(active_title or "").lower())
     if any(name in _title_joined for name in (
                 "bitwarden", "lastpass", "dashlane", "nordpass",
                 "protonpass", "keepass", "teamviewer",
@@ -1285,7 +1442,26 @@ def detect_refusal(action: str, args: dict | None,
                 "wordpressadmin", "shopifyadmin", "woocommerce",
                 "magentoadmin", "justworks", "brex", "airwallex",
                 "payoneer", "skrill", "indmoney", "mudrex",
-                "westernunion", "moneygram", "remitly")):
+                "westernunion", "moneygram", "remitly",
+                # RAR-A: already-open windows for the fresh
+                # refusal families (distinctive names only;
+                # ING/UBS/Stripe/Square/Chef/Puppet/Lens and
+                # the guide names are ordinary in a title).
+                "lloyds", "natwest", "santander", "bnpparibas",
+                "creditsuisse", "juliusbaer", "tdameritrade",
+                "trading212", "freetrade",
+                "hargreaveslansdown", "degiro", "huobi",
+                "forgerock", "fastly", "akamai", "keycdn",
+                "bunnycdn", "webflow", "bigcommerce",
+                "worldremit", "currencyfair", "neteller",
+                "paysafe", "astropay", "bitpay", "coinpayments",
+                "nowpayments", "personio", "hibob",
+                "papayaglobal", "ceridian", "dayforce",
+                "superops", "hudu", "passportal", "mcafee",
+                "paloaltonetworks", "fortinet", "checkpoint",
+                "ubiquiti", "mikrotik", "synology", "qnap",
+                "truenas", "unraid", "kubernetes", "terraform",
+                "pulumi", "ansible", "saltstack")):
         return ("Sangam will not control banking, payment, "
                 "password or remote-access windows. Do that "
                 "yourself.")

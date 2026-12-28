@@ -1,5 +1,58 @@
 # Sangam changelog
 
+- Round AR lane A (2026-12-28, local `rar/a`, base RAQ
+  seam `61cbc37a6`; no file/push/merge; blocked
+  sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+  untouched): controller/agent/browser/MCP/model/file
+  safety fresh variants fixed failing-first
+  (test_rar_a 9, 7 failed-first + 2 pins) — dynamic/
+  joined vehicle/organ-donor/consent/will/inheritance/
+  eviction/membership/points/flight/passenger/
+  inspection/permit/passport/visa/copyright/patent/
+  domain/hosting/SSL/CSR/DNS-record/HR/salary/tax/
+  offer/probation/label/delivery/customs/ticket/case/
+  mining/stake/liquidity/token/wallet/network/seed/
+  meeting/webinar/episode/podcast/course/class/
+  assignment/deadline/degree/student/surgery/drug/
+  vaccine/medical/extension/assessment/GST/auditor/
+  guest acts ask every time (offer-letter template,
+  staking rewards and noun views read), shell nerdctl/
+  img/ko/changeset/lerna/turbo/elm/goreleaser/release/
+  chartmuseum/jfrog/az-blob/sqlite-dump/duckdb-copy/
+  vault-create/sops/age-keygen/openssl-CSR/cert-trust/
+  daemon/network/host/time/capability/LVM/RAID/pool/
+  backup/docker-run-commit/terraform-import/MR-PR/
+  dependency-add/SMTP/remote-session/desktop-setting
+  spellings ask (local transforms, git pull/fetch/clone/
+  commit/tag, env and view commands stay ordinary),
+  code getoutput/asyncio-subprocess/posix-spawn/
+  LoadLibrary/torch-load/allow-pickle/k8s-helm-terraform/
+  websocket/bz2-lzma-write/SharedWorker/push-credentials-
+  device-request/clipboard-paste ask (urlopen read,
+  compile, client constructors and local DOM stay
+  ordinary), browser/computer labels aligned (views
+  read), refusal bank/broker/crypto/payment/remittance/
+  HR/MSP/security/network/NAS/infra apps + already-open
+  distinctive windows incl. Trading 212 digit names
+  (Slack/Teams/Zoom/Notion/Jira/GitHub/Salesforce and
+  ordinary-word titles stay ordinary), MCP identity/
+  credential query keys, hijack/pointer env and
+  session/fingerprint/phone/kerberos/certificate display
+  labels refused/scrubbed (owner-set server keys and
+  plain config stay), secret bank/broker/payment/HR/
+  MSP/security/network/NAS/infra/passkey/device/
+  identity/financial/medical stores and generic
+  *-token/*-key/*-password/*-auth JSON closed (guides
+  and public certs/keys read), Auto mlc/gguf/executorch/
+  litert/media/OCR/vision -local spellings known-free
+  (copilot/cursor/devin-local stay unknown) and radio/
+  tv/film/sticker/icon/logo/whiteboard/canvas/slide/
+  receipt/invoice/contract/form/window/desktop/browser/
+  website needs routed; PAT/paired blocked doors and
+  restore consent-switch quarantine pinned. Neighbours
+  RAQ/RAP/RAO/RAN A+judge 84 passed isolated; earlier
+  A/judge neighbours 117 passed, 6 pre-existing seam
+  failures unchanged. Gate not passed, not perfect.
 - Round AQ seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + independent judge merged
   serially, blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

@@ -1,5 +1,31 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AR lane A, local `rar/a`, base
+RAQ seam `61cbc37a6`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): controller/agent/browser/MCP/model/file
+safety fresh variants fixed failing-first (dynamic/
+joined vehicle/organ/consent/will/eviction/membership/
+flight/passenger/inspection/permit/copyright/domain/
+hosting/SSL/DNS/HR/salary/offer/probation/label/
+delivery/customs/ticket/case/mining/wallet/network/
+meeting/webinar/episode/podcast/course/degree/surgery/
+drug/vaccine/medical/GST/auditor/guest acts, shell/code
+publish/upload/dump/vault/daemon/network/host/time/
+backup/container/dependency/remote spellings, label
+alignment + offer-template/staking-rewards/inspection-
+report views read, refusal bank/broker/payment/HR/MSP/
+security/network/NAS/infra apps + already-open windows
+incl. digit names, MCP query/env/display scrubbing,
+secret stores incl. generic token/key/password/auth
+JSON, Auto local/needs; PAT/paired doors and restore
+consent switches pinned, reads ordinary, rejects
+reasoned in test_rar_a docstring); test_rar_a 9 passed
+(7 failed-first, 2 pins), neighbours RAQ/ RAP/RAO/RAN
+A+judge 84 passed isolated; earlier A/judge neighbours
+117 passed with 6 pre-existing seam failures (same 6 on
+clean RAQ seam, untouched). Details in CHANGELOG. Gate
+not passed, not perfect.
 Updated 2026-12-28 (Round AQ seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
