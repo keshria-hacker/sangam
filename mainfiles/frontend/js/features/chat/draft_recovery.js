@@ -386,7 +386,15 @@ export function saveInterruptedReply(chatId, snapshot) {
   const [clean] = validInterrupted([[chatId, snapshot]]);
   if (!clean) return false;
   saved.interrupted = [...saved.interrupted.filter(
-    (entry) => !interruptedKeyMatches(entry, chatId, clean[1].tabId)), clean];
+    (entry) => !interruptedKeyMatches(entry, chatId, clean[1].tabId)), clean]
+    .slice(-MAX_DRAFTS);
+  // RAP-B: a dozen large interrupted replies filled the
+  // snapshot and the newest save silently refused, keeping
+  // only the oldest. Drop the oldest until it fits, like
+  // drafts — the newest is never the one lost.
+  while (!writeSnapshot(saved) && saved.interrupted.length > 1) {
+    saved.interrupted.shift();
+  }
   return writeSnapshot(saved);
 }
 

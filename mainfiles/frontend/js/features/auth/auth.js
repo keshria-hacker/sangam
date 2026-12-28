@@ -188,13 +188,19 @@ function cleanUsernamePaste(value) {
   return String(value || '').normalize('NFKC')
     .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim()
+    // RAP-B: a markdown table row ("| Username | beginner |")
+    // mirrors the server — the name is the last cell.
+    .replace(/^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$/, '$1')
     // RAO-B: heading/checkbox/emoji-bullet lines, an
     // italic/underscore-bold label, a fullwidth colon or
     // en/em dash label, guillemet/CJK wrapping and a trailing
     // ellipsis mirror the server shapes.
     .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
     .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
-    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|[:=：]\s*|\s+[-–—]\s+)/i, '')
+    // RAP-B: "Sign in as …", semicolon/arrow/tab labels mirror.
+    .replace(/^(?:sign\s+in|log\s+in|login)\s+as\s+/i, '')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*|\s+[-–—]\s+|\t\s*)/i, '')
+    .trim().replace(/[,;]+$/, '')
     .trim().replace(/^(\*\*|__|~~|==|["'`\u201c\u2018(\[{<«【])+|(\*\*|__|~~|==|["'`\u201d\u2019)\]}>»】])+$/g, '').trim()
     .replace(/^@(?=[^@]+$)/, '')
     .replace(/^[.,;:!?…。]+|[.,;:!?…。]+$/g, '');
@@ -209,10 +215,13 @@ function cleanResetCode(raw) {
   for (let round = 0; round < 6; round += 1) {
     const before = text;
     text = text
+      // RAP-B: table row, semicolon/arrow labels and
+      // "Your code is …" mirror the server shapes.
+      .replace(/^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$/, '$1')
       .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
       .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
-      .replace(/^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*(?:is\s+|[:=：]\s*|\s+[-–—]\s+)/i, '')
-      .replace(/^code\s*(?:[:=：]\s*|\s+[-–—]\s+)/i, '')
+      .replace(/^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*|\s+[-–—]\s+)/i, '')
+      .replace(/^(?:your\s+)?code\s*(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*|\s+[-–—]\s+)/i, '')
       .trim();
     if (text === before) break;
   }

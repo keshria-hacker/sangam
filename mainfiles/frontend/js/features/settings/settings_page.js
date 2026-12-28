@@ -329,7 +329,7 @@ const CUSTOM_CONTROLS = {
     ['Review diagnostics', 'Review connection check results before copying or downloading.', '#docReviewDiag', 'copy download'],
   ],
   'model-fit': [
-    ['Ollama and local models', 'Free models on this computer — download one, or check a local server is running.', '[data-fit-engines]', 'ollama local free download on this computer no money without internet offline'],
+    ['Ollama and local models', 'Free models on this computer — download one, or check a local server is running.', '[data-fit-engines]', 'ollama local free download on this computer no money without internet offline data saver save data less internet low data'],
     ['Local model use case', 'Choose the kind of work a local model should handle.', '[data-fit-usecase]', 'task category'],
     ['Local model context limit', 'Filter recommendations by how much text the model can take in.', '[data-fit-context]', 'maximum context window'],
     ['Benchmark model', 'Measure the selected model’s response time on this Sangam instance.', '[data-fit-bench-model]', 'speed latency'],
@@ -633,6 +633,9 @@ const CUSTOM_CONTROLS = {
     // RAN-B: "sign up" / "create account" dead-ended; a new
     // account is made on the sign-in screen, not in Settings.
     ['Sign up / create account', 'You are already signed in. A new account is created on the sign-in screen — sign out here first, then choose Create account there. This guide is in Profile & password.', '[data-profile-signout]', 'sign up signup create account register new account join'],
+    // RAP-B: "change email" dead-ended; the account is a
+    // username, there is no account email to change.
+    ['Change email', 'Your Sangam account is your username — there is no account email address to change. The name on your messages is your display name, here in Profile & password. A mailbox you connected for the Email tool is changed in the Email tool, not here.', '[data-profile-name]', 'change email email address update email new email'],
     ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate clear data wipe everything'],
     // RAN-F: "multiple/switch/add account" and personal-detail
     // words dead-ended; profile holds name, picture, password.
@@ -652,13 +655,15 @@ const CUSTOM_CONTROLS = {
     ['Fingerprint, face unlock & screen lock', 'There is no fingerprint, face-unlock or screen-lock switch in Sangam — your device lock and your Sangam password protect it, and two-factor authentication here adds a code at sign-in, in Security.',
       '[data-totp-area]', 'fingerprint biometric face unlock screen lock app lock lock app pin code touch id face id'],
     // RAN-B: "scam" / "fraud" dead-ended beside antivirus.
+    // RAP-B: "forgot pin" dead-ended; Sangam has no PIN.
+    ['Forgot PIN', 'Sangam has no PIN to forget — you sign in with your username and password, plus a one-time code here in Security if two-factor authentication is on. Forgot the password itself? Use Forgot password on the sign-in screen. Lost the one-time code? A recovery code from Security works in its place.', '[data-totp-area]', 'forgot pin lost pin pin forgotten reset pin'],
     ['Scam, fraud & phishing messages', 'There is no scam switch in Sangam — Sangam never asks for your password or API key by message. If a message claims to be Sangam and asks for either, do not reply; change your password in Profile & password and turn on two-factor authentication here, in Security.',
       '[data-totp-area]', 'scam fraud phishing fake message impersonation'],
   ],
   devices: [
     // RAJ-B: "qr code" led to the Camera guide; the QR a beginner
     // means is phone pairing, in Devices & LAN access.
-    ['Link your phone (QR code)', 'Scan the QR code with your phone, or type the 6-digit code, in the Link your phone card in Devices & LAN access.', '[data-pair-name]', 'qr code scan pair pairing phone link connect'],
+    ['Link your phone (QR code)', 'Scan the QR code with your phone, or type the 6-digit code, in the Link your phone card in Devices & LAN access.', '[data-pair-name]', 'qr code scan pair pairing phone link connect new phone second phone another phone change phone'],
     // RAN-B: "hotspot" dead-ended; pairing needs one shared
     // network, and a phone hotspot can be that network.
     ['Phone hotspot for pairing', 'There is no hotspot switch in Sangam — your phone and this computer must be on the same network to pair. A phone hotspot works if this computer joins that hotspot; pairing itself is in the Link your phone card in Devices & LAN access.', '[data-pair-name]', 'hotspot tethering same network wifi wi-fi'],

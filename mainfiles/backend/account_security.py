@@ -1065,6 +1065,12 @@ def clean_pasted_code(code: str) -> str:
     # RAN judge: a quote marker ("> 123456") is paste too.
     # RAO-B: heading/checkbox/emoji-bullet lines and an
     # italic/underscore-bold label are the same paste shape.
+    # RAP-B: a markdown table row ("| Code | 123456 |") —
+    # the code is the last cell.
+    table = re.fullmatch(
+        r"\s*\|(?:[^|]*\|)?\s*([^|]+?)\s*\|\s*", normalised)
+    if table:
+        normalised = table.group(1).strip()
     normalised = re.sub(
         r"^\s*(?:#{1,6}|[-*+]\s+\[[ xX]\]"
         r"|[-*+•·→➜>]|\d+[.)]"
@@ -1076,20 +1082,21 @@ def clean_pasted_code(code: str) -> str:
     labelled = re.fullmatch(
         # RAN judge: "PIN: …" / "Passcode: …" labels and a
         # sentence comma glued on are paste shape too.
-        r"\s*(?:your\s+)?(?:verification\s+code|code|otp"
+        # RAP-B: "Enter (this) code …", semicolon/arrow
+        # labels and pair-grouped digits ("12 34 56").
+        r"\s*(?:(?:your|enter(?:\s+this)?)\s+)?"
+        r"(?:verification\s+code|code|otp"
         r"|one[- ]time code|pin|passcode)"
-        r"\s*(?:is\s+|[:=：]\s*|\s+[-–—]\s+)?(\d{3})[-. ]?(\d{3})"
+        r"\s*(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*"
+        r"|\s+[-–—]\s+)?((?:\d[-. ]?){5}\d)"
         r"(?:[.!?…]+,?)?\s*",
         normalised, re.IGNORECASE)
     if labelled:
-        return labelled.group(1) + labelled.group(2)
-    grouped = re.fullmatch(
-        r"\s*(\d{3})[-. ](\d{3})(?:[.!?…]+,?)?\s*", normalised)
-    if grouped:
-        return grouped.group(1) + grouped.group(2)
-    bare = re.fullmatch(r"\s*(\d{6})(?:[.!?…]+,?)?\s*", normalised)
+        return re.sub(r"\D", "", labelled.group(1))
+    bare = re.fullmatch(
+        r"\s*((?:\d[-. ]?){5}\d)(?:[.!?…]+,?)?\s*", normalised)
     if bare:
-        return bare.group(1)
+        return re.sub(r"\D", "", bare.group(1))
     # RAH judge: invisible characters and (code)/[code] wrapping.
     text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
     changed = True

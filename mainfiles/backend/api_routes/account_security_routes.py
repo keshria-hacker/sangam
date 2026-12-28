@@ -62,12 +62,14 @@ class TotpEnrollIn(BaseModel):
 
 
 class TotpVerifyIn(BaseModel):
-    code: str = Field(min_length=1, max_length=32)
+    # RAP-B: room for a labelled code paste; cleaned exact.
+    code: str = Field(min_length=1, max_length=128)
 
 
 class TotpDisableIn(BaseModel):
     password: str = Field(min_length=1, max_length=256)
-    code: str = Field(min_length=1, max_length=32)
+    # RAP-B: room for a labelled code paste; cleaned exact.
+    code: str = Field(min_length=1, max_length=128)
 
 
 def _as_aware(dt: datetime | None) -> datetime | None:

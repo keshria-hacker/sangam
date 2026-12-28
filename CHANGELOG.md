@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round AP lane B (2026-12-28, local `rap/b` only, base
+  `35ad17781`; no file/push/merge; blocked sangam-rai-d/
+  raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+  beginner fresh variants fixed failing-first (test_rap_b
+  6) — markdown table rows, semicolon/arrow labels across
+  login/reset/setup-key/gateway/folder/one-time/pair codes
+  with page mirrors (auth, folder), spreadsheet-tab and
+  "Sign in as" username, "Your code is" reset, "Paste/Use
+  this key", "Gateway URL/API address/Use this address/
+  My server is", "Folder is/Use this folder/open/cd … &&
+  ls" (relative names never widened), "Enter (this) code"
+  and pair-grouped digits on both code boxes; server raw
+  caps no longer refuse a labelled paste before cleaning
+  (username/forgot 256 raw, cleaned still 64; totp/pair/
+  account codes 128 raw, cleaned still exact, plain words
+  on a genuinely over-long name); interrupted-reply draft
+  cap drops oldest until the snapshot fits, newest never
+  lost; settings guides for change email / forgot PIN /
+  new phone / data saver. Neighbours 105 passed + the
+  first-load pin test (re-pinned 422,956/455,000 B gz,
+  32,044 headroom, budget unchanged) isolated. Gate not
+  passed, not perfect.
 - Round AO seam complete (2026-12-28, local only): lanes
   A-F + judge merged serially, evidence 56/browser 562
   PASS/PoC/secret 0, first-load 422,667/455,000 B gz.
