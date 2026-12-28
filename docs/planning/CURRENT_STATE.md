@@ -165,6 +165,23 @@ and mismatched smart quotes refuse). No frontend change,
 first-load unchanged 419,486/455,000 B gz. Rejects in
 test docstring. Gate not passed, not perfect; Windows/
 live/phone/laptop owed.
+Updated 2026-12-28 (Round AX lane F, local `rax/f`, base
+RAW seam `6ba0faec1`; no file/push/merge): fresh speed/
+a11y/settings variants fixed failing-first (test_rax_f 5
+failed-first then 6 passed; neighbours 82 passed isolated,
+scratch `/dev/shm/sangam-rax-f`, 2 pre-existing rav_f/
+rau_f guard failures on base) — coarse width floors
+(query-mode 43.1, provider filter 34.7, sheet tab 40.6/
+33.4 wide; language search 42.8 tall, Chromium coarse
+390/768/1024/1280), sheet selected/head words on-accent
+AA (was 1.91/1.37:1, now 8.08/10.12, every accent
+variant AA), code-more pressed row inset line, settings
+visa/forex, cibil/kyc/nominee, ac/geyser repair and
+tailor/salon/gym/tuition guides; language-picker CSS
+deferred to lazy sheet, first-load 419,486 -> 419,252/
+455,000 B gz (35,748 headroom, pins + AGENTS re-pinned
+truthfully). Rejects in test docstring. Gate not passed,
+not perfect; Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AW seam complete, local only:
 lanes A-F + judge merged serially; target file at 5,100).
 Evidence: RAW A-F+judge+docs-drift 57 passed isolated,

@@ -1296,7 +1296,7 @@
 .sheet-colhead{top:0; position:sticky;}
 .sheet-rowhead{left:0; width:44px; min-width:44px;}
 .sheet-corner{top:0; left:0; width:44px; min-width:44px; z-index:var(--z-raised-2);}
-.sheet-head-active{background:var(--accent-soft); color:var(--text-primary);}
+.sheet-head-active{background:var(--accent-soft);color:var(--on-accent);}
 .sheet-col-resize{position:absolute; right:-3px; top:0; width:7px; height:100%;
   cursor:col-resize; z-index:var(--z-raised-2);}
 .sheet-colhead{position:sticky;}
@@ -1307,7 +1307,7 @@
 .sheet-num{text-align:right; font-variant-numeric:tabular-nums;}
 .sheet-error{color:var(--danger); font-family:var(--font-mono); font-size:var(--text-meta);}
 .sheet-spill{color:var(--text-secondary);}
-.sheet-selected{background:var(--accent-soft);}
+.sheet-selected{background:var(--accent-soft);color:var(--on-accent);}
 .sheet-active{box-shadow:inset 0 0 0 2px var(--accent);}
 .sheet-cell:focus-visible{box-shadow:inset 0 0 0 2px var(--accent), inset 0 0 0 4px var(--focus-ring);}
 .sheet-fill-handle{position:absolute; right:-1px; bottom:-1px; width:9px; height:9px;
@@ -4394,3 +4394,27 @@ label:has(>input[data-channel-event]),
 .tool-nav-item:hover i{color:var(--text-secondary);}
 .tool-nav-item:active{transform:scale(.99);}
 
+/* RAX-F: moved from eager style.css — language picker
+   (Settings language section only; the welcome picker is
+   .auth-lang-*, eager) cannot match welcome/login/chat/home
+   first paint; this sheet flips on first interaction/idle
+   after sign-in. Coarse floors measured sub-44 at every
+   coarse width (sheet tab "S1" 40.6 / "+" 33.4 wide,
+   provider filter "All" 34.7 wide, language search 42.8
+   tall) re-asserted after the moved bases. Last. */
+.lang-picker{max-width:720px;}
+.lang-picker-search{width:100%;box-sizing:border-box;padding:var(--space-4) var(--space-5);margin:var(--space-4) 0;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);}
+.lang-picker-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--space-3);}
+.lang-picker-item{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1);text-align:start;padding:var(--space-4) var(--space-5);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);cursor:pointer;min-height:44px;}
+.lang-picker-item:hover{border-color:var(--border-strong);}
+.lang-picker-item.is-current{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);}
+.lang-picker-native{font-size:var(--text-title);font-weight:600;line-height:1.5;}
+.lang-picker-english{color:var(--text-secondary);font-size:var(--text-sm);}
+.lang-picker-greeting{color:var(--text-secondary);font-size:var(--text-sm);line-height:1.6;}
+.lang-picker-coverage{color:var(--text-tertiary,var(--text-secondary));font-size:var(--text-xs);margin-top:var(--space-2);}
+.lang-picker-item[hidden]{display:none;}
+@media (max-width:640px){.lang-picker-list{grid-template-columns:1fr 1fr;}}
+@media (pointer:coarse){
+.sheet-tab{min-width:44px}
+.model-provider-filters button{min-width:44px}
+.lang-picker-search{min-height:44px}}
