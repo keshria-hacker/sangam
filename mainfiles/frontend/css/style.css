@@ -1717,7 +1717,8 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .chat-branch-list{display:flex; flex-direction:column; gap:var(--space-3); max-height:50vh; overflow:auto; margin:var(--space-3) 0;}
 .chat-branch-row{min-height:40px; text-align:left; background:none; border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5); color:var(--text-primary); cursor:pointer; font-size:var(--text-sm);}
 .chat-branch-row:hover:not(:disabled){background:var(--bg-elevated);}
-.chat-branch-row:disabled{opacity:.65; cursor:default;}
+/* RAL judge: .65 put disabled branch text at 4.49:1. */
+.chat-branch-row:disabled{opacity:.75; cursor:default;}
 .chat-context-breakdown{margin-top:var(--space-4);}
 .response-outline{margin:var(--space-4) 0; color:var(--text-secondary);}
 .response-outline summary{cursor:pointer;}

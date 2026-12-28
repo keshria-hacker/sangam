@@ -718,6 +718,11 @@ const SEARCH_SYNONYMS = {
   clipboard: ['copy'],
   quality: ['compress', 'image'], resolution: ['image', 'width'],
   browsing: ['web'], window: ['context'],
+  // RAL judge: flashing is Reduce motion, reasoning is
+  // Show thinking — both dead-ended beside those rows.
+  flashing: ['motion', 'animations'],
+  flash: ['motion', 'animations'],
+  reasoning: ['thinking'],
 };
 
 export function searchSettings(query) {

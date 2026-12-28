@@ -2607,6 +2607,14 @@ _PAIRED_REFUSALS = (
      "approve research plans"),
     (_ANY, re.compile(r"^/voice/egress$"),
      "read egress records"),
+    # RAL judge: minting an offline score run and running
+    # the skill gate are attestation twins of the label/
+    # gate doors above. Read-only transforms (temperature-
+    # fit, research report/slides) stay ordinary.
+    (_MUT, re.compile(
+        r"^/(eval-suites/[^/]+/score-offline|"
+        r"eval-depth/skill-gate)$"),
+     "record evaluation verdicts"),
 )
 
 

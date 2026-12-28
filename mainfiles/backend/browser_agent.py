@@ -549,6 +549,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "authenticator", "birth",
     # RAL-C: passkey/mpin/tpin fields showed their values.
     "passkey", "mpin", "tpin", "yubikey", "sortcode",
+    # RAL judge: joined giftcard spelling showed its value.
+    "giftcard",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -611,7 +613,9 @@ def _is_credential_field(*labels: str) -> bool:
         # readable.
         if "code" in segments and set(segments) & {
                 "login", "sms", "email", "access", "door",
-                "lock", "alarm", "entry", "safe", "voucher"}:
+                "lock", "alarm", "entry", "safe", "voucher",
+                # RAL judge: confirm/reset codes likewise.
+                "confirm", "reset"}:
             return True
         if ({"gift", "card"} <= set(segments)
                 or {"prepaid", "card"} <= set(segments)

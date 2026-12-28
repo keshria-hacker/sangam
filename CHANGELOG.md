@@ -1,5 +1,28 @@
 # Sangam changelog
 
+- Round AL judge (2026-12-28, local `ral/judge` only; no
+  file/push/merge): independent stranger pass over lanes
+  C-F (A/B blocked). Fresh variants fixed failing-first —
+  backtick/brace-wrapped, query/fragment-only, bare IPv6
+  and bare-email approval destinations name their host,
+  mailto: names its domain, deeply nested exact addresses
+  are scanned (bounded) instead of hiding silently;
+  confirm/reset-code and giftcard fill values hidden;
+  robots Crawl-delay "+5"/"5;"/"5 secs" honoured;
+  fix-verify trailing colon/paren spellings match;
+  paired phone refused offline-score minting and the
+  skill gate (temperature-fit/report/slides stay ordinary);
+  more tracker subresource hosts blocked; voice subtitles
+  name earlier words after mid-make edits; settings
+  "flashing"/"reasoning"/"share chat" find their homes;
+  disabled branch-row text back to AA opacity. Rejected
+  after probing: batch //a and ?x= spellings are genuinely
+  different requests, 40px coarse rules are overridden to
+  44px later, repeated keys/paging/totals already honest.
+  test_ral_judge 10 failed-first then 11 passed; lanes
+  C-F + judge 34 passed, pins + RAK neighbours 131 passed
+  isolated; first-load 423,902/455,000 B gz.
+
 - Round AL lane E (2026-12-28, local `ral/e` only; no
   file/push/merge): life/email/calendar/automations —
   repeated query/JSON keys refuse plainly (a repeated
