@@ -43,6 +43,17 @@
   on setup/provider/gateway key boxes. test_ras_b 6
   failed-first + 1 pin; RAS-B + RAH-RAQ B neighbours 55 passed
   isolated. Gate not passed, not perfect.
+- Round AS lane C (2026-12-28, local `ras/c`, base RAR
+  seam `4440ebd1a`; no file/push/merge; blocked folders
+  untouched): defensive/browser fresh variants fixed
+  failing-first (test_ras_c 10 failed-first then 12
+  passed; + RAR-C/RAQ-C/RAP-C neighbours 47 passed
+  isolated) — preview wraps/HTML/scheme recipients and
+  query secrets, identity/family/health/legal hiding
+  (fill twins, postal pin-code readable), robots comment
+  delays, fix-verify honesty, paired audit/provider/
+  ledger doors, tracker hosts, browser-review label
+  fields bound/consumed once; batch/SSRF pinned.
 - Round AR seam (2026-12-28, local only, no
   file/push/merge): lanes A/C/F + judge merged serially,
   B/D/E classifier-blocked (sangam-rar-b/d/e, zero

@@ -49,6 +49,25 @@ never the ones lost (sole newest refuses honestly), settings
 Settings provider/gateway key boxes via shared Show/Hide.
 test_ras_b 6 failed-first + 1 pin, then RAS-B + RAH-RAQ B
 neighbours 55 passed isolated. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AS lane C, local `ras/c`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/d/e untouched): defensive/browser fresh
+variants fixed failing-first (test_ras_c 10 failed-first
+then 12 passed; + RAR-C/RAQ-C/RAP-C neighbours 47 passed
+isolated) — preview 〚〛/unquoted-HTML wraps, smsto/sip/
+sips/signal/payto recipients, verification/2fa query
+secrets, income/nominee/beneficiary/family/health/legal
+hiding (fill twins; postal pin-code readable again),
+robots // and /* */ comment delays, fix-verify at-line/
+file:/placeholder honesty, paired config-audit/providers/
+advisor/ledger doors refused like a PAT, tracker
+sovrn/appnexus/spotx/sizmek/ligatus/plista/exoclick/
+adsterra/propellerads/kargo/yieldmo/owneriq/smartclip/
+freewheel/adition/trafficjunky hosts, browser-review
+aria-label/label/title/alt/value labels bound + consumed
+once; batch canonical/SSRF agreement pinned. First-load
+unchanged (backend only). Gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AR seam complete, local only,
 no file/push/merge: lanes A/C/F + independent judge

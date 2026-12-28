@@ -579,6 +579,10 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "dsn", "jwt",
     # RAR judge: fingerprint/epf fields showed values.
     "fingerprint", "epf",
+    # RAS-C: nominee/beneficiary/income and health
+    # identifiers showed values.
+    "nominee", "beneficiary", "income", "allergies",
+    "disability",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -606,6 +610,9 @@ def _is_credential_field(*labels: str) -> bool:
         segments = [s.lower().rstrip("0123456789") for s in re.split(
             r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])"
             r"|(?<=[A-Z])(?=[A-Z][a-z])", label) if s]
+        # RAS-C: a postal pin-code/pincode is not a PIN.
+        if segments in (["pin", "code"], ["pincode"]):
+            continue
         if any(segment in _CREDENTIAL_SEGMENTS
                for segment in segments):
             return True
@@ -764,7 +771,20 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"loan", "account"} <= set(segments)
                 or {"trading", "account"} <= set(segments)
                 or {"mother", "maiden"} <= set(segments)
-                or {"refresh", "code"} <= set(segments)):
+                or {"refresh", "code"} <= set(segments)
+                # RAS-C: pair-shaped family/financial/legal
+                # fields whose halves are ordinary alone.
+                or {"mother", "name"} <= set(segments)
+                or {"father", "name"} <= set(segments)
+                or {"spouse", "name"} <= set(segments)
+                or {"emergency", "contact"} <= set(segments)
+                or {"next", "kin"} <= set(segments)
+                or {"backup", "email"} <= set(segments)
+                or {"life", "insurance"} <= set(segments)
+                or {"net", "worth"} <= set(segments)
+                or {"criminal", "record"} <= set(segments)
+                or {"court", "case"} <= set(segments)
+                or {"fir", "number"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -806,8 +826,11 @@ def consequential_action(action: dict) -> dict | None:
         candidates = [lowered]
         # RAR-C: a click whose own name/text labels it
         # ("Delete account" beside #x7) is judged by that
-        # label too, like the a11y name below.
-        for label_field in ("name", "text"):
+        # label too, like the a11y name below. RAS-C: the
+        # aria-label/label/title/alt/value spellings too.
+        for label_field in ("name", "text", "aria-label",
+                            "aria_label", "label", "title",
+                            "alt", "value"):
             label_value = str(action.get(label_field) or "")
             if label_value:
                 lowered_label = label_value.lower()
@@ -840,9 +863,10 @@ def consequential_action(action: dict) -> dict | None:
 
         label = unicodedata.normalize(
             "NFKC", selector + " " + str(
-                (a11y or {}).get("name") or "") + " " + str(
-                action.get("name") or "") + " " + str(
-                action.get("text") or ""))
+                (a11y or {}).get("name") or "") + " " + " ".join(
+                str(action.get(field) or "") for field in (
+                    "name", "text", "aria-label", "aria_label",
+                    "label", "title", "alt", "value")))
         label = re.sub(r"[\u200b-\u200d\ufeff\u00ad]", "", label)
         spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", label)
         raw_tokens = [t for t in re.split(

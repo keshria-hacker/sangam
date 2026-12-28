@@ -3993,6 +3993,18 @@ _PAIRED_REFUSALS = (
     # PAT already could not use; a paired phone could.
     (frozenset({"PUT"}), re.compile(r"^/user/personalization$"),
      "change custom CSS, prompts or location settings"),
+    # RAS-C: wider doors than a PAT in the same classes —
+    # the config audit, the provider list (stored-key
+    # presence) and advisor providers, and the abstention/
+    # improvement ledgers (reads, mining and creating
+    # proposals; apply/verdict were already refused).
+    # Ordinary search/chat/single exports stay ordinary.
+    (_ANY, re.compile(r"^/config-audit$"),
+     "read the config audit"),
+    (_ANY, re.compile(r"^/(providers|models/advisor/providers)$"),
+     "see provider and saved-key status"),
+    (_ANY, re.compile(r"^/ledgers/(abstention|improvement)(/|$)"),
+     "read or change audit ledgers"),
 )
 
 
