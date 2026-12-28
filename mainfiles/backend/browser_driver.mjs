@@ -549,6 +549,17 @@ const TRACKER_HOST_SUFFIXES = [
   'monumetric.com', 'smaato.com', 'tealium.com',
   'adform.com', 'indexexchange.com', 'openx.com',
   'trafficjunky.com', 'teads.com',
+  // RAZ-C: more well-known tracker/ad subresource hosts
+  // that still loaded (functional hosts/CDNs stay loadable).
+  'startapp.com', 'mintegral.com', 'liftoff.io',
+  'moloco.com', 'smadex.com', 'kayzen.io', 'jampp.com',
+  'remerge.io', 'singular.net', 'tenjin.io',
+  'sessionstack.com', 'qualaroo.com', 'usabilla.com',
+  'survicate.com', 'appsignal.com', 'instana.io',
+  'dynatrace.com', 'pushassist.com', 'pushcrew.com',
+  'pushowl.com', 'analytics.ahrefs.com', 'list-manage.com',
+  'adkernel.com', 'contentabc.com', 'pixel.facebook.com',
+  'tagmanager.google.com', 'analytics.snapchat.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

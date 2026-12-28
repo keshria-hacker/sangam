@@ -8118,6 +8118,11 @@ async def extract_urls(urls: list[str], *,
         # browser fetches — fetched twice beside it.
         if target.startswith("//"):
             target = "https:" + target
+        # RAZ-C: a triple/quad-slash scheme spelling
+        # (https:///host/a) is the https page a browser
+        # fetches — fetched twice beside it.
+        target = re.sub(r"(?i)^(https?):/{3,}", r"\1://",
+                        target)
         _scheme = re.match(r"(?i)(https?):(?:[\\/]+)?(.*)$",
                            target, re.S)
         if _scheme and not target.lower().startswith(
@@ -8196,8 +8201,12 @@ async def extract_urls(urls: list[str], *,
         # is the percent-encoded page a browser fetches —
         # fetched twice beside the encoded spelling.
         def _encode(text: str) -> str:
+            # RAZ-C: a literal bracket/brace/pipe/caret/
+            # backtick/quote/angle is fetched percent-
+            # encoded — that spelling fetched twice.
             return "".join(
                 char if ord(char) < 128 and char != " "
+                and char not in '[]{}|^`"<>'
                 else "".join(f"%{byte:02X}" for byte
                              in char.encode("utf-8"))
                 for char in text)

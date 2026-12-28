@@ -435,8 +435,11 @@ def fix_verification_record(*, before_validated: int,
         # prefix is state, not which file.
         # RAY-C: a DONE:/FIXED: prefix is state likewise;
         # TODO: stays a different file.
-        text = re.sub(r"^(?:fixed|after|checked|verified|done)"
-                      r"\s*:\s+", "", text, flags=re.IGNORECASE)
+        # RAZ-C: a PATCHED:/RESOLVED: prefix is state too.
+        text = re.sub(
+            r"^(?:fixed|after|checked|verified|done|patched"
+            r"|resolved|addressed|corrected)\s*:\s+", "",
+            text, flags=re.IGNORECASE)
         text = re.sub(r"^(?:file|path|filename)\s*:\s+",
                       "", text, flags=re.IGNORECASE)
         text = re.sub(r"@L\d+(?:-L?\d+)?$", "", text,
@@ -484,6 +487,14 @@ def fix_verification_record(*, before_validated: int,
             # staging/tested state likewise.
             r"merged|deployed|live|prod|production|dev|"
             r"staging|tested|repaired|working|works|shipped|"
+            # RAZ-C: addressed/corrected/improved/finalized/
+            # stable/passes and fix-applied/verified state,
+            # and a <fixed> annotation, likewise; "(draft)"/
+            # "(wip)"/"(test)"/"(v2)" stay a different file.
+            r"addressed|corrected|amended|improved|enhanced|"
+            r"optimized|refactored|cleaned|tidied|polished|"
+            r"finalized|stable|passes|"
+            r"fix\s+(?:applied|verified)|"
             r"released|hotfix|bugfix|fix|okay|fine|good|"
             r"main\s+branch|branch\s+main|on\s+main|"
             r"in\s+main|today|yesterday|"
@@ -495,7 +506,8 @@ def fix_verification_record(*, before_validated: int,
             r"resolved|reviewed|rechecked|merged|deployed|"
             r"live|prod|production|dev|staging|tested|"
             r"repaired|working|works|shipped|released)"
-            r"|\s+(?:fixed|done)"
+            r"|\s+(?:fixed|done|patched|resolved)"
+            r"|\s*<\s*(?:fixed|done|patched|resolved)\s*>"
             r"|@\s*(?:head|main|master|develop"
             r"|[0-9a-f]{7,40}|\d{4}-\d{2}-\d{2}))$",
             "", text, flags=re.IGNORECASE)

@@ -303,7 +303,13 @@ def _normalise_robots_path(value: str) -> str:
                         # separators.
                         # RAY-C: %24 is the literal $ page
                         # like the other sub-delims.
-                        not in_query and char in "+,;=:@!&'()$"):
+                        not in_query and char in "+,;=:@!&'()$"
+                        # RAZ-C: a percent-encoded bracket/
+                        # brace/pipe/caret/backtick/quote/
+                        # angle is the literal page a client
+                        # fetches encoded — %2F/%3F/%23 stay
+                        # encoded data, not separators.
+                        or char in "[]{}|^`\"<>" ):
                     flush()
                     out.append(char)
                 else:
@@ -497,8 +503,11 @@ def _parse_robots_groups(
                         # "10 in 1 minute" state the rate.
                         # RAY-C: req/reqs/hits/visits/
                         # fetches/pages count the same rate.
+                        # RAZ-C: crawls/downloads/queries/
+                        # (api) calls count the same rate.
                         rf"(?:requests?|reqs?|hits?|visits?"
-                        rf"|fetches|pages?)?\s*"
+                        rf"|fetches|pages?|crawls?|downloads?"
+                        rf"|queries|(?:api\s+)?calls?)?\s*"
                         rf"(?:/|per|every|in)\s*\+?{number}"
                         # RAS-C: "// comment" / "/* comment */"
                         # state the same rate.
@@ -521,7 +530,8 @@ def _parse_robots_groups(
                         # RAX-C: "10 requests per minute" /
                         # "10 requests in a minute" likewise.
                         rf"(?:requests?|reqs?|hits?|visits?"
-                        rf"|fetches|pages?)?\s*"
+                        rf"|fetches|pages?|crawls?|downloads?"
+                        rf"|queries|(?:api\s+)?calls?)?\s*"
                         rf"(?:/|per|every|in)\s*"
                         rf"(?:\+?{number}\s*|an?\s+)?{unit}"
                         rf"\.?;?[\"']?$",
@@ -582,7 +592,11 @@ def _parse_robots_groups(
                     # RAY-C: "5 minimum/or-more seconds",
                     # "5 per request", "5/request" and
                     # "5 seconds!" state the same pause.
+                    # RAZ-C: "5 or longer (seconds)" and
+                    # "5 seconds between hits/pages/fetches"
+                    # state the same pause.
                     rf"(?:\+|\s+or\s+more(?:\s+seconds?)?"
+                    rf"|\s+or\s+longer(?:\s+seconds?)?"
                     # RAY judge: "5 or slower/plus/and up/
                     # onwards" state the same pause.
                     rf"|\s+or\s+slower|\s+plus|\s+and\s+up"
@@ -590,7 +604,8 @@ def _parse_robots_groups(
                     rf"|\s+minimum(?:\s+seconds?)?|/page"
                     rf"|\s+per\s+page|\s+per\s+request"
                     rf"|/request|!"
-                    rf"|\s+between\s+requests)?"
+                    rf"|\s+between\s+(?:requests?|hits?"
+                    rf"|pages?|fetches|visits?))?"
                     rf"(?:\s*(?:;|,|\(|\[|//|/\*|--|[|]).*)?[\"']?$",
                     value.strip().lower())
                 # RAX-C: a colon duration (1:30, 00:05)
@@ -661,11 +676,16 @@ def _parse_robots_groups(
                         # less than 5" state the pause.
                         rf"|no\s+more\s+than"
                         rf"|not\s+less\s+than"
+                        # RAZ-C: hold (for) / space requests
+                        # … apart state the same pause.
                         rf"|delay|wait\s+for|pause"
+                        rf"|hold(?:\s+for)?"
+                        rf"|space\s+(?:requests?|hits?|pages?"
+                        rf"|fetches|visits?)"
                         rf"|roughly|max|maximum"
                         rf"|at\s+most)\s*"
                         rf"\+?{number}\s*{unit}"
-                        rf"\.?;?[\"']?$",
+                        rf"(?:\s+apart)?\.?;?[\"']?$",
                         value.strip().lower())
                     if prefixed:
                         delay = max(

@@ -653,6 +653,14 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "tds", "household", "family", "certificate", "permit",
     "vehicle", "rc", "chassis", "model", "crypto",
     "bitcoin", "ethereum",
+    # RAZ-C: lab/financial fields showed their values
+    # (segment match keeps heart/gene/dental/reward/risk/
+    # portfolio/stamp/cash/daily alone readable; pairs below).
+    "spo", "oxygen", "pulse", "lipid", "triglycerides",
+    "ldl", "hdl", "troponin", "dimer", "angiography",
+    "echocardiogram", "spirometry", "audiometry", "dexa",
+    "brca", "lasik", "audiogram", "cashback", "kyc",
+    "penalty", "outstanding",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -1047,7 +1055,22 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"btc", "address"} <= set(segments)
                 or {"eth", "address"} <= set(segments)
                 or {"lab", "id"} <= set(segments)
-                or {"sample", "id"} <= set(segments)):
+                or {"sample", "id"} <= set(segments)
+                # RAZ-C: pair-shaped lab/financial fields
+                # whose halves are ordinary alone.
+                or {"heart", "rate"} <= set(segments)
+                or {"gene", "panel"} <= set(segments)
+                or {"dental", "record"} <= set(segments)
+                or {"root", "canal"} <= set(segments)
+                or {"reward", "points"} <= set(segments)
+                or {"risk", "score"} <= set(segments)
+                or {"portfolio", "value"} <= set(segments)
+                or {"stamp", "duty"} <= set(segments)
+                or {"late", "fee"} <= set(segments)
+                or {"minimum", "due"} <= set(segments)
+                or {"credit", "used"} <= set(segments)
+                or {"cash", "limit"} <= set(segments)
+                or {"daily", "limit"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
