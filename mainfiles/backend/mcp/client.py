@@ -209,7 +209,17 @@ _LABELLED_SECRET_RE = re.compile(
     # labels rode whole; guides stay readable.
     r"policy no|demat|client code|cif|folio|account no|"
     r"mpin|pnr|cheque no|utr|abha|uan|ctc|emi|"
-    r"credit limit|income)"
+    r"credit limit|"
+    # RAW-A: rc/vehicle-reg/claim/loan/fd/ppf/pran/pf/cibil/
+    # tax-return/gst/tan/cin/udyam/fssai/khata/survey/mobile/
+    # whatsapp/beneficiary-account/bitcoin-address/salary-slip/
+    # bank-statement/nominee/emergency-contact labels rode
+    # whole; guides stay readable.
+    r"rc no|vehicle reg|claim no|loan no|fd no|ppf|pran|"
+    r"pf no|cibil|tax return|gst|tan|cin|udyam|fssai|"
+    r"khata|survey no|mobile|whatsapp|beneficiary account|"
+    r"bitcoin address|salary slip|bank statement|nominee|"
+    r"emergency contact|income)"
     # RAT judge: "ifsc account <number>" (space separator,
     # like aadhaar/pan labels) ate only "account" and left
     # the number whole; other labels keep colon/is shape.
@@ -709,7 +719,20 @@ class MCPClient:
                         # RAV-A: compiler/flags/terminal
                         # pointers plant code like CC hijacks.
                         "CC", "CXX", "LDFLAGS", "CPPFLAGS",
-                        "MAKEFLAGS", "TERMINAL"}
+                        "MAKEFLAGS", "TERMINAL",
+                        # RAW-A: rustdoc/go-sum/less-close/
+                        # docker-context/tf-cache/api-base/
+                        # hf-endpoint/cache/trusted-host/tool-
+                        # home pointers redirect code or
+                        # credentials the same way.
+                        "RUSTDOCFLAGS", "GOSUMDB", "GOPRIVATE",
+                        "GONOSUMDB", "GONOSUMCHECK", "LESSCLOSE",
+                        "DOCKER_CONTEXT", "TF_PLUGIN_CACHE_DIR",
+                        "OPENAI_API_BASE", "HF_ENDPOINT",
+                        "HUGGINGFACE_HUB_CACHE",
+                        "NPM_CONFIG_CACHE", "YARN_CACHE_FOLDER",
+                        "PIP_TRUSTED_HOST", "POETRY_HOME",
+                        "JABBA_HOME"}
                     or k.upper().startswith("DYLD_")
                     or k.upper().startswith("LD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
@@ -1005,7 +1028,26 @@ class MCPClient:
                         "cvv_no", "mpin", "pnr_no", "utr_no",
                         "abha_no", "uan_no", "salary_account",
                         "ctc_amount", "emi_amount",
-                        "credit_limit"} \
+                        "credit_limit",
+                        # RAW-A: identity/financial/health/
+                        # contact/account keys in their short
+                        # spellings leak like the long forms.
+                        "aadhaar_no", "pan_card_no", "dl_no",
+                        "vehicle_reg", "rc_no", "insurance_no",
+                        "claim_no", "loan_no", "deposit_no",
+                        "fd_no", "ppf_no", "pran", "epf_no",
+                        "cibil_score", "mother_maiden",
+                        "patient_id", "lab_report",
+                        "tax_return", "gst_no", "tan_no",
+                        "cin_no", "udyam_no", "fssai_no",
+                        "khata_no", "mobile_no", "whatsapp_no",
+                        "nominee_name", "beneficiary_account",
+                        "payee_account", "payer_account",
+                        "sender_account", "receiver_account",
+                        "source_account", "destination_account",
+                        "from_account", "to_account",
+                        "wallet_id", "bitcoin_address",
+                        "keystore"} \
                     or any(k != "public_key" and k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",

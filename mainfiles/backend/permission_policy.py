@@ -2245,6 +2245,42 @@ def is_secret_file_path(path: str) -> bool:
     if name in ("wireguard.conf", ".config/kwalletd5rc",
                 "kwalletd5rc"):
         return True
+    # RAW-A: password-manager/browser-cookie/CLI-credential/
+    # chat/mail/OBS/spotify/zoom/history/editor-state stores
+    # by location/name, like the stores above; terminal and
+    # editor settings and adbkey.pub stay readable.
+    if {".1password", ".keepassxc", ".turso", ".airbyte",
+         ".expo", ".eas", ".passage", "password-store",
+         "tdata", "akonadi", "obs-studio"} & \
+            set(lowered[:-1]):
+        return True
+    if len(lowered) >= 2 and (
+            lowered[-2] in ("nuget", "supabase", "railway",
+                            ".netlify", "configstore",
+                            "ssh", "filezilla", "termius",
+                            "slack", "discord", "signal",
+                            "element", "evolution", "kmail2",
+                            "spotify", "signify", "step",
+                            ".step", "shada", "fish")
+            and name.startswith((
+                "config", "access-token", "state",
+                "firebase-tools", "settings", "sources",
+                "prefs", "key", "defaults", "main",
+                "fish_history", "filezilla", "nuget", "data"))
+            or lowered[-2] == ".android"
+            and name == "adbkey"
+            or lowered[-2] in (".signify", "signify")
+            or "spotify" in lowered[:-1]
+            and name == "prefs"
+            or ".step" in lowered[:-1]
+            and name.startswith("defaults")):
+        return True
+    if name in ("cookies.binarycookies", "linode-cli",
+                "adbkey", ".fish_history", "fish_history",
+                ".mongosh_history", ".viminfo",
+                "state.vscdb", "zoomus.conf") or \
+            name.endswith(".mobileprovision"):
+        return True
     if name in _SECRET_FILE_BASENAMES:
         return True
     if name == ".env" or name.startswith(".env."):
