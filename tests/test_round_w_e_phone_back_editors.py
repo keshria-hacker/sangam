@@ -136,5 +136,5 @@ def test_first_load_trim_measured_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 420127, total  # RAX-B re-pin, budget 455000
-    assert 455_000 - total >= 600  # 626 B headroom; budget unchanged
+    assert total == 420_388, total  # RAY-B re-pin, budget 455000
+    assert 455_000 - total >= 600  # 34,612 B headroom; budget unchanged

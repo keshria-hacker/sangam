@@ -103,7 +103,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                                             ("‚", "‚"), ("„", "„"), ("《", "》"),
                                             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-                                            ("‹", "›")):
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"),  # RAY-B
+                                                        ("‹", "›")):
         ep = ep[1:-1].strip()
     # RAU-B: a bullet whose space was lost in a PDF copy;
     # the scheme check below still runs on what follows.
@@ -224,7 +225,10 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 # endpoint, service/app address+url labels.
                 r"|(?:base|gateway|host|local|service)"
                 r"\s+endpoint|(?:service|app)"
-                r"\s+(?:address|url))"
+                r"\s+(?:address|url)"
+                # RAY-B: agent/bot/cloud/remote labels too.
+                r"|(?:agent|bot|cloud|remote)"
+                r"\s+(?:address|endpoint|url))"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
@@ -271,7 +275,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 ("《", "》"),  # RAW judge double-angle
                 ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-                # RAS judge: ~addr~ wrapping.
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"),  # RAY-B
+                            # RAS judge: ~addr~ wrapping.
                 ("~", "~")):
             ep = ep[1:-1].strip()
         if ep == before:
