@@ -488,6 +488,20 @@ const TRACKER_HOST_SUFFIXES = [
   'bkrtx.com', 'permutive.com', 'nielsen.com', 'gfk.com',
   'ipsos.com', 'kantar.com', 'newrelic.com',
   'datadoghq.com',
+  // RAU-C: more well-known tracker/analytics/ad
+  // subresource hosts that still loaded (ordinary
+  // google/youtube/fonts/maps hosts stay loadable).
+  'popads.net', 'popcash.net', 'hilltopads.com',
+  'clickadu.com', 'juicyads.com', 'infolinks.com',
+  'skimresources.com', 'viglink.com', 'cxense.com',
+  'richrelevance.com', 'nosto.com', 'glassbox.com',
+  'decibel.com', 'pushalert.co', 'izooto.com',
+  'truepush.com', 'pushnami.com', 'gravitec.net',
+  'hsforms.com', 'hs-banner.com', 'hscollectedforms.net',
+  'usemessages.com', 'vortex.data.microsoft.com',
+  'browser.pipe.aria.microsoft.com', 'exacttarget.com',
+  'whos.amung.us', 'clustrmaps.com', 'flagcounter.com',
+  'histats.com', 'sitemeter.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

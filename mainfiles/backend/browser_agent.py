@@ -596,6 +596,16 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "retina", "pf",
     # RAT judge: religion/caste fields showed their values.
     "religion", "caste",
+    # RAU-C: sensitive-attribute/health/location/credential
+    # fields showed their values (segment match keeps
+    # destination/coupon/phone-number readable).
+    "political", "union", "donor", "wheelchair", "hearing",
+    "cibil", "mortgage", "attorney", "webhook", "keypair",
+    "kubeconfig", "pepper", "xprv", "csrf", "xsrf",
+    "kerberos", "keytab", "tribe", "ethnicity", "race",
+    "gender", "latitude", "longitude", "coordinates",
+    "conviction", "foreclosure", "birthplace", "disease",
+    "illness",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -664,7 +674,9 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAN-C: network/wpa/pre-shared keys.
                 "network", "wpa", "shared",
                 # RAO-C: decryption key, the encryption twin.
-                "decryption"}:
+                "decryption",
+                # RAU-C: fido key, the hardware-key twin.
+                "fido"}:
             return True
         # RAL-C: one-time/access code twins (login/sms/email/
         # access/door/lock/alarm code) and money cards showed
@@ -684,7 +696,12 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAR-C: invite/gift/voucher/licence codes
                 # likewise (coupon/promo stay readable).
                 "invite", "gift", "voucher", "license",
-                "licence"}:
+                "licence",
+                # RAU-C: vault/gate/locker/keypad/intercom/
+                # building/garage/combination codes likewise.
+                "vault", "gate", "locker", "keypad",
+                "intercom", "building", "garage",
+                "combination"}:
             return True
         # RAN-C: backup/key phrase twins of seed/recovery phrase.
         if "phrase" in segments and set(segments) & {
@@ -835,7 +852,42 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"crypto", "wallet"} <= set(segments)
                 or {"therapy", "notes"} <= set(segments)
                 or {"sexual", "health"} <= set(segments)
-                or {"child", "support"} <= set(segments)):
+                or {"child", "support"} <= set(segments)
+                # RAU-C: pair-shaped sensitive/financial/
+                # legal fields whose halves are ordinary
+                # alone.
+                or {"legal", "case"} <= set(segments)
+                or {"sexual", "orientation"} <= set(segments)
+                or {"immigration", "status"} <= set(segments)
+                or {"arrest", "record"} <= set(segments)
+                or {"eviction", "history"} <= set(segments)
+                or {"insurance", "claim"} <= set(segments)
+                or {"children", "names"} <= set(segments)
+                or {"credit", "limit"} <= set(segments)
+                or {"debt", "amount"} <= set(segments)
+                or {"tax", "amount"} <= set(segments)
+                or {"current", "address"} <= set(segments)
+                or {"office", "address"} <= set(segments)
+                or {"billing", "address"} <= set(segments)
+                or {"shipping", "address"} <= set(segments)
+                or {"work", "address"} <= set(segments)
+                or {"native", "place"} <= set(segments)
+                or {"voice", "id"} <= set(segments)
+                or {"travel", "history"} <= set(segments)
+                or {"personal", "email"} <= set(segments)
+                or {"personal", "phone"} <= set(segments)
+                or {"living", "will"} <= set(segments)
+                or {"download", "url"} <= set(segments)
+                or {"reset", "url"} <= set(segments)
+                or {"temporary", "url"} <= set(segments)
+                or {"student", "id"} <= set(segments)
+                or {"bank", "name"} <= set(segments)
+                or {"account", "holder"} <= set(segments)
+                or {"card", "holder"} <= set(segments)
+                or {"health", "condition"} <= set(segments)
+                or {"doctor", "name"} <= set(segments)
+                or {"national", "origin"} <= set(segments)
+                or {"pattern", "lock"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -850,7 +902,14 @@ _CLICK_LABEL_FIELDS = (
     "data-label", "data_label", "placeholder", "innerText",
     "inner_text", "textContent", "text_content", "content",
     "caption", "tooltip", "description", "accessibleName",
-    "accessible_name")
+    "accessible_name",
+    # RAU-C: id/class/data-action/formaction/onclick name
+    # the control; autocomplete/hint/helpText/
+    # aria-describedby name the field.
+    "id", "class", "className", "data-action", "data_action",
+    "formaction", "formAction", "onclick", "autocomplete",
+    "hint", "helpText", "help_text", "aria-describedby",
+    "ariaDescribedby")
 
 
 def consequential_action(action: dict) -> dict | None:
@@ -1187,10 +1246,18 @@ def consequential_action(action: dict) -> dict | None:
             # "Post" the button publishes; "Blog post" the link
             # only reads — exact accessible name, or a bare
             # #post selector with no name to judge.
+            _post_labels = ("post", "post now", "post comment",
+                            "post reply", "post to feed",
+                            "post to timeline")
             post_button = purpose == "form" and (
                 str((a11y or {}).get("name") or "").strip().lower()
-                in ("post", "post now", "post comment", "post reply",
-                    "post to feed", "post to timeline")
+                in _post_labels
+                # RAU-C: a bare "Post" label beside an opaque
+                # selector publishes like the a11y name does
+                # ("Blog post" still only reads).
+                or any(str(action.get(field) or "").strip().lower()
+                       in _post_labels
+                       for field in _CLICK_LABEL_FIELDS)
                 or (a11y is None and tokens == {"post"}))
             if tokens & verbs or post_button or (
                     "cancel" in tokens and tokens & cancel_things):
@@ -2301,6 +2368,15 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
             if isinstance(action.get("secret"), str) \
                     and action["secret"]:
                 entry["secret"] = action["secret"]
+            # RAU-C: bind the field label too — a review of a
+            # Password field confirmed typing into an OTP
+            # field under the same opaque selector.
+            labels = {field: action[field]
+                      for field in _CLICK_LABEL_FIELDS
+                      if isinstance(action.get(field), str)
+                      and action[field]}
+            if labels:
+                entry["labels"] = labels
             entries.append(entry)
         elif action.get("action") in ("navigate", "download"):
             entry = {"action": action["action"],
@@ -2316,6 +2392,18 @@ def plan_hash_for_actions(actions: list[dict]) -> str:
         else:
             hit = consequential_action(action)
             if hit is not None:
+                # RAU-C: bind the destination and named
+                # target — same selector/purpose with a
+                # different href/formaction/label is a
+                # different plan, not the reviewed one.
+                bound = {field: action[field]
+                         for field in ("href", "formaction",
+                                       "formAction", "url")
+                         + _CLICK_LABEL_FIELDS
+                         if isinstance(action.get(field), str)
+                         and action[field]}
+                if bound:
+                    hit = {**hit, "bound": bound}
                 entries.append(hit)
     canonical = json.dumps(entries, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()

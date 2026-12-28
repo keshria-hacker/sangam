@@ -29,6 +29,26 @@
   failed-first then passed; Chromium desktop+390px PASS;
   first-load 420,573 -> 421,455/455,000 B gz (33,545
   headroom). Gate not passed, not perfect.
+- Round AU lane C (2026-12-28, local `rau/c`, base RAT
+  seam `d297cf414`; no file/push/merge; defensive only):
+  fresh stranger variants fixed failing-first (test_rau_c
+  9 failed-first then 11 passed; RAT/RAS/RAR/RAQ
+  neighbours 69 passed isolated, RAO/RAP/RAN/RAL +
+  RAR-judge 51 passed, RAK/RAI/RAH/RAG + RAS/RAQ judges
+  69 passed; 1 pre-existing RAP-judge urlopen failure
+  verified on base, untouched) — preview joined/markup/
+  srcset/ping destinations, whatsapp/t.me/geo/intent
+  recipients, numeric/bracketed-IP hosts, query-secret
+  and identity hiding; fill-plan credential/sensitive
+  twins and autocomplete/id/hint labels; browser review
+  label spellings consequential and plan hash bound to
+  destination/label, consumed once; robots wrapped group
+  and Request-rate list; fix-verify range suffix and
+  placeholder honesty incl. known+placeholder baseline;
+  tracker hosts; batch canonical dedupe, SSRF agreement
+  and paired/PAT authority/export refusals pinned. No
+  frontend change, first-load unchanged 420,573/455,000
+  B gz. Gate not passed, not perfect.
 - Round AT seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + judge merged serially,
   owner-approved blocked scopes integrated fresh,
