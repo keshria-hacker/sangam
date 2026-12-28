@@ -1811,7 +1811,16 @@ export async function renderPosterSection(bodyEl) {
       const name = `${base}.${kind}`;
       downloadBlob(blob, name);
       announce(`${kind.toUpperCase()} downloaded.`);
-      showToast({ type: 'success', title: `Downloaded ${name}` });
+      // RAM-D: editing stays live while the file renders, so
+      // changes made meanwhile are not in it — name the
+      // earlier poster instead of letting the file pass as
+      // the page now on screen (diagram exports already do).
+      const newer = designJson() !== JSON.stringify(snapshot)
+        || title !== snapshotTitle;
+      showToast({ type: 'success', title: `Downloaded ${name}`,
+        message: newer
+          ? 'It holds the earlier poster — your newer changes are not in the file. Download again for the page now on screen.'
+          : undefined });
     } catch (err) {
       showToast({ type: 'error', title: `Could not download ${kind.toUpperCase()}`,
                   message: err?.message || String(err) });

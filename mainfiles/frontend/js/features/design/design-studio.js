@@ -977,6 +977,15 @@ export function renderDesignTab(bodyEl) {
   });
   downloadBtn.addEventListener('click', async () => {
     if (downloadRequest || lifetime.signal.aborted) return;
+    // RAM-D: Download stayed live while a generate/refine
+    // run was rewriting the design files, so it could save
+    // a half-written or earlier design as "HTML downloaded."
+    // Refuse plainly until the run finishes.
+    if (abort) {
+      downloadStatus.hidden = false;
+      downloadStatus.textContent = 'Your design is still being made — wait for it to finish, then download. Nothing was downloaded.';
+      return;
+    }
     const controller = new AbortController();
     downloadRequest = controller;
     const requested = projectId;

@@ -432,6 +432,11 @@ export async function renderResearchWorkspace(body) {
         : `Evidence is still thin (${job.adaptive_stop.distinct_domains} domains, ${job.adaptive_stop.learnings} source notes) — a deeper run may help.`;
       results.append(line);
     }
+    // RAM-D: double-check verdicts shown here were missing
+    // from every download below (built from the job alone),
+    // so the file silently dropped part of the page. Keep
+    // the shown lines for this report and carry them whole.
+    let doubleCheckLines = null;
     if (job.report) {
       const check = document.createElement('button');
       check.type = 'button';
@@ -449,9 +454,10 @@ export async function renderResearchWorkspace(body) {
             unsupported: 'No source backs this', unclear: 'Not clear from the sources',
             contradicted: 'A source disagrees' };
           const claims = Array.isArray(data?.claims) ? data.claims : [];
-          const block = section('Double-check', textList(claims.length
+          doubleCheckLines = claims.length
             ? claims.map((c) => `${verdictWords[c?.verdict] || String(c?.verdict || 'not clear').replaceAll('_', ' ')}: ${c?.text || ''} — ${c?.reason || ''}`)
-            : ['No claims came back to check — the report above is unchanged.']));
+            : ['No claims came back to check — the report above is unchanged.'];
+          const block = section('Double-check', textList(doubleCheckLines));
           block.dataset.doubleCheck = '';
           block.open = true;
         } catch (error) {
@@ -490,7 +496,10 @@ export async function renderResearchWorkspace(body) {
         btn.textContent = label;
         btn.addEventListener('click', async () => {
           if (exporting) return;
-          const markdown = researchReportMarkdown(job);
+          const markdown = researchReportMarkdown(job)
+            + (doubleCheckLines
+              ? `\n## Double-check\n\n${doubleCheckLines.map((line) => `- ${line}`).join('\n')}\n`
+              : '');
           if (format === 'md') {
             downloadText(markdown, `${slug}.md`, 'text/markdown');
             showToast({ type: 'success',
