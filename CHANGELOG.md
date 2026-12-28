@@ -1,5 +1,14 @@
 # Sangam changelog
 
+- Round AN seam (2026-12-28, local only, no file/push/merge):
+  lanes A-F + independent judge merged serially into
+  ran/seam; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched.
+  Seam evidence: RAN A-F+judge+docs-drift 59 passed
+  isolated, browser release exact CI EXIT 0 PASS, PoC
+  changed-files PASS no new HIGH (66 files, 2 baseline),
+  secret grep 0, first-load 423,061/455,000 B gz.
+  Gate not passed, not perfect.
+
 - Round AN independent judge (2026-12-28, local `ran/judge`
   only, base `c9d778187` lanes A-F merged; no file/push/
   merge; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched):
