@@ -146,8 +146,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (420,411 B gz after web layout refinement,
-   34,589 B headroom; never
+   455,000 B gz (420,289 B gz after web layout refinement,
+   34,711 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

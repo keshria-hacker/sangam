@@ -1,5 +1,11 @@
 # Sangam — current state (single source of truth)
 
+Web button refinement on development, based on 124db6f51. Shared hover
+feedback uses the theme colors on hover-capable devices. The welcome
+actions, tab controls and composer retain their dimensions on press.
+136 focused tests passed. Chromium fixtures covered touch, mouse, focus,
+disabled controls and reduced motion. First load is 420,289 gzip bytes.
+
 Web chat refinement on development, based on 6348c862b. Aligned the
 tab strip, welcome actions and mobile composer. Prompts opens inline.
 136 focused frontend tests passed. Isolated browser checks covered mouse,

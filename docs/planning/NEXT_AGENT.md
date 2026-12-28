@@ -1,5 +1,9 @@
 # Sangam — next agent handover
 
+For button changes, run verify_centered_chat with mouse and touch.
+It checks Prompts paint and geometry on mouse press. Check native touch
+feedback and high contrast on real devices when available.
+
 Web chat follow-up. Run the centered chat, sidebar layout and web search
 checks in tests/e2e/verify_workspace_tabs.py. Check long translated labels
 and real model names in an authenticated session, especially at 320px.

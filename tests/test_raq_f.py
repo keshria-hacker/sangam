@@ -246,7 +246,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_and_pins_truthful():
     total = _first_load_gz()
-    assert total == 420_411, total  # Web layout, 455,000 B budget
+    assert total == 420_289, total  # Web layout, 455,000 B budget
     assert total <= 455_000  # budget unchanged, never raised
     headroom = 455_000 - total
     agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")

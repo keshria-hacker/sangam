@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Welcome actions now have subtle borders. Buttons in chat, tabs and
+  shared dialogs respond to hover and press without shifting. Open menus
+  keep their highlight when the pointer moves away.
+
 - Aligned chat tabs, search and sidebar controls. Prompts now sits beside
   the other five welcome actions. Escape closes the list and returns focus
   to Prompts. Narrow phones keep the send and voice controls together.

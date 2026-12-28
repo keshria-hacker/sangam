@@ -350,9 +350,9 @@ WAIVED_SCRIMS = [
 
 
 def test_rgb_total_in_shipped_stylesheets():
-    # Measured on development 0002bbea1. Usage outside tokens is checked separately.
+    # Button feedback consolidation. Usage outside tokens is checked separately.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    assert total == 219, f"{total} rgb()/rgba() occurrences (expected 219)"
+    assert total == 217, f"{total} rgb()/rgba() occurrences (expected 217)"
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():

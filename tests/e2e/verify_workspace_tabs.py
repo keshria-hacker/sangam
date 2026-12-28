@@ -1543,7 +1543,31 @@ def verify_centered_chat(page, url):
         assert page.locator('#composer').evaluate("el => el.scrollWidth <= el.clientWidth + 1")
     page.locator('#onboardingHint').evaluate("el => el.classList.add('hidden')")
     toggle = page.locator('#promptToggle')
-    toggle.click()
+    if page.evaluate("matchMedia('(hover:hover)').matches"):
+        page.mouse.move(1, 1)
+        toggle.scroll_into_view_if_needed()
+
+        def button_paint():
+            return toggle.evaluate("""async el => {
+                const css = getComputedStyle(el);
+                await Promise.all(el.getAnimations().map(a => a.finished));
+                return [css.backgroundColor, css.borderColor];
+            }""")
+
+        rest = button_paint()
+        bounds = toggle.bounding_box()
+        toggle.hover()
+        hover = button_paint()
+        assert rest != hover
+        page.mouse.down()
+        try:
+            assert button_paint() != hover
+            assert toggle.bounding_box() == bounds
+        finally:
+            page.mouse.up()
+        assert button_paint() != hover
+    else:
+        toggle.click()
     expect(toggle).to_have_attribute('aria-expanded', 'true')
     card = page.locator('[data-i18n=suggestion_code]').locator('..')
     card.press('Escape')
