@@ -229,6 +229,10 @@ function renderGallery(bodyEl, hostedGallery, hostedKey = null) {
           // RAX-D: a 200 error page (ended sign-in behind a
           // proxy) saved as the .png itself; refuse it plainly
           // like every neighbouring download.
+          // RAZ-D: a stored SVG is image/svg+xml — the +xml
+          // guard refused it whole; a text/plain or
+          // type-less error body saved as the picture.
+          const svgName = /\.svg$/i.test(img.filename || '');
           if (blob.type.startsWith('text/html')
               || blob.type.startsWith('application/json')
               || blob.type.startsWith('application/problem+json')
@@ -236,9 +240,15 @@ function renderGallery(bodyEl, hostedGallery, hostedKey = null) {
               || blob.type.startsWith('application/xhtml+xml')
               || blob.type.startsWith('application/xml')
               || blob.type.startsWith('text/xml')
+              || blob.type.startsWith('text/plain')
+              || blob.type === ''
               || blob.type.startsWith('text/json')  // RAX judge +json/+xml suffix error pages
               || /\+json(;|$)/.test(blob.type)
-              || /\+xml(;|$)/.test(blob.type)) {
+              || (/\+xml(;|$)/.test(blob.type)
+                && !(svgName
+                  && blob.type.startsWith('image/svg+xml')))
+              || (!svgName
+                && blob.type.startsWith('image/svg+xml'))) {
             throw new Error('That image came back as an error page, so nothing was saved to your device. Sign in again, then retry.');
           }
           url = URL.createObjectURL(blob);

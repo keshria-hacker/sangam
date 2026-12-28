@@ -52,32 +52,10 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
           name += `.${blob.type.split('/')[1].split(';')[0]}`;
         }
         // RAU-D: an ended sign-in behind a proxy can answer
-        // 200 with an HTML/JSON error page; saving that body
-        // under the result name is saving the error itself.
-        const ext = name.split('.').pop()?.toLowerCase();
-        // RAW judge: cross-type error pages too — HTML only
-        // saves as .html, JSON (incl. problem+json) only as
-        // .json; xhtml+xml is an error page under any name.
-        if ((blob.type.startsWith('text/html')
-              && ext !== 'html' && ext !== 'htm')
-            || ((blob.type.startsWith('application/json')
-              || blob.type.startsWith('text/json')
-              || /\+json(;|$)/.test(blob.type)  // RAX judge
-              || blob.type.startsWith(
-                'application/problem+json'))
-              && ext !== 'json')
-            || blob.type.startsWith('application/xhtml+xml')
-            || blob.type.startsWith('application/problem+xml')
-            // RAX-D: a plain-XML error page (storage/proxy
-            // shape) saved under the file name too; a genuine
-            // .xml/.svg original keeps its file.
-            || ((blob.type.startsWith('application/xml')
-              || blob.type.startsWith('text/xml')
-              || /\+xml(;|$)/.test(blob.type))
-              && ext !== 'xml' && ext !== 'svg')) {
-          throw new Error('That file came back as an error page, '
-            + 'not the file itself. Sign in again, then retry.');
-        }
+        // 200 with an error page; saving that body under the
+        // result name is saving the error itself (RAZ-D: the
+        // one shared judge below, plain/type-less included).
+        refuseErrorPage(blob, name);
         downloadBlob(blob, name);
         // RAN-D: guarded downloads landed in silence, unlike
         // the neighbouring downloads that name the file.
@@ -95,6 +73,16 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
 // RAU judge: a 200 HTML/JSON error page (ended sign-in
 // behind a proxy) must never save under an export/file
 // name — the RAU-D guarded-link rule, for every export.
+const PLAIN_FILE_EXTS = new Set(['txt', 'md', 'markdown', 'csv',
+  'log', 'srt', 'vtt', 'text', 'css', 'js', 'ts', 'py', 'java',
+  'c', 'cpp', 'h', 'rs', 'go', 'rb', 'php', 'sh', 'yml', 'yaml',
+  'toml', 'ini', 'mmd']);
+const KNOWN_FILE_EXTS = new Set(['mp4', 'mp3', 'wav', 'ogg',
+  'webm', 'mov', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif',
+  'pdf', 'zip', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp',
+  'ics', 'json', 'html', 'htm', 'svg', 'xml', 'epub', 'mobi',
+  'excalidraw', 'drawio']);
+
 function refuseErrorPage(blob, filename) {
   const ext = String(filename || '').split('.').pop()
     ?.toLowerCase();
@@ -113,7 +101,14 @@ function refuseErrorPage(blob, filename) {
       || ((blob.type.startsWith('application/xml')
         || blob.type.startsWith('text/xml')
               || /\+xml(;|$)/.test(blob.type))
-        && ext !== 'xml' && ext !== 'svg')) {
+        && ext !== 'xml' && ext !== 'svg')
+      // RAZ-D: a text/plain or type-less error body saved
+      // under a known binary/structured name too; plain is
+      // the genuine file only for text names, and a
+      // type-less body only refuses under a known name.
+      || (blob.type.startsWith('text/plain')
+        && !PLAIN_FILE_EXTS.has(ext))
+      || (!blob.type && KNOWN_FILE_EXTS.has(ext))) {
     throw new Error('That file came back as an error page, '
       + 'not the file itself. Sign in again, then retry.');
   }

@@ -30,6 +30,20 @@
   Backend only, first-load unchanged 419,958/455,000 B
   gz. Rejects in test docstring. Gate not passed, not
   perfect; Windows/live/phone/laptop owed.
+- Round AZ lane D (2026-12-28, local `raz/d`, base
+  development `560c9320e`; no file/push/merge): fresh
+  create journeys fixed failing-first (test_raz_d 6
+  failed-first then 6 passed; D + judge neighbours 121
+  passed isolated) — genuine diagram/poster/gallery SVG
+  exports land whole (the +xml guard refused them);
+  text/plain and type-less error bodies refused under
+  known export/download names, plain text names kept;
+  one confirm at a time, model-delete confirm guarded;
+  kept-link plural/acronym/dotted/bracket/dsn/hmac/
+  connection-string/jsessionid/nested-credential secrets
+  stripped; diagram Open and create stale-earlier naming.
+  First-load unchanged 419,958/455,000 B gz. Rejects in
+  test docstring. Gate not passed, not perfect.
 - Round AY judge (2026-12-28, local `ray/judge`, seam
   `fb6c1afeb`; no file/push/merge): fresh benign stranger
   variants fixed failing-first (test_ray_judge 10 failed/

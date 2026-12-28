@@ -307,6 +307,8 @@ export function wireChangeReview(panel, artifact, { onUseDraft, onClose } = {}) 
       }
       // RAV-D: a 200 HTML/JSON error page (ended sign-in
       // behind a proxy) saved under this file name.
+      // RAZ-D: a text/plain or type-less error body saved
+      // as the Word file beside them.
       if (blob.type.startsWith('text/html')
           || blob.type.startsWith('application/json')
           || blob.type.startsWith('application/problem+json')
@@ -314,6 +316,8 @@ export function wireChangeReview(panel, artifact, { onUseDraft, onClose } = {}) 
           || blob.type.startsWith('application/xhtml+xml')
           || blob.type.startsWith('application/xml')
           || blob.type.startsWith('text/xml')
+          || blob.type.startsWith('text/plain')
+          || blob.type === ''
               || blob.type.startsWith('text/json')  // RAX judge +json/+xml suffix error pages
               || /\+json(;|$)/.test(blob.type)
               || /\+xml(;|$)/.test(blob.type)) {

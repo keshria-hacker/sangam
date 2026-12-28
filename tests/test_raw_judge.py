@@ -295,9 +295,11 @@ def test_create_downloads_cross_type_error_pages():
     # HTML only saves as .html, JSON only as .json — the
     # cross-type error page is refused on both paths, and
     # problem+json / xhtml+xml spellings count too.
+    # RAZ-D superseded: both paths share the one judge.
     for marker in ("application/problem+json",
                    "application/xhtml+xml"):
-        assert downloads.count(marker) >= 2, marker
+        assert downloads.count(marker) >= 1, marker
+    assert "refuseErrorPage(blob, name)" in downloads
     assert "ext !== 'html'" in downloads or \
         'ext !== "html"' in downloads
     assert "ext !== 'json'" in downloads or \

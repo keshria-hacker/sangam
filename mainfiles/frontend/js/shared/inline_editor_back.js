@@ -175,6 +175,14 @@ function saveFormDraft(rec) {
         let stripped = Boolean(url.username || url.password);
         url.username = '';
         url.password = '';
+        // RAZ-D: a session id riding in the path
+        // (;jsessionid=...) was kept whole beside the
+        // query/fragment secrets.
+        if (/;jsessionid=/i.test(url.pathname)) {
+          url.pathname = url.pathname
+            .replace(/;jsessionid=[^/;]*/ig, '');
+          stripped = true;
+        }
         for (const name of [...url.searchParams.keys()]) {
           // RAV-D: client_secret / refresh_token / session
           // spellings were kept whole beside api_key.
@@ -183,13 +191,32 @@ function saveFormDraft(rec) {
           // were. Judge a name by its parts, so a benign
           // author/monkey/country_code part stays whole;
           // code strips only as the whole name (OAuth).
-          const lower = name.toLowerCase();
+          // RAZ-D: bracket array names (token[]) judged by
+          // their name, not the brackets.
+          const lower = name.toLowerCase()
+            .replace(/\[.*\]$/, '');
           // RAW judge: camelCase names judged by parts too
           // (authToken / secretKey / otpCode strip; a benign
           // author / country_code part stays whole).
-          const parts = name
+          // RAZ-D: acronym-joined names too (APIToken,
+          // JWTToken, SAMLResponse had no lower-to-upper
+          // boundary), dotted names (api.key), and plural
+          // parts singularised (api_keys, access_tokens,
+          // client_secrets, backup_codes kept whole).
+          const singular = { keys: 'key', tokens: 'token',
+            secrets: 'secret', passwords: 'password',
+            credentials: 'credential', codes: 'code',
+            links: 'link', sessions: 'session',
+            cookies: 'cookie', seeds: 'seed',
+            webhooks: 'webhook', passcodes: 'passcode',
+            passphrases: 'passphrase',
+            signatures: 'signature',
+            assertions: 'assertion' };
+          const parts = name.replace(/\[.*\]$/, '')
+            .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
             .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-            .toLowerCase().split(/[-_]/);
+            .toLowerCase().split(/[-_.]/)
+            .map((part) => singular[part] || part);
           const secretParts = ['key', 'token', 'secret',
             'password', 'passwd', 'pwd', 'auth', 'credential',
             'credentials', 'session', 'bearer', 'signature',
@@ -208,7 +235,10 @@ function saveFormDraft(rec) {
             'seed', 'mnemonic', 'assertion', 'webhook',
             'authenticator', '2fa',
             // RAY judge: pat/sso/oidc parts kept whole too.
-            'pat', 'sso', 'oidc'];
+            'pat', 'sso', 'oidc',
+            // RAZ-D: dsn/hmac parts kept whole too (a benign
+            // author/monkey/keyboard part stays whole).
+            'dsn', 'hmac'];
           // RAX-D: one-time-code spellings (verification_code,
           // reset/login/magic/pin_code, one_time_code) kept
           // whole — code stripped only as the whole name.
@@ -247,8 +277,24 @@ function saveFormDraft(rec) {
                 'security'].includes(part)));
           const twoFactor = parts.includes('two')
             && parts.includes('factor');
+          // RAZ-D: a credential nested inside a benign-named
+          // value (?next=https://user:pass@host, a redirect
+          // carrying ?token=) was kept whole.
+          const connectionString = (parts.includes('connection')
+              && (parts.includes('string')
+                || parts.includes('uri')))
+            || (['database', 'redis', 'mongodb', 'amqp']
+              .some((part) => parts.includes(part))
+              && (parts.includes('url')
+                || parts.includes('uri')));
+          const paramValue = url.searchParams.get(name) || '';
+          const nestedCredential =
+            /:\/\/[^/@\s]+:[^/@\s]+@/.test(paramValue)
+            || /[?&#](?:token|api[-_]?key|secret|password|session|otp|code)=/i
+              .test(paramValue);
           if (parts.some((part) => secretParts.includes(part))
               || oneTimeCode || secretLink || pinPart || twoFactor
+              || nestedCredential || connectionString
               || ['apikey', 'accesstoken', 'refreshtoken',
                 'idtoken', 'clientsecret', 'privatekey',
                 'sessionid', 'code', 'passcode', 'passphrase',
@@ -266,7 +312,12 @@ function saveFormDraft(rec) {
                 'pairingcode', 'paircode', 'linkcode',
                 'connectcode', 'synccode', 'deliverycode',
                 'pickupcode', 'gatecode', 'doorcode',
-                'lockcode'].includes(lower)
+                'lockcode',
+                // RAZ-D: connection-string spellings carry
+                // the password inside the value itself.
+                'connectionstring', 'connectionuri',
+                'databaseurl', 'sentrydsn', 'redisurl',
+                'mongodburi', 'amqpurl'].includes(lower)
               || lower.startsWith('x-amz-')) {
             url.searchParams.delete(name);
             stripped = true;
@@ -274,7 +325,7 @@ function saveFormDraft(rec) {
         }
         // RAX-D: #password= / #otp= / #bearer= / #jwt= /
         // #private= / #passcode= / #pin= fragments kept too.
-        if (/token|key|secret|auth|session|credential|password|passwd|otp|bearer|jwt|private|passcode|passphrase|csrf|xsrf|oauth|saml|cookie|authorization|totp|mfa|seed|mnemonic|assertion|webhook|authenticator|2fa|pat|sso|oidc|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code/i.test(url.hash)
+        if (/token|key|secret|auth|session|credential|password|passwd|otp|bearer|jwt|private|passcode|passphrase|csrf|xsrf|oauth|saml|cookie|authorization|totp|mfa|seed|mnemonic|assertion|webhook|authenticator|2fa|pat|sso|oidc|dsn|hmac|connection[-_]?string|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code/i.test(url.hash)
             || /(?:^|[#&])(?:code|pin|verification[-_]?code|reset[-_]?code|login[-_]?code|one[-_]?time[-_]?code|security[-_]?code|confirmation[-_]?code|approval[-_]?code|entry[-_]?code|unlock[-_]?code|sms[-_]?code|email[-_]?code|whatsapp[-_]?code|recovery[-_]?code|backup[-_]?code|device[-_]?code|user[-_]?code|access[-_]?code|invite[-_]?code|activation[-_]?code|verify[-_]?code|signin[-_]?code|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|pat|sso|oidc)=/i.test(url.hash)) {
           url.hash = '';
           stripped = true;
@@ -293,7 +344,7 @@ function saveFormDraft(rec) {
           }
         }
       } catch {
-        if (/api[-_]?key|token|secret|password|session|credential|private[-_]?key|passcode|passphrase|verification[-_]?code|reset[-_]?code|bearer|jwt|otp|seed|mnemonic|assertion|webhook|authenticator|device[-_]?code|access[-_]?code|invite[-_]?code|activation[-_]?code|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code|\bpat\b|\bsso\b|\boidc\b/i.test(value)) value = '';
+        if (/api[-_]?key|token|secret|password|session|credential|private[-_]?key|passcode|passphrase|verification[-_]?code|reset[-_]?code|bearer|jwt|otp|seed|mnemonic|assertion|webhook|authenticator|device[-_]?code|access[-_]?code|invite[-_]?code|activation[-_]?code|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code|dsn|hmac|connection[-_]?string|jsessionid|\bpat\b|\bsso\b|\boidc\b/i.test(value)) value = '';
       }
     }
     // RAE-D: clearing a prefilled field is a kept change too —
