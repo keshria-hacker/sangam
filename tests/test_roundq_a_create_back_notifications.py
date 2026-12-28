@@ -103,5 +103,5 @@ def test_first_load_within_budget():
                 for p in files)
     # RQ-A touched only lazy surfaces (create hub, section tabs,
     # notifications); first-load is unchanged from the Round P seam.
-    assert total == 419_865, total  # RAV judge re-pin (eager comment reclaim) (budget 455,000, headroom 35,135 B)
+    assert total == 420_327, total  # RAW-B re-pin (eager comment reclaim) (budget 455,000, headroom 34,673 B)
     assert total <= 455_000

@@ -77,6 +77,7 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     # RAU-B: closing quotes on both sides.
                     "\u2019": "\u2019", "\u201d": "\u201d",
                     "~": "~",  # RAS judge: ~key~ wrapping
+                    "»": "«", "›": "‹",  # RAW-B reversed
                     # RAQ-B: CJK corner brackets.
                     "「": "」", "『": "』", "〈": "〉",
                     # RAQ judge: brace wrapping.
@@ -177,6 +178,8 @@ def clean_pasted_api_key(raw: Any) -> str:
         # ("private key:" stays out — that is not a provider
         # key label, and [a-z]+ key must not mine it either).
         r"|app\s+secret|private\s+token"
+        # RAW-B: "personal token:" / "access secret:" too.
+        r"|personal\s+token|access\s+secret"
         # RAQ-B: "OpenAI key:"/"provider key:"/"auth token is"
         # labels copied from a note are the same shape.
         r"|access\s+token|auth\s+token|api\s+token|[a-z]+\s+api\s+key"
@@ -261,9 +264,13 @@ def clean_pasted_api_key(raw: Any) -> str:
             text = text[2:-2].strip()
         elif len(text) >= 2 and text[0] == "<" and text[-1] == ">":
             text = text[1:-1].strip()
-        elif len(text) >= 2 and text[0] in "\u2018\u201c" \
-                and text[-1] == text[0]:
-            # RAV-B: opening quotes on both sides.
+        elif len(text) >= 2 and (
+                (text[0] in "\u2018\u201c"
+                 and text[-1] == text[0])
+                # RAW-B: mixed smart/straight quotes too.
+                or (text[0], text[-1]) in (("‘", '"'), ('"', "‘"),
+                    ("“", "'"), ("'", "”"), ("‚", "‚"),
+                    ("„", "„"))):  # RAW-B low both sides
             text = text[1:-1].strip()
         elif len(text) >= 2 and _KEY_QUOTE_PAIRS.get(text[0]) == text[-1]:
             text = text[1:-1].strip()

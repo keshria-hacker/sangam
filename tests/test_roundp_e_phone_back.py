@@ -108,5 +108,5 @@ def test_first_load_within_budget():
                 for p in files)
     # 452,694 + 421 Back registration (RP-E) + 113 shell title/clip
     # (RP-A) in eager chat/tabs/popovers; budget never raised.
-    assert total == 419_865, total  # RAV judge re-pin (eager comment reclaim) (budget 455,000, headroom 35,135 B)
+    assert total == 420_327, total  # RAW-B re-pin (eager comment reclaim) (budget 455,000, headroom 34,673 B)
     assert total <= 455_000

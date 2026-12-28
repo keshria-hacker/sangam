@@ -14,6 +14,18 @@
   closed, Auto local engines/needs. No frontend change,
   first-load unchanged 419,865/455,000 B gz. Rejects in
   test docstring. Gate not passed, not perfect.
+- Round AW lane B (2026-12-28, local `raw/b`, base RAV
+  seam `1039259a4`; no file/push/merge): reversed/
+  mixed/low-both quote wrapping + plain labels across
+  beginner paste surfaces with mirrors, draft write/
+  version caps keep the newest words, settings
+  hotel/passport/resume/health/weather/cricket/recharge
+  guides, Show/Hide keeps caret. test_raw_b 8
+  failed-first then 8 passed, neighbours 72 passed
+  isolated (1 pre-existing rav_f dialog-CSS failure on
+  base), Chromium 390px no overflow; first-load
+  419,865 -> 420,327/455,000 B gz, pins re-pinned
+  truthfully. Gate not passed, not perfect.
 
 - Round AV seam complete (2026-12-28, local only):
   evidence 55 passed isolated, browser 562 PASS

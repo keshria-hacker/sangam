@@ -96,6 +96,11 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                                             # RAV-B: opening quotes.
                                             ("\u2018", "\u2018"),
                                             ("\u201c", "\u201c"),
+                                            # RAW-B fresh wraps.
+                                            ("»", "«"), ("›", "‹"),
+                                            ("‘", '"'), ('"', "‘"),
+                                            ("“", "'"), ("'", "”"),
+                                            ("‚", "‚"), ("„", "„"),
                                             ("‹", "›")):
         ep = ep[1:-1].strip()
     # RAU-B: a bullet whose space was lost in a PDF copy;
@@ -199,7 +204,13 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 # http(s) address must still follow.
                 r"|model\s+url|llm\s+url|openai\s+endpoint"
                 r"|api\s+host|server\s+host|remote\s+server"
-                r"|home\s+server|chat\s+server)"
+                r"|home\s+server|chat\s+server"
+                # RAW-B: inference/ai-url, model/llm/provider
+                # endpoint, gateway/ollama host labels; a real
+                # http(s) address must still follow.
+                r"|inference\s+url|ai\s+url|model\s+endpoint"
+                r"|llm\s+endpoint|provider\s+endpoint"
+                r"|gateway\s+host|ollama\s+host)"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
@@ -212,7 +223,12 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     ep = re.split(r"\s+#", ep, maxsplit=1)[0].strip()
     for _ in range(4):
         before = ep
-        ep = ep.strip().strip('"\'`').strip()
+        ep = ep.strip()
+        # RAW-B: strip straight quotes only as a pair — a
+        # mixed wrap ("addr‘) is handled by the pairs below,
+        # and stripping one side left the other in the address.
+        if len(ep) >= 2 and ep[0] in "\"'`" and ep[-1] == ep[0]:
+            ep = ep[1:-1].strip()
         # RAQ-B: strikethrough/spoiler/highlight wrapping.
         if len(ep) >= 4 and ep[:2] in ("**", "__", "~~", "||",
                                        "==") \
@@ -235,6 +251,9 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 ("\u2019", "\u2019"), ("\u201d", "\u201d"),
                 # RAV-B: opening quotes on both sides.
                 ("\u2018", "\u2018"), ("\u201c", "\u201c"),
+                # RAW-B fresh wraps.
+                ("»", "«"), ("›", "‹"), ("‘", '"'), ('"', "‘"),
+                ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
                 # RAS judge: ~addr~ wrapping.
                 ("~", "~")):
             ep = ep[1:-1].strip()
