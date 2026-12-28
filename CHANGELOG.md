@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round AY lane A (2026-12-28, local `ray/a`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_ray_a 6 failed-first
+  then 6 passed; RAY+RAX+RAW+RAV+RAU+RAT+RAS A
+  neighbours 54 passed isolated) — consequential
+  dynamic/joined verbs ask (noun views/chores ordinary),
+  paired/PAT settings door refuses raised web-search/
+  cache/retrieval caps + theme-token plants, restore
+  quarantines raised retrieval/image-width caps, secret
+  chat-identity/secret-manager/wallet/node/infra stores
+  closed (public configs readable), Auto local
+  engines/needs, MCP display scrubbed. No frontend
+  change, first-load unchanged 419,884/455,000 B gz.
+  Rejects in test docstring. Gate not passed, not
+  perfect.
 - Round AX seam complete (2026-12-28, local only):
   56 passed, browser 562 PASS, PoC PASS 74/2,
   secret 0, first-load 419,884/455,000. Target 5,100.
