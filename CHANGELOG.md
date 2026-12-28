@@ -1,5 +1,15 @@
 # Sangam changelog
 
+- Round AT seam (2026-12-28, local only, no
+  file/push/merge): lanes A-F + judge merged serially,
+  owner-approved blocked scopes integrated fresh,
+  fix28 PAT pin truthful, browser-caught model-dropdown
+  mobile overflow fixed (100vw-32px). Evidence: RAT
+  A-F+judge+fix28+docs-drift+fix17 77 passed isolated,
+  browser release EXIT 0 562 PASS, PoC PASS no new HIGH
+  (75 files, 1 baseline), secret grep 0, first-load
+  420,573/455,000 B gz (34,427 headroom). Gate not
+  passed, not perfect.
 - Round AT INDEPENDENT JUDGE (2026-12-28, local
   `rat/judge`, base merged seam `efcffe4bc`; no
   file/push/merge): stranger breaks fixed failing-first

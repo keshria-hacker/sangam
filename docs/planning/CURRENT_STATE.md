@@ -1,5 +1,33 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AT seam complete, local only,
+no file/push/merge: lanes A-F + independent judge merged
+serially; owner approved blocked sangam-rai-d/raj-c/
+sangam-ral-a/ral-b/sangam-ram-c/sangam-rar-b/d/e
+2026-12-28, scopes integrated fresh -- A ral staged
+defects + fix28 PAT pin truthful + floors/refusal/MCP/
+secret/Auto; B paste/draft-cap/settings words; C
+preview/hiding/robots/fix-verify/paired/trackers; D
+create stale/download/draft honesty; E plain spellings
+born-off IST never-auto-send; F coarse/AA/colour-vision/
+settings words/CSS deferred; judge 7 break groups fixed
+failing-first + first-load reclaim; seam browser-caught
+model-dropdown mobile overflow fixed, max-width
+100vw-32px). Seam evidence final tree: RAT A-F+judge+
+fix28+docs-drift+fix17 77 passed isolated, browser
+release exact CI EXIT 0 562 PASS (composer overflow
+reproduced 458 PASS twice, fixed, rerun green; one
+cancel-request flake at 128 rerun), PoC changed-files
+PASS no new HIGH (75 files, 1 known baseline), secret
+grep 0, first-load 420,573/455,000 B gz (34,427
+headroom, budget unchanged). Residuals: dynamic-name
+judging name-based with per-call approval; shell/code
+unconfined under Always stated in UI; 3 unrelated
+pre-existing fix28 failures untouched; Windows GUI/
+controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AT INDEPENDENT JUDGE, local
 `rat/judge`, base merged seam `efcffe4bc`; no
 file/push/merge): stranger breaks fixed failing-first
