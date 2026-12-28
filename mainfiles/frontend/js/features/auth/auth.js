@@ -206,7 +206,7 @@ function cleanUsernamePaste(value) {
     .replace(/^〔(.+)〕$/, '$1').replace(/^〖(.+)〗$/, '$1')
     .replace(/^❝(.+)❞$/, '$1').replace(/^⟨(.+)⟩$/, '$1')
     .replace(/^〝(.+)〞$/, '$1')
-    .replace(/^[〚〘❮⟦⟪](.+)[〛〙❯⟧⟫]$/, '$1')    .replace(/^‚(.+)‚$/, '$1').replace(/^„(.+)„$/, '$1')
+    .replace(/^[〚〘❮⟦⟪❰❴⦃⦅⁅](.+)[〛〙❯⟧⟫❱❵⦄⦆⁆]$/, '$1')  // RAY-B    .replace(/^‚(.+)‚$/, '$1').replace(/^„(.+)„$/, '$1')
     .replace(/^‘(.+)"$/, '$1').replace(/^"(.+)‘$/, '$1')
     .replace(/^“(.+)'$/, '$1').replace(/^'(.+)”$/, '$1')
     .replace(/^•(?=[A-Za-z0-9])/, '')  // RAU-B bullet, space lost
@@ -218,9 +218,9 @@ function cleanUsernamePaste(value) {
     .replace(/^(?:sign(?:ed)?\s+in|log(?:ged)?\s+in|login|registered)\s+as\s+/i, '')  // RAT-B
     // RAQ-B: "name:"/"account name:"/"userid:" labels,
     // spoiler/CJK wrapping and "(name)." mirror the server.
-    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign[- ]in\s+name|full\s+name|profile\s+name|user-?id|email\s*\/\s*username|username\s*\/\s*email|email\s+or\s+username|screen\s+name|display\s+name|member\s+name|account\s+id|sign[-\s]?in\s+id|log-?in\s+name|sangam\s+(?:username|user\s+name|login|account)|login\s+username|account\s+username|member\s+id|profile\s+id|customer\s+name|owner\s+name|user\s+login|login\s+handle|profile\s+username|person\s+name|account\s+holder|registered\s+name|login\s+user|name|enter\s+username|student\s+name|employee\s+name|nickname|user\s+handle|account\s+login|member\s+username|customer\s+id|student\s+id|employee\s+id|roll\s+number|candidate\s+name|applicant\s+name|login\s+account|profile\s+handle|chat\s+name|display\s+username|(?:first|pen|client|teacher|parent|guardian)\s+name|(?:registration|admission|enrollment)\s+number)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign[- ]in\s+name|full\s+name|profile\s+name|user-?id|email\s*\/\s*username|username\s*\/\s*email|email\s+or\s+username|screen\s+name|display\s+name|member\s+name|account\s+id|sign[-\s]?in\s+id|log-?in\s+name|sangam\s+(?:username|user\s+name|login|account)|login\s+username|account\s+username|member\s+id|profile\s+id|customer\s+name|owner\s+name|user\s+login|login\s+handle|profile\s+username|person\s+name|account\s+holder|registered\s+name|login\s+user|name|enter\s+username|student\s+name|employee\s+name|nickname|user\s+handle|account\s+login|member\s+username|customer\s+id|student\s+id|employee\s+id|roll\s+number|candidate\s+name|applicant\s+name|login\s+account|profile\s+handle|chat\s+name|display\s+username|(?:first|pen|client|teacher|parent|guardian)\s+name|(?:registration|admission|enrollment)\s+number|(?:author|writer|patient|vendor|seller|manager|short|given|nick)\s+name)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
     .trim().replace(/[,;.!?…。]+$/, '')
-    .trim().replace(/^(\*\*|__|~~|==|\|\||["'`~\u201c\u2018\u201e\u201a\u2019\u201d(\[{<«‹【「『〈《〔〖❝⟨〝〚〘❮⟦⟪])+|(\*\*|__|~~|==|\|\||["'`~\u201d\u2019\u201c\u2018)\]}>»›】」』〉》〕〗❞⟩〞〛〙❯⟧⟫])+$/g, '').trim()  // RAT-B low quotes
+    .trim().replace(/^(\*\*|__|~~|==|\|\||["'`~\u201c\u2018\u201e\u201a\u2019\u201d(\[{<«‹【「『〈《〔〖❝⟨〝〚〘❮⟦⟪❰❴⦃⦅⁅])+|(\*\*|__|~~|==|\|\||["'`~\u201d\u2019\u201c\u2018)\]}>»›】」』〉》〕〗❞⟩〞〛〙❯⟧⟫❱❵⦄⦆⁆])+$/g, '').trim()  // RAT-B low quotes
     .replace(/^@(?=[^@]+$)/, '')
     .replace(/^[.,;:!?…。]+|[.,;:!?…。]+$/g, '');
 }
@@ -242,7 +242,7 @@ function cleanResetCode(raw) {
       .replace(/^•(?=[A-Za-z0-9])/, '')  // RAU-B bullet, space lost
       // RAQ-B: "recovery code:"/"reset token:" labels,
       // spoiler/CJK wrapping mirror the server.
-      .replace(/^(?:(?:your|my)\s+)?(?:password\s+)?(?:reset[\s-]+code|recovery\s+code|reset\s+token|one[- ]time\s+reset\s+code|forgot[\s-]+password\s+code|reset\s+password\s+code|forgotten\s+password\s+code|account\s+reset\s+code|new\s+password\s+code|password\s+code|change\s+password\s+code|reset\s+pin|recovery\s+pin|forgotten\s+code|temporary\s+password|temp\s+password|unlock\s+code|reset\s+password\s+pin|forgot\s+password\s+pin|change\s+password\s+pin|new\s+password\s+pin|account\s+recovery\s+code|recovery\s+password|forgot\s+pin|reset\s+otp|recovery\s+otp|unlock\s+pin|temporary\s+pin|forgotten\s+pin|new\s+pin|secret\s+pin|one[\s-]+time\s+pin|temporary\s+code|temp\s+pin|new\s+code|change\s+pin|account\s+recovery\s+pin|security\s+pin|verification\s+pin|email\s+code|mail\s+code|inbox\s+code|(?:fresh|account|login|sign-?in|access|entry|auth|confirmation|confirm)\s+(?:pin|code)|recovery\s+token|recovery|reset|token)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
+      .replace(/^(?:(?:your|my)\s+)?(?:password\s+)?(?:reset[\s-]+code|recovery\s+code|reset\s+token|one[- ]time\s+reset\s+code|forgot[\s-]+password\s+code|reset\s+password\s+code|forgotten\s+password\s+code|account\s+reset\s+code|new\s+password\s+code|password\s+code|change\s+password\s+code|reset\s+pin|recovery\s+pin|forgotten\s+code|temporary\s+password|temp\s+password|unlock\s+code|reset\s+password\s+pin|forgot\s+password\s+pin|change\s+password\s+pin|new\s+password\s+pin|account\s+recovery\s+code|recovery\s+password|forgot\s+pin|reset\s+otp|recovery\s+otp|unlock\s+pin|temporary\s+pin|forgotten\s+pin|new\s+pin|secret\s+pin|one[\s-]+time\s+pin|temporary\s+code|temp\s+pin|new\s+code|change\s+pin|account\s+recovery\s+pin|security\s+pin|verification\s+pin|email\s+code|mail\s+code|inbox\s+code|(?:fresh|account|login|sign-?in|access|entry|auth|confirmation|confirm)\s+(?:pin|code)|temp\s+code|fresh\s+code|recovery\s+token|recovery|reset|token)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
       .replace(/^(?:your\s+)?code\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
       .trim();
     if (text === before) break;
@@ -265,6 +265,7 @@ function cleanResetCode(raw) {
         ['»', '«'], ['›', '‹'], ['‚', '‚'], ['„', '„'], ['《', '》'],  // RAW-B/judge
         ['〔', '〕'], ['〖', '〗'], ['❝', '❞'], ['⟨', '⟩'], ['〝', '〞'],  // RAX-B
         ['〚', '〛'], ['〘', '〙'], ['❮', '❯'], ['⟦', '⟧'], ['⟪', '⟫'],
+        ['❰', '❱'], ['❴', '❵'], ['⦃', '⦄'], ['⦅', '⦆'], ['⁅', '⁆'],  // RAY-B
         ['‘', '"'], ['"', '‘'], ['“', "'"], ["'", '”'],
         ['\u2018', '\u2019']]) {
       if (text.startsWith(opener) && text.endsWith(closer)

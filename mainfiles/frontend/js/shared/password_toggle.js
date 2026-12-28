@@ -23,14 +23,30 @@ export function addPasswordShowHide(input, noun = 'password') {
   btn.textContent = 'Show';
   btn.setAttribute('aria-label', `Show ${noun}`);
   btn.setAttribute('aria-pressed', 'false');
+  // RAY-B: tapping Show before ever tapping the box (390px)
+  // read caret 0, so the next typed characters prepended
+  // and mangled the secret. Remember at mousedown (before
+  // the button takes focus) whether the box was focused;
+  // never-focused means the caret belongs at the end.
+  let boxWasFocused = false;
+  btn.addEventListener('mousedown', () => {
+    boxWasFocused = document.activeElement === input;
+  });
   btn.addEventListener('click', () => {
     const show = input.type === 'password';
     // RAW-B: keep caret/selection (focus alone dropped it).
     // RAX-B: direction + horizontal scroll too — a backwards
     // selection or a long key checked in the middle jumped.
-    const start = input.selectionStart;
-    const end = input.selectionEnd;
-    const direction = input.selectionDirection;
+    // Keyboard activation has no mousedown; a kept
+    // selection still counts as focused.
+    const hadCaret = boxWasFocused
+      || input.selectionStart || input.selectionEnd;
+    const start = hadCaret
+      ? input.selectionStart : input.value.length;
+    const end = hadCaret
+      ? input.selectionEnd : input.value.length;
+    const direction = hadCaret
+      ? input.selectionDirection : undefined;
     const scrollLeft = input.scrollLeft;
     input.type = show ? 'text' : 'password';
     btn.textContent = show ? 'Hide' : 'Show';

@@ -621,7 +621,8 @@ def clean_username_paste(value: str) -> str:
             ("《", "》"),  # RAW judge double-angle wrap
             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"),  # RAY-B
+                        ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
     text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
@@ -688,7 +689,11 @@ def clean_username_paste(value: str) -> str:
         r"|first\s+name|pen\s+name|client\s+name"
         r"|teacher\s+name|parent\s+name|guardian\s+name"
         r"|registration\s+number|admission\s+number"
-        r"|enrollment\s+number)\s*"
+        r"|enrollment\s+number"
+        # RAY-B: author/writer/patient/vendor/seller/
+        # manager/short/given/nick name labels too.
+        r"|(?:author|writer|patient|vendor|seller|manager"
+        r"|short|given|nick)\s+name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
         # RAP judge: label|value, label>value and unicode
@@ -720,7 +725,8 @@ def clean_username_paste(value: str) -> str:
              # RAX-B: tortoise/lenticular/heavy/math/CJK-prime.
              "〔": "〕", "〖": "〗", "❝": "❞", "⟨": "⟩",
              "〝": "〞", "〚": "〛", "〘": "〙",
-             "❮": "❯", "⟦": "⟧", "⟪": "⟫"}
+             "❮": "❯", "⟦": "⟧", "⟪": "⟫", "❰": "❱", "❴": "❵",
+             "⦃": "⦄", "⦅": "⦆", "⁅": "⁆"}  # RAY-B
     while len(text) >= 2:
         if len(text) >= 4 and text[:2] in ("**", "~~", "==", "||") \
                 and text.endswith(text[:2]):
