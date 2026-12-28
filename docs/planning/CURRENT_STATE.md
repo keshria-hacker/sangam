@@ -1,6 +1,25 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AP seam complete, local only, no
+Updated 2026-12-28 (Round AQ lane E, local `raq/e`, base
+RAP seam `89401ba96`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): life/email/calendar/automations fresh variants
+fixed failing-first (test_raq_e 5) — plain action phrases
+the refusal names, "@" plain triggers (daily@9/9am/9pm,
+weekday@/monday@) at the stated IST time, briefing section
+plain spellings, calendar repeat days by name + natural
+multi-day/weekdays/fortnightly repeats, count+until refuse
+(legacy export valid), all-day DST end at local midnight,
+goal/task hyphen statuses + parent spaces, draft
+attachment unknown/name/size/path shapes refuse, account
+label/username trimmed, life import format plain. Born-off
+9am IST + undo-OFF + never-auto-send re-checked; neighbours
+green apart from scratch disk-full reruns and 2 stale pins
+re-pinned truthfully. Details in CHANGELOG. Gate not
+passed, not perfect; Windows/live/phone/laptop/CI proof
+owed.
+
+Round AP seam complete (2026-12-28, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
 sangam-ram-c untouched -- A controller/agent/MCP/model/
