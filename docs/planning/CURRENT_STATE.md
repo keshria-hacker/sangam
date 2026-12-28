@@ -135,6 +135,36 @@ silent. First-load unchanged 419,486/455,000 B gz
 (35,514 headroom; lazy surfaces only). Rejects in test
 docstring. Gate not passed, not perfect; Windows/live/
 phone/laptop owed.
+Updated 2026-12-28 (Round AX lane E, local `rax/e`, base
+RAW seam `6ba0faec1`; no file/push/merge): fresh plain
+spellings fixed failing-first (test_rax_e 5 failed-first
+then 5 passed; RAX+RAW+RAV+RAU+RAT E + RAW judge
+neighbours 36 passed isolated, scratch
+`/dev/shm/sangam-rax-e`) -- automation time-first working
+days, o'clock on/each weekday, weekend-days/through/
+sat-sun, monday-till-friday, all-weekdays/working-days
+triggers (born off, 9am IST exact 03:30 UTC, undo
+restores off), send-me/get/fetch/today's-brief briefing +
+run/do-my + backup-of-my-data + singular dependency
+update + chat-to-me + start-the-agent actions, open
+tasks/to-dos, unread email messages, upcoming/calendar-
+for-today, recent conversations, latest chats/files,
+approvals-waiting sections, calendar once-a-day/month/
+year/fortnight, every-single-week/month/year, all/each
+weekday/weekend ranges, till/to ranges, every half-year,
+twice/two-times/four-times a year repeats, goal/task
+under-way/work-started/still-working/fully-done + waiting/
+ready-for-review, extremely-urgent/lowest/least/moderate
+priority, life amount/payment/income/salary, items/
+things-to-buy, buying/kirana list, medical/doctor note,
+saved locations/addresses/my places kinds and "only"
+rupee-prefix amounts, email draft equals/curly/guillemet/
+em-dash name, ">" quote bullet, "1)addr" and smart-quoted
+recipients stored plain (never auto-send; "{addr}" alone
+and mismatched smart quotes refuse). No frontend change,
+first-load unchanged 419,486/455,000 B gz. Rejects in
+test docstring. Gate not passed, not perfect; Windows/
+live/phone/laptop owed.
 Updated 2026-12-28 (Round AW seam complete, local only:
 lanes A-F + judge merged serially; target file at 5,100).
 Evidence: RAW A-F+judge+docs-drift 57 passed isolated,

@@ -133,7 +133,25 @@ BRIEFING_SECTION_ALIASES = {
     "my recent chats": "chats", "my recent files": "files",
     "recent workflow runs": "workflows",
     "pending approvals": "telling",
-    "waiting approvals": "telling"}  # RAW judge
+    "waiting approvals": "telling",  # RAW judge
+    # RAX-E: open tasks/to-dos, unread email messages,
+    # upcoming/calendar-for-today, recent conversations,
+    # latest chats/files and approvals waiting are those
+    # sections ("workflow history"/"things waiting for me"
+    # stay unknown — broader than the section shown).
+    "my open tasks": "tasks", "open to-dos": "tasks",
+    "pending to-dos": "tasks",
+    "unread email messages": "email",
+    "my unread emails": "email",
+    "upcoming calendar events": "calendar",
+    "my upcoming events": "calendar",
+    "calendar for today": "calendar",
+    "recent conversations": "chats",
+    "my recent conversations": "chats",
+    "latest chats": "chats", "latest files": "files",
+    "approvals waiting": "telling",
+    "waiting for my approval": "telling",
+    "needs my approval": "telling"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -378,6 +396,45 @@ def _canonical_trigger(trigger: Any) -> Any:
             r"^(\d{1,2}(?::[0-5]\d)?)\s*o'?clock\s+"
             r"(?:every\s+day|each\s+day|daily)$",
             r"daily at \1", text, flags=re.IGNORECASE)
+        # RAX-E: "9am on working days", "9 o'clock on
+        # weekdays"/"each weekday", weekend-days/through/
+        # sat-sun, monday-till-friday and all-weekdays/
+        # working-days are the stated schedules in plain
+        # words beside the RAW-E forms above.
+        text = re.sub(
+            r"^(?:at\s+)?(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?"
+            r"\s+on\s+(working\s+days?|weekend\s+days?)$",
+            lambda m: (
+                ("weekends@" if m.group(3).lower().startswith(
+                    "weekend") else "weekdays@")
+                + m.group(1) + (m.group(2) or "")),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(\d{1,2}(?::[0-5]\d)?)\s*o'?clock\s+"
+            r"(?:on\s+|each\s+)(weekday|weekend)s?$",
+            lambda m: f"{m.group(2).lower()}s at {m.group(1)}",
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:every\s+|each\s+)?weekend\s+days?"
+            r"\s+at\s+(.+)$", r"weekends at \1", text,
+            flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:every\s+|each\s+)?sat(?:urday)?\s+"
+            r"(?:through|to)\s+sun(?:day)?"
+            r"(?:\s+at\s+|@|\s+)(.+)$", r"weekends@\1",
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:every\s+|each\s+)?sat(?:urday)?\s*-\s*"
+            r"sun(?:day)?(?:\s+at\s+|@|\s+)(.+)$",
+            r"weekends@\1", text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:every\s+|each\s+)?mon(?:day)?\s+till\s+"
+            r"fri(?:day)?(?:\s+at\s+|@|\s+)(.+)$",
+            r"weekdays@\1", text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^all\s+(?:weekdays?|working\s+days?)"
+            r"\s+at\s+(.+)$", r"weekdays at \1", text,
+            flags=re.IGNORECASE)
         # RAT judge: "mon-fri at 9am" / "monday to friday at
         # 9am", "daily at 9 in the morning", "monday morning
         # at 9" and "every week monday 9am" are the stated
@@ -720,6 +777,25 @@ def canonical_automation_action(action: Any) -> Any:
             # RAW judge: get my briefing / chat with me.
             "get my briefing": "briefing",
             "chat with me": "chat",
+            # RAX-E: send me/get today's briefing, fetch my
+            # briefing, the daily briefing, today's brief,
+            # run/do my backup, a backup of my data, the
+            # singular dependency update, a chat to me and
+            # start the agent are the same choices ("back
+            # up my files" stays refused — narrower).
+            "send me today's briefing": "briefing",
+            "get today's briefing": "briefing",
+            "fetch my briefing": "briefing",
+            "show me the daily briefing": "briefing",
+            "show me today's brief": "briefing",
+            "run my backup": "backup",
+            "do my backup": "backup",
+            "make a backup of my data": "backup",
+            "save a backup of my data": "backup",
+            "check for dependency update":
+                "dependency-brief",
+            "send a chat to me": "chat",
+            "start the agent": "agent",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",

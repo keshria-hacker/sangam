@@ -52,6 +52,22 @@
   (benign country_code kept), diagram import keeps words
   typed while deciding. First-load unchanged
   419,486/455,000 B gz. Gate not passed, not perfect.
+- Round AX lane E (2026-12-28, local `rax/e`, base RAW
+  seam `6ba0faec1`; no file/push/merge): fresh plain
+  spellings fixed failing-first (test_rax_e 5 failed-first
+  then 5 passed; neighbours 36 passed isolated) --
+  automation time-first/o'clock/weekend/till/all triggers
+  (born off, 9am IST exact, undo restores off), briefing/
+  backup/dependency/chat/agent actions, open/unread/
+  upcoming/conversations/latest/approvals sections,
+  calendar once/single/all/till/to/half-year/twice-yearly
+  repeats, goal/task under-way/started/working/done/
+  review + priority spellings, life amount/payment/
+  kirana/note/places kinds + "only" rupee amounts, email
+  equals/curly/guillemet/quote-bullet/numbered/smart-quote
+  recipients stored plain (never auto-send). No frontend
+  change, first-load unchanged 419,486/455,000 B gz.
+  Rejects in test docstring. Gate not passed, not perfect.
 - Round AW seam complete (2026-12-28, local only):
   57 passed, browser 562 PASS, PoC PASS 75/2,
   secret 0, first-load 419,486/455,000. Target 5,100.

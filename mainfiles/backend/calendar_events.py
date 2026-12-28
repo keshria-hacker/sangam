@@ -456,7 +456,17 @@ def _natural_recurrence(raw: str) -> dict | None:
               # days are those repeats in plain words.
               "once a week": "weekly",
               "every single day": "daily",
-              "all days": "daily"}
+              "all days": "daily",
+              # RAX-E: once a day/month/year, every single
+              # week/month/year and each single day are
+              # those repeats in plain words.
+              "once a day": "daily",
+              "once a month": "monthly",
+              "once a year": "yearly",
+              "every single week": "weekly",
+              "every single month": "monthly",
+              "every single year": "yearly",
+              "each single day": "daily"}
     if text in simple:
         return {"freq": simple[text], "interval": 1}
     # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
@@ -473,7 +483,11 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "working days", "every working day",
                 "each working day", "every monday to friday",
                 "every monday through friday",
-                "each weekday"):  # RAW judge
+                "each weekday",  # RAW judge
+                # RAX-E: all weekdays/working days and the
+                # monday-till-friday range too.
+                "all weekdays", "all working days",
+                "monday till friday", "mon till fri"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     # RAV-E: "sat-sun" beside "mon-fri" above.
@@ -483,22 +497,34 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "every sat-sun", "every saturday-sunday",
                 # RAW-E: through-range and weekend days.
                 "saturday through sunday", "sat through sun",
-                "weekend days", "every weekend day"):
+                "weekend days", "every weekend day",
+                # RAX-E: all/each weekend day(s) and the
+                # saturday-to-sunday range too.
+                "all weekend days", "each weekend day",
+                "saturday to sunday", "sat to sun",
+                "every sat to sun"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [5, 6]}
     if text in ("fortnightly", "every fortnight",
-                "each fortnight", "every two weeks"):
+                "each fortnight", "every two weeks",
+                "once a fortnight"):  # RAX-E
         return {"freq": "weekly", "interval": 2}
     # RAS-E: "every other week/day/month/year" refused while
     # "fortnightly" worked — same stated repeat.
-    if text in ("quarterly", "every quarter"):
+    if text in ("quarterly", "every quarter",
+                "four times a year"):  # RAX-E
         return {"freq": "monthly", "interval": 3}
     if text in ("half yearly", "half-yearly", "biannual",
                 "semiannually", "every six months",
                 # RAW-E: semi-annual / every half year too
                 # ("bimonthly" stays refused — ambiguous).
                 "semi-annual", "semi annual",
-                "every half year"):
+                "every half year",
+                # RAX-E: every half-year and twice/two-times
+                # a year are the same six-month repeat
+                # ("half year" alone states no repeat).
+                "every half-year", "twice a year",
+                "twice yearly", "two times a year"):
         return {"freq": "monthly", "interval": 6}
     if text in ("biweekly", "bi-weekly"):
         return {"freq": "weekly", "interval": 2}
