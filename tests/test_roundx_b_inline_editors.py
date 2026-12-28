@@ -227,8 +227,8 @@ def test_first_load_pin_unchanged_lazy_editors():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 425103, total  # RAJ seam re-pin, budget 455000
-    assert 455_000 - total >= 600  # 626 B headroom
+    assert total == 420573, total  # RAU-D truthful re-pin (stale RAJ pin), budget 455000
+    assert 455_000 - total >= 600  # 34,427 B headroom
 
 
 def _setup(page, posts):

@@ -164,7 +164,45 @@ function saveFormDraft(rec) {
       if (value !== radioDefault(rec, el)) words[id] = value;
       continue;
     }
-    const value = el.type === 'checkbox' ? el.checked : el.value;
+    let value = el.type === 'checkbox' ? el.checked : el.value;
+    // RAU-D: a kept link/service address stored its secret
+    // part too (?api_key=, ?token=, user:pass@) — keys are
+    // never stored, so strip that part before keeping and
+    // say so plainly once.
+    if (el.type === 'url' && typeof value === 'string' && value) {
+      try {
+        const url = new URL(value);
+        let stripped = Boolean(url.username || url.password);
+        url.username = '';
+        url.password = '';
+        for (const name of [...url.searchParams.keys()]) {
+          if (/^(api[-_]?key|key|token|access[-_]?token|auth|password|secret|signature|sig|x-amz-.*)$/i
+              .test(name)) {
+            url.searchParams.delete(name);
+            stripped = true;
+          }
+        }
+        if (/token|key|secret|auth/i.test(url.hash)) {
+          url.hash = '';
+          stripped = true;
+        }
+        if (stripped) {
+          value = url.toString();
+          if (!rec.secretWarned) {
+            rec.secretWarned = true;
+            showToast({
+              type: 'info',
+              title: 'The secret part of that link was not kept',
+              message: 'The link is kept on this device without '
+                + 'its key or token — paste the whole link again '
+                + 'after a reload if it needs one.',
+            });
+          }
+        }
+      } catch {
+        if (/api[-_]?key|token|secret|password/i.test(value)) value = '';
+      }
+    }
     // RAE-D: clearing a prefilled field is a kept change too —
     // skipping '' resurrected the default words on reload.
     if (value !== formDraftDefault(el)) {

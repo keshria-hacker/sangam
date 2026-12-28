@@ -51,6 +51,16 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
         if (!/\.[A-Za-z0-9]{2,5}$/.test(name) && blob.type.includes('/')) {
           name += `.${blob.type.split('/')[1].split(';')[0]}`;
         }
+        // RAU-D: an ended sign-in behind a proxy can answer
+        // 200 with an HTML/JSON error page; saving that body
+        // under the result name is saving the error itself.
+        const ext = name.split('.').pop()?.toLowerCase();
+        if ((blob.type.startsWith('text/html')
+            || blob.type.startsWith('application/json'))
+            && !['html', 'htm', 'json'].includes(ext)) {
+          throw new Error('That file came back as an error page, '
+            + 'not the file itself. Sign in again, then retry.');
+        }
         downloadBlob(blob, name);
         // RAN-D: guarded downloads landed in silence, unlike
         // the neighbouring downloads that name the file.

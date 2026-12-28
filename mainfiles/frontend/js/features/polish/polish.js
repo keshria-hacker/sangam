@@ -512,8 +512,19 @@ export async function renderPodcastSection(container) {
   });
   const keepScriptDraft = () => {
     if (!current) return;
-    saveExtraDraft('podcast-script', scriptBox.value !== savedScript
+    const dirty = scriptBox.value !== savedScript;
+    const kept = saveExtraDraft('podcast-script', dirty
       ? { episodeId: current.id, script: scriptBox.value } : null);
+    // RAU-D: edits that could not be kept were silent, so
+    // they vanished on reload unnamed (poster/motion twins).
+    if (dirty && !kept) {
+      status.textContent = 'Your script edits could not be kept '
+        + 'on this device — save the script before you leave, '
+        + 'or they will be lost on reload.';
+    } else if (status.textContent.startsWith(
+        'Your script edits could not be kept')) {
+      status.textContent = '';
+    }
   };
   scriptBox.addEventListener('input', keepScriptDraft);
 
@@ -800,10 +811,14 @@ export async function renderPodcastSection(container) {
       // neighbouring download; name the file and earlier picks.
       link.addEventListener('click', () => showToast({
         type: 'success', title: `Downloaded ${base}.${format}`,
+        // RAU-D: a bed/format pick changed after rendering
+        // was unnamed here, though the render status named it.
         message: (scriptBox.value !== submittedBox
           || savedScript !== submittedSaved
-          || current?.id !== renderEpisodeId)
-          ? 'It holds the earlier saved script — your newer changes are not heard. Save and render again for the words now on screen.'
+          || current?.id !== renderEpisodeId
+          || wrap.querySelector('[data-pod-bed]').value !== musicBed
+          || wrap.querySelector('[data-pod-format]').value !== format)
+          ? 'It holds the earlier saved script and picks — your newer changes are not heard. Save and render again for the words now on screen.'
           : undefined }));
       wrap.querySelector('[data-pod-audio]').replaceChildren(audio, link);
       const earlier = scriptBox.value !== submittedBox

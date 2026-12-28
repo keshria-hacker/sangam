@@ -298,7 +298,15 @@ function renderLocalEditPanel(bodyEl, panel, goTrack) {
     fieldsBox.querySelectorAll('[data-le-field]').forEach((input) => {
       fieldValues[shownOp][input.dataset.leField] = input.value;
     });
-    saveExtraDraft('media-local-edit-fields', fieldValues);
+    // RAU-D: numbers that could not be kept were silent —
+    // they reset on reload unnamed (poster/motion twins).
+    if (!saveExtraDraft('media-local-edit-fields', fieldValues)) {
+      status.textContent = 'These edit numbers could not be kept '
+        + 'on this device — they will reset on reload.';
+    } else if (status.textContent.startsWith(
+        'These edit numbers could not be kept')) {
+      status.textContent = '';
+    }
   });
   wireExtraDraft(panel, 'media-local-edit-fields', (saved) => {
     if (!saved || typeof saved !== 'object') return;

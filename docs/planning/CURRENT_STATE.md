@@ -1,5 +1,31 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AU lane D, local `rau/d`, base
+RAT seam `d297cf414`; no file/push/merge): create
+journeys fresh variants fixed failing-first (test_rau_d
+13 failed-first then 13 passed; neighbours RAT/RAS D +
+RAT judge + RAE/RAJ/RAK/RAN D 91 passed with 2 pins
+re-pinned truthfully — RAT podcast window widened for
+bed/format naming, stale roundx first-load pin
+425,103 -> 420,573) — writing empty citation refused;
+guarded/data downloads never save a 200 HTML/JSON error
+page; motion template, diagram open/import/chip/chooser,
+research review-plan (snapshot-first), document
+load-latest/restore/template-preview confirms guarded
+before they open; diagram source download names its
+file; kept link/service-address drafts strip the secret
+part (?api_key=/?token=/user:pass@) with a plain warning;
+media local-edit + podcast script keep-failures warned;
+podcast download names earlier bed/format picks; empty
+document/sheet print refused, sheet print names other
+sheets + cell notes/links left out. Poster checked, no
+change needed. First-load unchanged 420,573/455,000 B
+gz (34,427 headroom, budget unchanged; changed files
+are lazy surfaces). Residuals: fix17 mask/index tests
+failed/errored on /dev/shm space in the neighbour run
+(unrelated backend, first-load pin passed); Windows
+GUI, live provider/media/mic, real phone/laptop, CI
+green post-push owed; gate not passed, not perfect.
 Updated 2026-12-28 (Round AT seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner approved blocked sangam-rai-d/raj-c/
