@@ -94,7 +94,7 @@ def test_kept_link_drafts_strip_compound_secret_spellings():
     # secret_key / auth_token / x-api-key strip while a
     # benign author/monkey part is kept whole.
     # RAZ-D superseded: dotted names split too (api.key).
-    assert "split(/[-_.]/)" in save
+    assert "split(/[-_.:" in save  # RBA-D wider separators
     for part in ("'secret'", "'token'", "'auth'", "'key'",
                  "'session'", "'code'"):
         assert part in save, part

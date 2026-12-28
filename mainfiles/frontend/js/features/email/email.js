@@ -435,7 +435,10 @@ export async function renderEmailPage(bodyEl) {
                 || blob.type.startsWith('text/xml')
                 || /\+xml(;|$)/.test(blob.type))
                 && ext !== 'xml' && ext !== 'svg'
-                && ext !== 'html' && ext !== 'htm')) {
+                && ext !== 'html' && ext !== 'htm')
+              || ((blob.type.startsWith('text/plain')
+                || !blob.type)
+                && /^(pdf|png|jpe?g|gif|webp|avif|zip|docx|xlsx|pptx|mp[34]|wav|ogg|webm|mov|epub|ics|json|html?|svg|xml)$/.test(ext || ''))) {
             throw new Error('That attachment came back as an error page, so nothing was downloaded. Sign in again, then retry.');
           }
           const url = URL.createObjectURL(blob);

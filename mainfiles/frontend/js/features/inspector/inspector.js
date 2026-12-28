@@ -471,7 +471,10 @@ async function loadProofLedger(message) {
               || blob.type.startsWith('application/xhtml+xml')
               || blob.type.startsWith('application/xml')
               || blob.type.startsWith('text/xml')
-              || /\+xml(;|$)/.test(blob.type)) {
+              || /\+xml(;|$)/.test(blob.type)
+              || (blob.type.startsWith('text/plain')
+                && format !== 'md')
+              || blob.type === '') {
             throw new Error('error page audit bundle');
           }
           const url = URL.createObjectURL(blob);
