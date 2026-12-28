@@ -621,7 +621,9 @@ _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "dateofbirth", "socialsecurity",
                       # RAH-C: joined spellings of the same fields.
                       "securityanswer", "maidenname", "seedwords",
-                      "walletseed", "swiftcode", "passportnumber")
+                      "walletseed", "swiftcode", "passportnumber",
+                      # RAW-C: joined customer-id/balance.
+                      "customerid", "accountbalance")
 
 
 def _is_credential_field(*labels: str) -> bool:
@@ -892,6 +894,17 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAV-C: customer-id is a bank login id;
                 # customer-name stays readable.
                 or {"customer", "id"} <= set(segments)
+                # RAW-C: banking/login-id/balance fields
+                # showed values; user-id/account-id stay
+                # readable identifiers.
+                or {"net", "banking"} <= set(segments)
+                or {"internet", "banking"} <= set(segments)
+                or {"mobile", "banking"} <= set(segments)
+                or {"cust", "id"} <= set(segments)
+                or {"client", "id"} <= set(segments)
+                or {"emp", "id"} <= set(segments)
+                or {"login", "id"} <= set(segments)
+                or {"account", "balance"} <= set(segments)
                 or {"pattern", "lock"} <= set(segments)):
             return True
         joined = "".join(segments)

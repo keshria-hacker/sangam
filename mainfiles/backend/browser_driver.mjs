@@ -513,6 +513,14 @@ const TRACKER_HOST_SUFFIXES = [
   'tubemogul.com', 'rtbhouse.com', 'sociomantic.com',
   'quantcast.com', 'adsafeprotected.com',
   'brandmetrics.com', 'tinypass.com',
+  // RAW-C: more well-known tracker/ad subresource hosts
+  // that still loaded (content CDNs stay loadable).
+  'contextweb.com', 'advertising.com', 'addthisedge.com',
+  'conversantmedia.com', 'valueclick.com', 'fastclick.net',
+  'tribalfusion.com', 'yieldmanager.com', 'adtechus.com',
+  'custora.com', 'liveintent.com', 'exelator.com',
+  'mediametrix.com', 'bizographics.com', 'adadvisor.net',
+  'invitemedia.com', 'eyeota.com', 'neustar.biz',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');
