@@ -1,5 +1,30 @@
 # Sangam changelog
 
+- Round AY lane B (2026-12-28, local `ray/b`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_ray_b 9 failed-first
+  then 9 passed; RAY+RAX+RAW B + RAX/RAW judge neighbours
+  47 passed isolated, scratch `/dev/shm/sangam-ray-b`) —
+  ornament/white/quill paste wraps (❰❱ ❴❵ ⦃⦄ ⦅⦆ ⁅⁆)
+  and author/writer/patient/vendor/seller/manager/short/
+  given/nick name, temp/fresh code, chat/bot/agent/llm/
+  gateway/server/cloud token, agent/bot/cloud/remote
+  address/endpoint/url, audio/notes/book(s)/exam/family/
+  file folder, mobile/phone/access/entry/account pin,
+  pair/sync pin+code labels with page mirrors (bank/upi
+  pin and computer folder stay refused); draft write-side
+  version/tombstone caps keep the newest 128 rows wherever
+  they sit (newest-at-front no longer dropped); settings
+  guides for train/bus/metro timing, broadband/dth
+  recharge, carpenter, ipl score, english speaking, essay
+  writing, weather/news today, shubh muhurat, labour
+  card/e shram; Show/Hide at 390px reserves the full 72px
+  in compact density and tapping Show before the box puts
+  the caret at the end, not position 0. First-load
+  419,884 -> 420,388/455,000 B gz (34,612 headroom), pins
+  re-pinned truthfully. Rejects in test docstring. Gate
+  not passed, not perfect.
+
 - Round AX seam complete (2026-12-28, local only):
   56 passed, browser 562 PASS, PoC PASS 74/2,
   secret 0, first-load 419,884/455,000. Target 5,100.

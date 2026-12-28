@@ -1,5 +1,21 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AY lane B, local `ray/b`, base
+RAX seam `fcdc41a42`; no file/push/merge): fresh benign
+variants fixed failing-first (test_ray_b 9 failed-first
+then 9 passed; RAY+RAX+RAW B + RAX/RAW judge neighbours
+47 passed isolated, scratch `/dev/shm/sangam-ray-b`) —
+ornament/white/quill paste wraps and plain name/code/
+token/address/folder/pin labels with page mirrors,
+draft write-side version/tombstone caps keep newest 128,
+settings everyday guides (train/bus/metro timing,
+recharge, carpenter, ipl, english speaking, essay,
+weather/news, shubh muhurat, labour card/e shram),
+Show/Hide 390px reserve floor + never-tapped caret at
+end. First-load 419,884 -> 420,388/455,000 B gz (34,612
+headroom), pins re-pinned truthfully. Gate not passed,
+not perfect; Windows/live/phone/laptop/CI owed.
+
 Updated 2026-12-28 (Round AX seam complete, local only:
 lanes A-F + judge merged; target file at 5,100).
 Evidence: RAX A-F+judge+docs-drift 56 passed isolated,
