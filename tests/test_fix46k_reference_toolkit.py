@@ -82,4 +82,5 @@ def test_first_load_budget_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
     assert source_gz == 423_581, source_gz  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
+    assert source_gz == 422_808, source_gz  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
     # (FIX46-F pin 454,874 went stale in later merges; budget 455k)

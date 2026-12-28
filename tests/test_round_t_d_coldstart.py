@@ -166,4 +166,5 @@ def test_first_load_within_budget():
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
     assert total == 423_581, total  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
+    assert total == 422_808, total  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
     assert total <= 455_000

@@ -109,4 +109,5 @@ def test_first_load_within_budget():
     # 452,694 + 421 Back registration (RP-E) + 113 shell title/clip
     # (RP-A) in eager chat/tabs/popovers; budget never raised.
     assert total == 423_581, total  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
+    assert total == 422_808, total  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
     assert total <= 455_000

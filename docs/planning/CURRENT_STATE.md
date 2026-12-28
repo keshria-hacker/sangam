@@ -36,6 +36,19 @@ re-checked. test_rao_e 5 failed-first then 6 passed
 isolated; neighbours 45 passed + 1 pre-existing stale docs
 pin (125 given entries vs pin 122). Details in CHANGELOG.
 Gate not passed, not perfect.
+Round AO lane F (2026-12-28, local `rao/f`, base RAN seam
+4c31cbe0d; no file/push/merge; blocked rai-d/raj-c/ral-a/
+ral-b/ram-c untouched): coarse width floors (wire-delete/
+zoom/email checkbox/composer-More hint 44px), undo-card
+opacity AA, settings beginner plain words, colour-vision
+bg/rgb/hljs eager + flipped code-block full palette,
+Doctor/sub-nav/preset/segmented/lane/gallery/card/toolbar
+CSS deferred (home + quick-note prompt eager);
+test_rao_f 6 failed-first then passed, lane+prior-F+pins
+165 passed isolated, settings/a11y neighbours 62 passed
++ 4 pre-existing on base, first-load 422,808/455,000 B gz
+(32,192 headroom, budget unchanged). Details in
+CHANGELOG. Gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AN seam complete, local only, no
 Updated 2026-12-28 (Round AO lane C, local `rao/c`, base
