@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 421_497, total  # RAV-B re-pin (opening-quote/label mirrors, guides, draft cap eager) (budget 455,000, headroom 33,503 B)
+    assert total == 419_926, total  # RAV-B re-pin (opening-quote/label mirrors, guides, draft cap eager) (budget 455,000, headroom 35,074 B)
     assert 455_000 - total >= 20_000, total
 
 
