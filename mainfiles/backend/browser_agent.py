@@ -958,7 +958,12 @@ def consequential_action(action: dict) -> dict | None:
                                        "certificate",
                                        # RAR-A: Staking rewards /
                                        # Inspection report read.
-                                       "staking", "inspection"):
+                                       "staking", "inspection",
+                                       # RAS-E: Message/Call
+                                       # history read, as the
+                                       # computer guard already
+                                       # held (RAI judge).
+                                       "message", "call"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
                        "offer", "bid", "wire", "refund",
@@ -970,7 +975,9 @@ def consequential_action(action: dict) -> dict | None:
                        # not the report verb.
                        "report",
                        # RAR-A: staking is a view noun here.
-                       "stake", "staking"}
+                       "stake", "staking",
+                       # RAS-E: history-view nouns above.
+                       "message", "call"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \

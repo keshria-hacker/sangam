@@ -78,15 +78,26 @@ def _clean_title(value: str, label: str) -> str:
 # still refuses plainly naming the choices.
 _PRIORITY_WORDS = {"urgent": "high", "important": "high",
                    "normal": "medium", "minor": "low"}
+# RAS-E: the refusal's own words ("being worked on",
+# "waiting to start", "being checked") and plain "doing" /
+# "not started" refused ("paused"/"waiting"/"open" name no
+# one stored state and stay refused).
 _GOAL_STATUS_WORDS = {"in progress": "active", "in_progress": "active",
                       "started": "active", "todo": "planned",
                       "to do": "planned", "completed": "done",
                       "complete": "done", "finished": "done",
-                      "canceled": "cancelled"}
+                      "canceled": "cancelled",
+                      "being worked on": "active",
+                      "doing": "active",
+                      "not started": "planned"}
 _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "in review": "in_review", "to do": "todo",
                       "completed": "done", "complete": "done",
-                      "finished": "done", "canceled": "cancelled"}
+                      "finished": "done", "canceled": "cancelled",
+                      "waiting to start": "backlog",
+                      "being checked": "in_review",
+                      "doing": "in_progress",
+                      "not started": "backlog"}
 
 
 # P51B113-F: choices in words, never an echo of the typed

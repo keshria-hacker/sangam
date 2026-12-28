@@ -429,7 +429,8 @@ def _naive_utc(dt: datetime) -> datetime:
 _WEEKDAY_WORDS = {
     "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3,
     "friday": 4, "saturday": 5, "sunday": 6,
-    "mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4,
+    "mon": 0, "tue": 1, "tues": 1, "wed": 2, "thu": 3,
+    "thur": 3, "thurs": 3, "fri": 4,
     "sat": 5, "sun": 6, "somvaar": 0, "mangalvaar": 1,
     "budhvaar": 2, "guruvaar": 3, "shukravaar": 4,
     "shanivaar": 5, "ravivaar": 6,
@@ -461,6 +462,15 @@ def _natural_recurrence(raw: str) -> dict | None:
     if text in ("fortnightly", "every fortnight",
                 "every two weeks"):
         return {"freq": "weekly", "interval": 2}
+    # RAS-E: "every other week/day/month/year" refused while
+    # "fortnightly" worked — same stated repeat.
+    other = re.fullmatch(
+        r"every other (day|week|month|year)", text)
+    if other:
+        return {"freq": {"day": "daily", "week": "weekly",
+                         "month": "monthly",
+                         "year": "yearly"}[other.group(1)],
+                "interval": 2}
     listed = re.fullmatch(
         r"(?:every |on )?([a-z]+(?:\s*(?:,|and|&)\s*[a-z]+)+)",
         text)
@@ -527,6 +537,11 @@ def validate_recurrence(raw: Any, tz_name: str = "UTC",  # noqa: PLR0912 — one
     # RAO-E: " Daily " is the daily choice, like every
     # neighbouring picker's surrounding spaces/case.
     freq = str(raw.get("freq") or "").strip().lower()
+    # RAS-E: the noun ("day"/"week"/"month"/"year") is the
+    # same choice as daily/weekly/monthly/yearly.
+    freq = {"day": "daily", "week": "weekly",
+            "month": "monthly", "year": "yearly",
+            "annually": "yearly"}.get(freq, freq)
     if freq not in FREQS:
         raise CalendarError("Choose how often it repeats: daily, weekly, monthly or yearly.")
     # FIX16: interval 0 was silently coerced to 1 (`or 1`) while

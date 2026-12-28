@@ -248,10 +248,15 @@ def test_code_fresh_spellings_ask():
     # RAN judge floored file writes (write_text/write_bytes)
     # and this pin was stale beside it.
     for code in ("print(1 + 1)", "x = open('notes.txt').read()",
-                 "yaml.safe_load(data)", "json.loads(data)",
-                 "localStorage.setItem('k','v')"):
+                 "yaml.safe_load(data)", "json.loads(data)"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) is None, code
+    # RAS-E re-pin: storage writes floored beside file writes
+    # — setItem asks, reads stay ordinary.
+    for code in ("localStorage.setItem('k','v')",
+                 "sessionStorage.setItem('k','v')"):
+        assert classify_tool_effect(
+            "execute_code", {"code": code}) == "delete", code
 
 
 # --- browser / computer labels ----------------------------------------
