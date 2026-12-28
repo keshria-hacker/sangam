@@ -107,7 +107,7 @@ def test_files_stale_rows_frozen_while_new_view_loads():
         FILES.index("list.inert = false;")
     # Stale rows are also dimmed while loading (aria-busy rule),
     # so the old view is never mistaken for the one just asked for.
-    assert '.files-workspace ul[aria-busy="true"]{opacity:.55;}' in CSS
+    assert '.files-workspace ul[aria-busy="true"]{opacity:.85;}' in CSS
 
 
 def test_files_load_restores_stranded_keyboard_focus():

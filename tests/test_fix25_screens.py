@@ -99,7 +99,7 @@ def test_muted_preview_uses_text_role_not_disabled():
     # the dead .studio-preview-muted rule was trimmed; the live
     # preview text roles stay token-driven (never disabled text).
     assert ".studio-preview-muted" not in STYLE
-    assert ".studio-preview-reply{background:transparent" in STYLE
+    assert ".studio-preview-reply{background:transparent" in SURF  # RAM-F deferred
 
 
 def test_night_scheduler_plain_words():

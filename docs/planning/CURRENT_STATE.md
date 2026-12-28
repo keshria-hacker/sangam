@@ -1,5 +1,13 @@
 # Sangam — current state (single source of truth)
 
+Round AM lane F (2026-12-28, local `ram/f`, base RAL seam
+b02da04b0; no file/push/merge): setup Step-2 links 44px
+coarse, busy/dimmed opacity AA, settings beginner plain
+words, colour-vision eager status colours on cache miss,
+Design/Studio CSS deferred; test_ram_f 6 passed, neighbours
+95 passed isolated, first-load 422,883/455,000 B gz (32,117
+headroom). Details in CHANGELOG. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AL seam complete, local only, no
 file/push/merge: lanes C-F + independent judge merged
 serially; lanes A/B BLOCKED by system folder flag on

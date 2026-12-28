@@ -14,6 +14,34 @@
   Born-off, 9am-IST, undo-restores-off and never-auto-send
   re-checked true. test_ram_e 4 failed-first then 5 passed;
   neighbours 42 + 56 passed isolated.
+- Round AM lane F (2026-12-28, local `ram/f` only; no
+  file/push/merge): speed/beginner/a11y — setup Step-2
+  get-a-key/Ollama links 15px -> 44px coarse; busy/dimmed
+  text back to AA (aria-disabled, calendar other-month,
+  undone change cards, busy files list, revision controls
+  .55-.75 -> .85 opacity, was 2.44-3.66:1 light); settings
+  search beginner words land honestly (enter key, getting
+  started/tutorial/setup again, emoji, bold text, fullscreen/
+  landscape/keep-screen-on, download app, share/invite
+  friend, premium/free plan/pricing, print/export chat PDF,
+  delete/clear/archive chats, storage full, kids/parental/
+  safe search, antivirus/malware/hacked, headphones/noise,
+  mobile data/airplane, voice assistant/speak hindi, broken/
+  fix problem, left handed/one hand, distraction free,
+  pomodoro, data usage; calculator/college honestly no-match);
+  colour-vision status colours + accent guards paint eagerly
+  even on a palette-cache miss (lazy module still adds soft
+  grounds/cues); Design/Theme-Studio/research/data-form/
+  diagrams/writing CSS deferred to surfaces.css (setup key
+  field stays eager, design-lane overrides relocated).
+  test_ram_f 6 failed-first then passed; neighbours 95 passed
+  isolated; Chromium 390px coarse re-measured (links 44px,
+  search landings, CV cache-miss with lazy module blocked,
+  Design styled, segments 44px); first-load 422,883/455,000
+  B gz (32,117 headroom). Pre-existing at base, untouched:
+  test_fix48 trigger/integration list failure. Windows/live
+  provider/phone/screen-reader untested; gate not passed.
+
 - Round AL seam (2026-12-28, local only; no file/push/merge):
   lanes C-F + independent judge merged serially; lanes A/B
   blocked by system folder flag (A's 9 reproduced defect
