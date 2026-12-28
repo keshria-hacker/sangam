@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Round AN lane E (2026-12-28, local `ran/e` only; no
+  file/push/merge): life/email/calendar/automations/
+  habits/goals/tasks — a habit tick with day:"" no longer
+  silently ticks today and a task priority:"" no longer
+  resets high to medium (both refuse plainly, nothing
+  changes; empty link/team pickers mean none); the goal
+  tree nests whole (third-level tasks and sub-subgoals
+  were counted but shown nowhere; exact subgoal_count);
+  "today" briefings expand occurrences in the brief's
+  timezone (a daily 9am IST repeat and a spanning event
+  were missing, brief said nothing scheduled) and every
+  capped briefing list states its exact total / "and N
+  more"; empty/spaces life kind/sort and email account/
+  folder/category filters mean all. Briefing automation
+  born off + draft never auto-sent re-pinned.
+  test_ran_e 4 failed-first then passed; neighbours
+  50 + 47 passed isolated (/dev/shm/ran-e); backend
+  only, first-load unchanged 423,234/455,000 B gz.
+  Windows/live mailbox/provider/phone untested; gate
+  not passed, not perfect.
+
 - Round AM judge (2026-12-28, local `ram/judge` only; no
   file/push/merge): independent stranger pass over merged
   lanes D/E/F (lane C blocked, no commits). Fresh variants

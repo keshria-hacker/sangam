@@ -1,6 +1,15 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AM seam complete, local only, no
+Updated 2026-12-28 (Round AN lane E on `ran/e`, unmerged,
+local only, no file/push/merge; blocked rai-d/raj-c/ral-a/
+ral-b/ram-c untouched): habit day:"" and task priority:""
+refuse plainly (no silent tick/reset), goal tree nests
+whole with exact subgoal_count, today briefings expand
+IST occurrences (recurring/spanning) with exact totals,
+empty life/email filters mean all; test_ran_e 4
+failed-first then passed, neighbours 50+47 isolated,
+first-load unchanged 423,234/455,000 B gz. Gate not
+passed, not perfect. Previously 2026-12-28 (Round AM seam complete, local only, no
 file/push/merge: lanes D/E/F + independent judge merged
 serially; lane C BLOCKED by system flag on sangam-ram-c
 (no commits), sangam-rai-d/raj-c/ral-a/ral-b untouched

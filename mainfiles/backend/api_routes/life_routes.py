@@ -129,6 +129,11 @@ async def list_life_entries(  # noqa: PLR0913, PLR0917 — FastAPI route: query 
         {"kind", "include_done", "q", "sort", "limit", "offset"},
         "That list detail is not understood — reload the list "
         "and try again.")
+    # RAN-E: an empty filter is "all" (a picker's empty choice,
+    # the RAM-judge reading), not a refusal; surrounding spaces
+    # on a real choice still read as that choice.
+    kind = (kind or "").strip().lower() or None
+    sort = (sort or "").strip().lower() or "newest"
     if kind is not None and kind not in KINDS:
         raise HTTPException(
             status_code=422,

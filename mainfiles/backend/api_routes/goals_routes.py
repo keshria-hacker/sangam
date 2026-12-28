@@ -111,7 +111,17 @@ def _clean_status(value: str, allowed, words, label: str) -> str:
 
 
 def _clean_priority(value: str | None) -> str:
-    priority = (value or "medium").strip().lower()
+    if value is None:
+        return "medium"
+    priority = value.strip().lower()
+    if not priority:
+        # RAN-E: priority:"" silently reset a high priority to
+        # medium on edit; an empty choice refuses plainly
+        # (omitting it is how "leave it / medium" is said).
+        raise HTTPException(
+            status_code=422,
+            detail="Choose how important the task is: "
+                   "low, medium or high.")
     priority = _PRIORITY_WORDS.get(priority, priority)
     if priority not in TASK_PRIORITIES:
         raise HTTPException(
@@ -346,6 +356,13 @@ class TaskUpdateIn(BaseModel):
     work_ref_id: str | None = Field(default=None, max_length=200)
 
 
+def _clean_optional(value: str | None) -> str | None:
+    """RAN-E: an empty link/team picker means "none" — a
+    spaces-only value was saved as if it were a real team/link,
+    and work_ref_type:"" refused instead of meaning unlinked."""
+    return (value or "").strip() or None
+
+
 def _check_work_ref(payload_work_ref_type: str | None) -> None:
     if payload_work_ref_type is not None and payload_work_ref_type not in WORK_REF_TYPES:
         raise HTTPException(
@@ -362,7 +379,7 @@ async def create_task(
 ):
     await _goal_guards(request, set())
     goal = await _get_goal(db, user.id, goal_id)
-    _check_work_ref(payload.work_ref_type)
+    _check_work_ref(_clean_optional(payload.work_ref_type))
     parent_id = _clean_parent(payload.parent_id, "task")
     if parent_id is not None:
         parent = await _get_task(db, user.id, parent_id)
@@ -377,8 +394,9 @@ async def create_task(
                title=_clean_title(payload.title, "task"),
                description=payload.description or "",
                priority=_clean_priority(payload.priority),
-               assignee_team=payload.assignee_team,
-               work_ref_type=payload.work_ref_type, work_ref_id=payload.work_ref_id)
+               assignee_team=_clean_optional(payload.assignee_team),
+               work_ref_type=_clean_optional(payload.work_ref_type),
+               work_ref_id=_clean_optional(payload.work_ref_id))
     db.add(row)
     await db.commit()
     await db.refresh(row)
@@ -480,7 +498,7 @@ async def update_task(
 ):
     await _goal_guards(request, set())
     row = await _get_task(db, user.id, task_id)
-    _check_work_ref(payload.work_ref_type)
+    _check_work_ref(_clean_optional(payload.work_ref_type))
     if payload.title is not None:
         row.title = _clean_title(payload.title, "task")
     if payload.description is not None:
@@ -491,11 +509,11 @@ async def update_task(
     if payload.priority is not None:
         row.priority = _clean_priority(payload.priority)
     if payload.assignee_team is not None:
-        row.assignee_team = payload.assignee_team
+        row.assignee_team = _clean_optional(payload.assignee_team)
     if payload.work_ref_type is not None:
-        row.work_ref_type = payload.work_ref_type
+        row.work_ref_type = _clean_optional(payload.work_ref_type)
     if payload.work_ref_id is not None:
-        row.work_ref_id = payload.work_ref_id
+        row.work_ref_id = _clean_optional(payload.work_ref_id)
     await db.commit()
     await db.refresh(row)
     return task_out(row)
