@@ -28,8 +28,9 @@ email" (email never auto-sends, no such automation) and
 work" (tasks or workflows), "unread messages" (chat or
 email), "my documents" (narrower than files); trigger
 "every other day at 9am" (no alternate-day interval to
-store); life "groceries" (shopping item or money spent),
-"doctor visit"/"note" (no such kind); amount "500/-"
+store); life "groceries" (shopping item or money spent) and
+"note" (no such kind; "doctor visit" was accepted later
+by the AV judge as a health note); amount "500/-"
 beside a non-rupee currency still refuses.
 """
 from __future__ import annotations
@@ -285,7 +286,6 @@ def test_life_spent_received_buy_rupee_amount_spellings(
         assert entry["currency"] == currency, entry
     before = client.get("/api/life/entries", headers=h).json()
     for payload in ({"kind": "groceries", "title": "Milk"},
-                    {"kind": "doctor visit", "title": "Check"},
                     {"kind": "expense", "title": "Hi",
                      "amount": "500/-", "currency": "USD"},
                     {"kind": "expense", "title": "Hi",

@@ -119,7 +119,20 @@ BRIEFING_SECTION_ALIASES = {
     "my action items": "tasks", "action items": "tasks",
     "unread mails": "email", "my mail": "email",
     "recent chats": "chats", "recent files": "files",
-    "workflow runs": "workflows"}
+    "workflow runs": "workflows",
+    # RAW-E: today's calendar/my calendar events, my unread
+    # mail, open action items, my recent chats/files, recent
+    # workflow runs and pending approvals are those sections
+    # ("recent emails" stays unknown — the email section
+    # counts unread only).
+    "today's calendar": "calendar",
+    "todays calendar": "calendar",
+    "my calendar events": "calendar",
+    "my unread mail": "email",
+    "open action items": "tasks",
+    "my recent chats": "chats", "my recent files": "files",
+    "recent workflow runs": "workflows",
+    "pending approvals": "telling"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -272,7 +285,8 @@ def _canonical_trigger(trigger: Any) -> Any:
         # RAU judge: "first of the month at 9am" / "1st day
         # of month at 9am" are the monthly-1st schedule.
         text = re.sub(
-            r"^first\s+(?:day\s+)?of\s+(?:the\s+)?month"
+            r"^first\s+(?:day\s+)?of\s+"
+            r"(?:the\s+|each\s+|every\s+)?month"
             r"(?:\s+at)?\s+(.+)$", r"monthly 1st \1",
             text, flags=re.IGNORECASE)
         text = re.sub(
@@ -333,6 +347,36 @@ def _canonical_trigger(trigger: Any) -> Any:
             r"^on\s+the\s+first\s+of\s+(?:every|each)\s+"
             r"month(?:\s+at)?\s+(.+)$",
             r"monthly 1st \1", text, flags=re.IGNORECASE)
+        # RAW-E: "every working day at 9am" / "working days
+        # at 9am" / "on working days at 9am", "every monday
+        # through friday at 9am", "9am each weekday",
+        # "weekday at 9am" and "9 o'clock every day" are the
+        # stated schedules in plain words.
+        text = re.sub(
+            r"^(?:on\s+|every\s+|each\s+)?working\s+days?"
+            r"\s+at\s+(.+)$", r"weekdays at \1", text,
+            flags=re.IGNORECASE)
+        text = re.sub(
+            r"^every\s+mon(?:day)?\s+(?:to|through)\s+"
+            r"fri(?:day)?(?:\s+at\s+|@|\s+)(.+)$",
+            r"weekdays@\1", text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^mon(?:day)?\s+through\s+fri(?:day)?"
+            r"(?:\s+at\s+|@|\s+)(.+)$", r"weekdays@\1",
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:at\s+)?(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?"
+            r"\s+each\s+(weekday|weekend)s?$",
+            lambda m: (f"{m.group(3).lower()}s@"
+                       f"{m.group(1)}{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(weekday|weekend)\s+at\s+(.+)$",
+            r"\1s at \2", text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(\d{1,2}(?::[0-5]\d)?)\s*o'?clock\s+"
+            r"(?:every\s+day|each\s+day|daily)$",
+            r"daily at \1", text, flags=re.IGNORECASE)
         # RAT judge: "mon-fri at 9am" / "monday to friday at
         # 9am", "daily at 9 in the morning", "monday morning
         # at 9" and "every week monday 9am" are the stated
@@ -658,6 +702,20 @@ def canonical_automation_action(action: Any) -> Any:
             "message me on chat": "chat",
             "run my agent": "agent",
             "ask my agent": "agent",
+            # RAW-E: show/give me today's briefing, make
+            # today's briefing, create/save/take my backup,
+            # send me a chat, check my dependency updates and
+            # start my agent are the same choices.
+            "show me today's briefing": "briefing",
+            "give me today's briefing": "briefing",
+            "make today's briefing": "briefing",
+            "create my backup": "backup",
+            "save my backup": "backup",
+            "take my backup": "backup",
+            "send me a chat": "chat",
+            "check my dependency updates":
+                "dependency-brief",
+            "start my agent": "agent",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",
