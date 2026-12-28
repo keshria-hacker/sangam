@@ -153,7 +153,6 @@ def test_dialog_menu_css_deferred_guards_stay_eager():
     for selector in (".slash-menu { position: absolute",
                      ".trigger-menu{position:absolute",
                      ".approval-strip{display:flex",
-                     ".profile-popup-item{min-height:36px;}",
                      ".nb-source-picker{max-height:",
                      ".chat-compare-dialog{",
                      ".chat-panel-dialog{max-width:",
@@ -163,6 +162,10 @@ def test_dialog_menu_css_deferred_guards_stay_eager():
                      ".citation-passage-dialog .passage-view mark{"):
         assert selector not in style, selector
         assert selector in surfaces, selector
+    # RAV seam supersession: profile-popup base+coarse floor
+    # re-added eager (browser-caught 24px target).
+    assert ".profile-popup-item{min-height:36px;}" in style
+    assert "@media (pointer:coarse){.profile-popup-item{min-height:44px;}}" in style
     for selector in (".slash-menu.hidden { display: none; }",
                      ".approval-strip[hidden]{display:none;}",
                      ".artifact-share-dialog [hidden]{display:none;}",
@@ -205,7 +208,7 @@ def test_boot_request_count_not_regressed():
 def test_first_load_reclaimed_and_pins_truthful():
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in _eager_files())
-    assert total <= 419_865, total  # RAV judge re-pin, budget unchanged
+    assert total <= 419_074, total  # RAW-F re-pin, budget unchanged
     assert total <= 455_000  # budget unchanged, never raised
     headroom = 455_000 - total
     agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")
