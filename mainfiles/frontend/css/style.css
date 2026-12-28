@@ -3334,18 +3334,6 @@ html[data-script="olchiki"]{--font-body:'Noto Sans Ol Chiki','Ol Chiki',ui-sans-
 /* Nastaliq needs breathing room; keep controls comfortable, not cramped. */
 html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-height:1.8;}
 
-.lang-picker{max-width:720px;}
-.lang-picker-search{width:100%;box-sizing:border-box;padding:var(--space-4) var(--space-5);margin:var(--space-4) 0;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);}
-.lang-picker-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:var(--space-3);}
-.lang-picker-item{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-1);text-align:start;padding:var(--space-4) var(--space-5);border:1px solid var(--border);border-radius:var(--radius-md);background:var(--bg-surface);color:var(--text-primary);cursor:pointer;min-height:44px;}
-.lang-picker-item:hover{border-color:var(--border-strong);}
-.lang-picker-item.is-current{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);}
-.lang-picker-native{font-size:var(--text-title);font-weight:600;line-height:1.5;}
-.lang-picker-english{color:var(--text-secondary);font-size:var(--text-sm);}
-.lang-picker-greeting{color:var(--text-secondary);font-size:var(--text-sm);line-height:1.6;}
-.lang-picker-coverage{color:var(--text-tertiary,var(--text-secondary));font-size:var(--text-xs);margin-top:var(--space-2);}
-.lang-picker-item[hidden]{display:none;}
-@media (max-width:640px){.lang-picker-list{grid-template-columns:1fr 1fr;}}
 
 /* ---------- P10-UI round 3: comfort, no overlap, plain first ----------
    Fresh-eyes audit fixes. Tokens only; every rule earns its place. */
@@ -4227,7 +4215,8 @@ input[type="range"]{accent-color:var(--accent);}
 .create-new-menu button.selected,.trigger-menu .slash-item.active,
 .slash-menu .slash-item.active,
 .palette-item.selected,.model-option.selected,
-.sg-segment[aria-pressed="true"]{
+.sg-segment[aria-pressed="true"],
+.code-more-menu .copy-code-btn[aria-pressed="true"]{
   box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
 /* FIX11-UI: sidebar resize focus was a 2px 55%-accent line
    (~2.2:1 on paper); full accent, 3px, like the panel divider. */
@@ -5872,3 +5861,9 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
    (source-picker rows 26.6 at every coarse width). Last. */
 @media (pointer:coarse){
 .nb-source-picker label.settings-hint:has(>input[type="checkbox"]){min-height:44px}}
+
+/* RAX-F: coarse width floor measured sub-44 at every coarse
+   width (query-mode toggle "Web" 43.1 wide, height already
+   44). Last in the eager sheet, coarse only. */
+@media (pointer:coarse){
+.query-mode-toggle{min-width:44px}}
