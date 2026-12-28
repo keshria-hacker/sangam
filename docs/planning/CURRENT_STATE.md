@@ -1,5 +1,18 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AR lane F, local `rar/f`, base
+RAQ seam `61cbc37a6`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): coarse floors re-won (subnav/calendar/
+summaries/split Close/split composer), knowledge hit
+disc 44px on screen, status-on-tint AA 75% mix,
+colour-vision shape cues (dots eager, wf borders),
+settings plain-word guides, dialog/tool-picker/badge
+CSS deferred; test_rar_f 7 failed-first then passed,
+lane+neighbours 72 passed isolated. First-load
+421,878/455,000 B gz (33,122 headroom, budget
+unchanged). Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AQ seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

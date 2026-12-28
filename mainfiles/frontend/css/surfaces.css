@@ -649,9 +649,9 @@
 .skill-card span:first-child{flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .skill-card span:nth-child(2){font-size:var(--text-label); color:var(--text-tertiary); white-space:nowrap;}
 .inv-auto,.inv-user,.inv-both{font-size:var(--text-label); font-weight:600; padding:var(--space-1) var(--space-3); border-radius:var(--radius-xs); white-space:nowrap;}
-.inv-auto{background:var(--success-soft); color:var(--success);}
+.inv-auto{background:var(--success-soft); color:color-mix(in srgb,var(--success) 75%,var(--text-primary));}
 .inv-user{background:rgba(var(--accent-rgb),.15); color:var(--accent-text);}
-.inv-both{background:var(--warning-soft); color:var(--warning);}
+.inv-both{background:var(--warning-soft); color:color-mix(in srgb,var(--warning) 75%,var(--text-primary));}
 
 /* ---------- Skill packs ---------- */
 
@@ -1148,7 +1148,7 @@
 .change-review-card-head strong{margin-inline-end:auto; font-size:var(--text-meta);}
 .change-review-card-head [aria-pressed="true"]{border-color:var(--accent); color:var(--accent-text);}
 .change-review-text{margin:var(--space-3) 0 0; line-height:1.7; overflow-wrap:anywhere; white-space:pre-wrap;}
-.change-review-text ins{background:var(--success-soft); color:var(--success); text-decoration:underline; border-radius:2px;}
+.change-review-text ins{background:var(--success-soft); color:color-mix(in srgb,var(--success) 75%,var(--text-primary)); text-decoration:underline; border-radius:2px;}
 .change-review-text del{background:var(--danger-soft); color:var(--danger-strong); text-decoration:line-through; border-radius:2px;}
 /* P51B120-I: basis keeps the title readable in a narrow split
    panel (was squeezed to 44px, "Cc"); it wraps to its own row. */
@@ -2522,7 +2522,7 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
    alone); hunk headers quiet. Theme tokens: tab-bar look buttons
    set aria-pressed but showed no selected state — same ring the
    accent swatches already use, so one selected look everywhere. */
-.ca-diff-add{display:block;background:var(--success-soft);color:var(--success);}
+.ca-diff-add{display:block;background:var(--success-soft);color:color-mix(in srgb,var(--success) 75%,var(--text-primary));}
 .ca-diff-del{display:block;background:var(--danger-soft);color:var(--danger-strong);}
 .ca-diff-hunk{display:block;color:var(--text-tertiary);}
 .ca-diff-ctx{display:block;}
@@ -2629,8 +2629,8 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
 .file-change-preview{border:1px solid var(--border-soft);border-radius:var(--radius-sm);padding:var(--space-3);margin:var(--space-2) 0;background:var(--bg-surface);max-width:100%;box-sizing:border-box}
 .file-change-where{margin:0 0 var(--space-2);overflow-wrap:anywhere;font-size:var(--text-sm)}
 .file-diff{margin:0;max-height:16rem;overflow:auto;font-family:var(--font-mono,monospace);font-size:var(--text-sm);line-height:1.45;white-space:pre;border:1px solid var(--border-soft);border-radius:var(--radius-sm);padding:var(--space-2)}
-.file-diff-add{color:var(--success);background:var(--success-soft,transparent)}
-.file-diff-del{color:var(--danger);background:var(--danger-soft,transparent)}
+.file-diff-add{color:color-mix(in srgb,var(--success) 75%,var(--text-primary));background:var(--success-soft,transparent)}
+.file-diff-del{color:color-mix(in srgb,var(--danger) 75%,var(--text-primary));background:var(--danger-soft,transparent)}
 .file-diff-hunk{color:var(--text-tertiary);font-weight:700}
 .approval-strip-main .file-change-preview,.rl-approval-main .file-change-preview{width:100%}
 @media (max-width:760px){
@@ -3675,3 +3675,99 @@ details.sg-panel-collapse > summary,
 .panel-divider::after{inset-inline-start:11px}
 .sheet-col-resize{width:24px;right:-12px}
 .poster-handle-resize::after,.poster-handle-rotate::after{content:"";position:absolute;inset:calc(-14px / var(--poster-scale))}}
+
+/* RAR-F: moved from eager style.css — chat dialogs, file
+   preview, tool-picker menu and category badges open only
+   after sign-in + interaction, which flips this sheet
+   first; none can match welcome/login/chat/home paint. */
+.tool-picker-menu button[disabled]{opacity:.85; cursor:not-allowed;}
+.chat-history-filter-dialog form{display:grid; gap:var(--space-4);}
+/* D-SB-4: the file-preview dialog's button-row rule
+   (.file-preview-dialog form:not([hidden]){display:flex}) outranks the
+   plain grid */
+/* FIX22-UI: field dialogs one stretched column (fix22 doc). */
+.file-preview-dialog:is(.chat-history-filter-dialog,.chat-instructions-dialog) form:not([hidden]){display:grid; justify-content:stretch; gap:var(--space-6);}
+.chat-history-filter-dialog label{display:grid; gap:var(--space-2);}
+/* D-SB-4: the "Show archived" checkbox sits inline in its label, not
+   stacked like the text-field labels above it. */
+.chat-history-filter-dialog label.chat-history-filter-archived{display:flex; align-items:center; gap:var(--space-4); font-weight:600; color:var(--text-primary);}
+.chat-share-dialog form{flex-wrap:wrap; gap:var(--space-4);}
+.chat-share-dialog .chat-share-actions{display:flex; flex-wrap:wrap; gap:var(--space-4); margin-block:var(--space-4);}
+.chat-share-dialog [data-public-sharing]{border-block-start:1px solid var(--border); margin-block-start:var(--space-6); padding-block-start:var(--space-4);}
+.chat-share-dialog [data-preview-text]{max-block-size:34dvh;}
+.chat-share-dialog input[type=url]{inline-size:100%; min-inline-size:0;}
+.chat-share-dialog .chat-share-review{display:flex; gap:var(--space-4); align-items:baseline;}
+.tool-picker-menu{
+  animation:popIn var(--dur-fast) var(--ease); transform-origin:top left;
+  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-sm);
+  box-shadow:var(--shadow-3); padding:var(--space-3); z-index:var(--z-auth); min-width:200px;
+  display:flex; flex-direction:column; gap:var(--space-1);
+}
+.tool-picker-menu button{
+  display:flex; align-items:center; gap:var(--space-5); width:100%;
+  padding:var(--space-5) var(--space-5); border:none; border-radius:var(--radius-xs); background:transparent;
+  color:var(--text-secondary); font-size:var(--text-sm); cursor:pointer; text-align:left;
+}
+.tool-picker-menu button:hover{background:var(--bg-hover); color:var(--text-primary);}
+.tool-picker-menu button i{color:var(--text-tertiary); width:18px; text-align:center;}
+.chat-instructions-dialog label:not(:has(>input[type="checkbox"])),.chat-find-dialog label{display:grid; gap:var(--space-3); font-size:var(--text-sm); font-weight:600;}
+.chat-instructions-dialog :is(textarea,select,input[type="number"]),.chat-find-dialog :is(input[type="search"],select),.chat-history-filter-dialog :is(input:not([type="checkbox"]),select){width:100%; box-sizing:border-box; min-height:40px; font-size:var(--text-sm); border:1px solid var(--border);}
+.chat-instructions-dialog textarea{min-height:112px; resize:vertical;}
+.chat-instructions-dialog .dialog-actions{display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-4);}
+.chat-find-dialog[open]{display:grid; gap:var(--space-6);}
+.chat-find-dialog ol{display:grid; gap:var(--space-3); padding-inline-start:0; list-style:none; margin:0; max-height:45dvh; overflow:auto;}
+.chat-find-dialog ol:empty{display:none;}
+.chat-find-dialog li button{width:100%; min-height:40px; font-size:var(--text-sm); text-align:start; white-space:normal; overflow-wrap:anywhere;}
+.chat-find-dialog form:not([hidden]){margin-top:0;}
+.chat-instructions-dialog fieldset{min-inline-size:0;margin-inline:0;border:1px solid var(--border-soft);border-radius:var(--radius-sm);padding:var(--space-5) var(--space-6);}
+.chat-instructions-dialog [data-chat-memory] label{display:flex;gap:var(--space-4);font-size:var(--text-sm);}
+.chat-instructions-dialog .settings-hint{margin:var(--space-3) 0 0;}
+.file-preview-dialog{width:min(540px, calc(100vw - 32px)); max-height:85dvh; padding:var(--space-9);
+  color:var(--text-primary); background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-md);}
+.file-preview-dialog::backdrop{background:rgba(0,0,0,.55);}
+.file-preview-dialog h2{margin:0 0 var(--space-4); font-size:var(--text-title); overflow-wrap:anywhere;}
+.workspace-model-dialog[open]{display:flex;flex-direction:column;gap:var(--space-5);max-height:min(75dvh,560px);}
+.workspace-model-dialog-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);}
+.workspace-model-dialog-heading h2{margin:0;}
+.workspace-model-dialog label{display:grid;gap:var(--space-2);min-width:0;}
+.workspace-model-dialog .model-list{min-height:0;}
+.file-preview-dialog pre{max-height:55dvh; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
+  background:var(--bg-elevated); padding:var(--space-6); border-radius:var(--radius-sm);}
+.file-preview-dialog form:not([hidden]){display:flex; justify-content:flex-end; margin-top:var(--space-6);}
+.file-preview-dialog [data-transcript-form]{display:grid;gap:var(--space-4);}
+.file-preview-dialog [data-transcript-form] textarea{box-sizing:border-box;width:100%;max-height:55dvh;resize:vertical;}
+.badge.cat-engineering{background:rgba(var(--accent-rgb),.15); color:var(--accent-text);}
+.badge.cat-design{background:var(--danger-soft); color:color-mix(in srgb,var(--danger) 75%,var(--text-primary));}
+.badge.cat-behavioral{background:var(--warning-soft); color:color-mix(in srgb,var(--warning) 75%,var(--text-primary));}
+.badge.cat-productivity{background:var(--success-soft); color:color-mix(in srgb,var(--success) 75%,var(--text-primary));}
+.badge.cat-knowledge{background:var(--info-soft); color:color-mix(in srgb,var(--info) 75%,var(--text-primary));}
+.badge.cat-system{background:var(--bg-elevated-2); color:var(--text-secondary);}
+.badge.cat-personal{background:var(--reasoning-soft); color:color-mix(in srgb,var(--reasoning) 75%,var(--text-primary));}
+.badge.cat-misc{background:var(--bg-elevated-2); color:var(--text-tertiary);}
+.badge.inv-auto{background:var(--success-soft); color:color-mix(in srgb,var(--success) 75%,var(--text-primary));}
+.badge.inv-user{background:rgba(var(--accent-rgb),.15); color:var(--accent-text);}
+.badge.inv-both{background:var(--warning-soft); color:color-mix(in srgb,var(--warning) 75%,var(--text-primary));}
+.badge.src{background:var(--bg-elevated-2); color:var(--text-secondary);}
+.tool-picker-menu button{min-height:36px;border-radius:var(--radius-sm);}
+
+/* RAR-F: moved bases above must not clobber the eager
+   coarse floors (this sheet loads after style.css). */
+@media (pointer:coarse){
+.chat-instructions-dialog :is(textarea,select,input[type="number"]),
+.chat-find-dialog :is(input[type="search"],select),
+.chat-history-filter-dialog :is(input:not([type="checkbox"]),select),
+.chat-find-dialog li button,
+.tool-picker-menu button{min-height:44px}}
+/* RAR-F: colour-vision workflow outcomes by border style,
+   not colour alone (skipped was already dashed). */
+:root[data-colour-vision] .wf-node-succeeded{border-style:solid;border-width:2px}
+:root[data-colour-vision] .wf-node-failed{border-style:double;border-width:3px}
+:root[data-colour-vision] .wf-node-skipped{border-style:dashed}
+/* RAR-F: coarse floors lost to later rules in this sheet
+   (subnav chip 40 at tablet, calendar prev/next width 40,
+   files/tool summaries 40 beating the style.css floor).
+   Last, coarse only. */
+@media (pointer:coarse){
+.sp-subnav-chip{min-height:44px}
+[data-cal="prev"],[data-cal="next"]{min-width:44px}
+.files-workspace summary,.tool-tab-body summary{min-height:44px}}

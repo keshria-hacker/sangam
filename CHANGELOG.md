@@ -1,5 +1,30 @@
 # Sangam changelog
 
+- Round AR lane F (2026-12-28, local `rar/f`, base RAQ seam
+  `61cbc37a6`; no file/push/merge; blocked sangam-rai-d/
+  raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched): coarse
+  44px floors re-won from later rules (subnav chip 40
+  tablet, calendar prev/next width 40, files/tool summary
+  40, split Close 36, split-composer buttons/select 36
+  tablet), knowledge hit disc stays 44px on screen under
+  viewBox meet scale, status words on soft tints AA via
+  75% mix (token counter, badges, inv, diff, change
+  review; worst 4.64:1), colour-vision shape cues (status
+  dots eager, workflow node border styles), settings
+  plain words (youtube/spotify/shopping/hotel/recipe/
+  workout/meditation/call recording, cricket/stocks/
+  crypto/gold/petrol, homework/timetable/attendance,
+  poem/joke, gst/tax/pan/aadhaar/passport) as honest
+  guides, chat dialogs/file preview/tool-picker/badges
+  CSS deferred to lazy sheet (coarse floors re-asserted);
+  rejects reasoned in test_rar_f docstring. test_rar_f 7
+  failed-first then passed, lane+neighbours 72 passed
+  isolated. First-load 421,878/455,000 B gz (33,122
+  headroom, budget unchanged; 636 B reclaimed from RAQ
+  seam 422,514). Windows GUI/controller, live provider/
+  mailbox/media/mic, real phone/screen-reader, owner
+  laptop, CI green post-push owed; gate not passed, not
+  perfect.
 - Round AQ seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + independent judge merged
   serially, blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

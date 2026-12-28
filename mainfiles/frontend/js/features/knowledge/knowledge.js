@@ -1428,7 +1428,11 @@ function layoutAndRender(bodyEl) {
     circle.addEventListener('click', selectNode);
     const hit = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     hit.setAttribute('cx', p.x); hit.setAttribute('cy', p.y);
-    hit.setAttribute('r', 22);
+    // RAR-F: the 480-tall viewBox renders at min(480px,58vh),
+    // so the meet scale shrinks a fixed r=22 disc below 44px
+    // on short viewports; compensate so it stays 44 on screen.
+    const scale = Math.min(1, (wrap.clientHeight || height) / height);
+    hit.setAttribute('r', Math.min(34, 22 / scale));
     hit.setAttribute('class', 'kn-node-hit');
     hit.setAttribute('data-node-id', nd.id);
     hit.setAttribute('aria-hidden', 'true');
