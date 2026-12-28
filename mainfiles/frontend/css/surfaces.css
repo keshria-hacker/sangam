@@ -4296,3 +4296,75 @@ label:has(>input[data-channel-event]),
 .approval-option,
 .nb-source-picker label.settings-hint:has(>input[type="checkbox"]){min-height:44px}
 .chat-instructions-dialog [data-chat-memory] label{align-items:center}}
+
+/* RAW-F: moved from eager style.css — image-overlay
+   annotations (attachment view, click-opened), switch
+   toggles (settings/automations/library/voice/routing),
+   settings-section/field/note/check and the artwork picker
+   (Settings only) cannot match welcome/login/chat/home
+   first paint; this sheet flips on first interaction/idle
+   after sign-in. Coarse floors re-asserted after the bases
+   so sheet order cannot clobber them. */
+/* P3-24 annotated SVG overlays: the wrapper sizes to the image, the SVG */
+.image-overlay{display:grid; gap:var(--space-2); align-content:start; min-inline-size:0;}
+.image-overlay-wrap{position:relative; display:inline-block; max-inline-size:100%;}
+.image-overlay-wrap img{max-inline-size:100%;}
+.image-overlay-svg{position:absolute; color:var(--accent-text); pointer-events:none;}
+.image-overlay-svg text{font-family:inherit;}
+.image-overlay-svg .image-overlay-active *{stroke-width:var(--space-1);}
+.image-overlay-drawing{cursor:crosshair;}
+.image-overlay-toolbar{display:flex; gap:var(--space-2); flex-wrap:wrap;}
+.image-overlay-tool-active{border-color:var(--accent); color:var(--accent-text);}
+.image-overlay-labels{list-style:none; margin:0; padding:0; display:grid; gap:var(--space-1);}
+.image-overlay-labels li{display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;}
+.image-overlay-labels button{overflow-wrap:anywhere;}
+.image-overlay-label-form{display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;}
+.image-overlay-form-slot:empty{display:none;}
+.image-overlay-label-input{flex:1 1 12rem; min-inline-size:0;}
+.image-overlay-status{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}
+.image-overlay-status:empty{margin:0; line-height:0;}
+.settings-section{padding:var(--space-7) 0; border-bottom:1px solid var(--border-soft);}
+.settings-section:last-child{border-bottom:none;}
+.settings-section h3{font-size:var(--text-meta); text-transform:uppercase; letter-spacing:.06em; color:var(--text-tertiary); margin-bottom:var(--space-6);}
+.switch-row{display:flex; align-items:center; justify-content:space-between;
+  gap:var(--space-6); min-height:44px; padding:var(--space-2) 0; cursor:pointer;}
+.switch-row .switch{flex:none;}
+.switch{display:inline-flex; cursor:pointer; position:relative;}
+/* Visually hidden but keyboard-focusable (display:none would drop it from tab order) */
+.switch input{position:absolute; opacity:0; width:1px; height:1px; margin:0; pointer-events:none;}
+.switch input:focus-visible + .switch-track{outline:2px solid var(--focus-ring); outline-offset:2px;}
+.switch-track{
+  /* FIX38-C: 23px tall was under the WCAG 2.5.8 AA 24px target floor
+     on fine pointers (coarse already gets a 44px label row). */
+  width:40px; height:24px; background:var(--bg-elevated-2); border:1px solid var(--border); border-radius:var(--radius-pill);
+  position:relative; transition:background var(--dur-fast) var(--ease);
+}
+.switch-thumb{
+  position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:var(--bg-surface);
+  transition:transform var(--dur-fast) var(--ease); box-shadow:var(--shadow-1);
+}
+.switch input:checked + .switch-track{background:var(--accent-text);}
+.switch input:checked + .switch-track .switch-thumb{transform:translateX(16px);}
+.switch-track{border-color:var(--border-control,var(--border-strong));}
+.switch-thumb{border:1px solid var(--border-control,var(--border-strong));}
+.artwork-group-title{margin:var(--space-10) 0 var(--space-4);font-size:var(--text-body);color:var(--text-primary)}
+.artwork-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--space-5)}
+.artwork-choice{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--text-secondary);font-size:var(--text-meta);cursor:pointer;text-align:left}
+.artwork-choice img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:2px;display:block}
+.artwork-choice[aria-pressed="true"]{border-color:var(--accent);color:var(--text-primary);box-shadow:0 0 0 1px var(--accent)}
+.artwork-choice--none{align-items:center;justify-content:center;min-height:64px}
+.settings-field{display:flex;flex-direction:column;gap:var(--space-2);margin:var(--space-4) 0;max-width:560px;text-align:start;}
+.settings-field>span{font-weight:600;color:var(--text-primary);}
+.settings-field input,.settings-field textarea,.settings-field select{width:100%;box-sizing:border-box;padding:var(--space-3) var(--space-4);border:1px solid var(--border);border-radius:var(--radius-10);background:var(--bg-elevated);color:var(--text-primary);font:inherit;}
+.settings-note{color:var(--text-secondary);max-width:640px;line-height:1.5;}
+.settings-check{display:flex;gap:var(--space-3);align-items:center;min-height:var(--space-20);margin:0;color:var(--text-primary);cursor:pointer;}
+[dir="rtl"] .settings-field,[dir="rtl"] .settings-note{text-align:right;}
+/* RAW-F: coarse floor the earlier rules missed (Tune
+   number fields 38.8 at every coarse width — the floor
+   covered .tune-row select only) and the knowledge graph
+   selected row was a bg-hover tint only. Last. */
+.kn-graph-text .kn-graph-node-btn.selected{
+  box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
+@media (pointer:coarse){
+.composer-popover .tune-row input[type="number"]{min-height:44px}
+.settings-check{min-height:44px}}

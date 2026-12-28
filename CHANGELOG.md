@@ -71,6 +71,21 @@
   pin corrected. First-load unchanged 419,865/455,000 B
   gz. Rejects in test docstring. Gate not passed, not
   perfect; Windows/live/phone/laptop owed.
+- Round AW lane F (2026-12-28, local `raw/f`, base RAV
+  seam `1039259a4`; no file/push/merge): coarse Tune
+  number fields 38.8 -> 44px, slash-menu keyboard row +
+  knowledge-graph selected row inset line (AA both themes,
+  slash copy eager for colour-vision first paint),
+  settings pnr/tatkal, weather/news, ifsc/challan/land-
+  record, sarkari-naukri/pension/mandi guides, image-
+  overlay/switch/settings-field/artwork CSS deferred;
+  first-load 419,865 -> 419,074/455,000 B gz (791
+  reclaimed, 35,926 headroom, budget unchanged), pins
+  re-pinned truthfully (rav profile-popup + roundo
+  voice-caption stale pins fixed). test_raw_f 5
+  failed-first then 6 passed; lane+neighbours 33 passed,
+  pin files 125 passed + 1 pre-existing stale pin fixed
+  isolated. Gate not passed, not perfect.
 - Round AV seam complete (2026-12-28, local only):
   evidence 55 passed isolated, browser 562 PASS
   (profile-popup fix + flake rerun), PoC PASS (69
