@@ -22,8 +22,8 @@ def _read(rel):
 def test_122_sequential_and_current():
     links = _read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
-    assert nums == list(range(1, 123))
-    assert "count stays 122" in links and "3c5d73002" in links
+    assert nums == list(range(1, 126))
+    assert "Grand total given: 125" in links and "3c5d73002" in links
     assert "c1747cf43" in links  # batch-76 pin kept as history
     assert "ZIP" in links and "22:00 IST" in links
 
@@ -48,7 +48,7 @@ def test_current_state_docs_agree():
     assert "Where things live" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
-    assert nums == list(range(1, 123))
+    assert nums == list(range(1, 126))
     for rel in ("README.md", "ARCHITECTURE.md",
                 "docs/planning/HANDOVER.md"):
         assert "Sangam" in read(rel), rel
@@ -75,7 +75,7 @@ def test_structure_map_current():
     assert "Where things live" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
-    assert nums == list(range(1, 123))
+    assert nums == list(range(1, 126))
     for rel in ("README.md", "ARCHITECTURE.md",
                 "docs/planning/HANDOVER.md"):
         assert "Sangam" in read(rel), rel

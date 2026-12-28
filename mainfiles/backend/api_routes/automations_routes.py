@@ -70,6 +70,14 @@ def _validate(payload: AutomationIn) -> datetime | None:
     # save time; these two were not. A chat automation with a
     # check block may legitimately carry no message (the change
     # diff is the delivery), so only the no-check shape refuses.
+    # RAP-E: an action written plainly (" Briefing ") refused
+    # while the trigger already reads spaces/case as that
+    # choice; store both plainly so the card and the runner
+    # see one spelling.
+    if isinstance(payload.action, str):
+        payload.action = payload.action.strip().lower()
+    if isinstance(payload.trigger, str):
+        payload.trigger = payload.trigger.strip()
     if not payload.name.strip():
         raise HTTPException(status_code=422,
                             detail="Enter an automation name.")
