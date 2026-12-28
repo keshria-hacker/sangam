@@ -596,6 +596,9 @@ export async function renderDiagramsSection(bodyEl) {
       const data = await (await apiGet(`/artifacts/${encodeURIComponent(id)}`)).json();
       if (!bodyEl.isConnected) return;
       if (editor.value !== before) {
+        // RAY-D: snapshot for this confirm too — words typed
+        // while deciding it were discarded unnamed (AX twin).
+        const decidingSnapshot = editor.value;
         const approved = await showConfirmDialog({
           title: 'Discard the changes you just made?',
           message: 'The diagram changed while that saved diagram was opening. Opening it will permanently remove those newer changes.',
@@ -603,6 +606,10 @@ export async function renderDiagramsSection(bodyEl) {
           danger: false,
         });
         if (!approved) return;
+        if (editor.value !== decidingSnapshot) {
+          showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the saved diagram was not opened. Your newer words are kept.' });
+          return;
+        }
       }
       replaceSource(data.content || '');
       openedId = data.id;

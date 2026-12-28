@@ -456,7 +456,7 @@ def _eager_files():
 def test_first_load_reclaimed_and_pins_truthful():
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in _eager_files())
-    assert total <= 419_893, total  # RAX-B re-pin
+    assert total <= 419_963, total  # RAY-B re-pin
     assert total <= 455_000  # budget unchanged, never raised
     headroom = 455_000 - total
     agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")

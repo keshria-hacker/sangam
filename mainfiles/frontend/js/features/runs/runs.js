@@ -2499,6 +2499,20 @@ function populateArtifactPreview(preview, art) {
         const res = await apiPost('/diagrams/export-png',
           { diagram: imported.diagram, nodes: imported.nodes });
         const blob = await res.blob();
+        // RAY-D: a 200 error page saved as the diagram PNG.
+        if (blob.size === 0) throw new Error('The PNG came back empty, so nothing was downloaded. Try again.');
+        if (blob.type.startsWith('text/html')
+            || blob.type.startsWith('application/json')
+            || blob.type.startsWith('text/json')
+            || /\+json(;|$)/.test(blob.type)
+            || blob.type.startsWith('application/problem+json')
+            || blob.type.startsWith('application/problem+xml')
+            || blob.type.startsWith('application/xhtml+xml')
+            || blob.type.startsWith('application/xml')
+            || blob.type.startsWith('text/xml')
+            || /\+xml(;|$)/.test(blob.type)) {
+          throw new Error('The PNG came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+        }
         const url = URL.createObjectURL(blob);
         const link = document.createElement('a');
         link.href = url;

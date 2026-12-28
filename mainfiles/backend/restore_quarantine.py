@@ -656,7 +656,18 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 ("webSearchMaxResults", 5,
                  "web_search_max_results_restored"),
                 ("responseCacheTtlMinutes", 60,
-                 "response_cache_ttl_restored")):
+                 "response_cache_ttl_restored"),
+                # RAY-A: retrieval passages / reranker
+                # passages / image width above the default
+                # are context/spend/detail authority (the
+                # agentMaxSteps twin); theme-token text
+                # stays for review.
+                ("retrievalTopK", 5,
+                 "retrieval_top_k_restored"),
+                ("retrievalRerankerTopK", 3,
+                 "retrieval_reranker_top_k_restored"),
+                ("imageMaxWidth", 1600,
+                 "image_max_width_restored")):
             _value = blob.get(_key)
             if isinstance(_value, (int, float)) \
                     and not isinstance(_value, bool) \

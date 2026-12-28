@@ -1,5 +1,113 @@
 # Sangam changelog
 
+- Round AY judge (2026-12-28, local `ray/judge`, seam
+  `fb6c1afeb`; no file/push/merge): fresh benign stranger
+  variants fixed failing-first (test_ray_judge 10 failed/
+  1 passed first, then 11 passed; neighbours 153 passed
+  isolated) — dingbat paste wraps + plain labels, RAY-F
+  settings guides restored + fresh everyday guides,
+  automation/calendar/life spellings born off at 9am IST,
+  email draft recipients never auto-sent, export {detail}
+  refusals, kept-link secret parts stripped, preview
+  nested/user destinations named, fill identity values
+  hidden, robots delays + fix-verify annotations, coarse
+  44px width + pressed/feedback inset lines, dead eager
+  CSS reclaimed. RAT-C Sangam* delay pin corrected (7.0;
+  SangamBot stays different). First-load 419,963 ->
+  419,958/455,000 B gz (35,042 headroom). Rejects in test
+  docstring. Gate not passed, not perfect.
+- Round AY lane A (2026-12-28, local `ray/a`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_ray_a 6 failed-first
+  then 6 passed; RAY+RAX+RAW+RAV+RAU+RAT+RAS A
+  neighbours 54 passed isolated) — consequential
+  dynamic/joined verbs ask (noun views/chores ordinary),
+  paired/PAT settings door refuses raised web-search/
+  cache/retrieval caps + theme-token plants, restore
+  quarantines raised retrieval/image-width caps, secret
+  chat-identity/secret-manager/wallet/node/infra stores
+  closed (public configs readable), Auto local
+  engines/needs, MCP display scrubbed. No frontend
+  change, first-load unchanged 419,884/455,000 B gz.
+  Rejects in test docstring. Gate not passed, not
+  perfect.
+- Round AY lane B (2026-12-28, local `ray/b`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_ray_b 9 failed-first
+  then 9 passed; RAY+RAX+RAW B + RAX/RAW judge neighbours
+  47 passed isolated, scratch `/dev/shm/sangam-ray-b`) —
+  ornament/white/quill paste wraps (❰❱ ❴❵ ⦃⦄ ⦅⦆ ⁅⁆)
+  and author/writer/patient/vendor/seller/manager/short/
+  given/nick name, temp/fresh code, chat/bot/agent/llm/
+  gateway/server/cloud token, agent/bot/cloud/remote
+  address/endpoint/url, audio/notes/book(s)/exam/family/
+  file folder, mobile/phone/access/entry/account pin,
+  pair/sync pin+code labels with page mirrors (bank/upi
+  pin and computer folder stay refused); draft write-side
+  version/tombstone caps keep the newest 128 rows wherever
+  they sit (newest-at-front no longer dropped); settings
+  guides for train/bus/metro timing, broadband/dth
+  recharge, carpenter, ipl score, english speaking, essay
+  writing, weather/news today, shubh muhurat, labour
+  card/e shram; Show/Hide at 390px reserves the full 72px
+  in compact density and tapping Show before the box puts
+  the caret at the end, not position 0. First-load
+  419,884 -> 420,388/455,000 B gz (34,612 headroom), pins
+  re-pinned truthfully. Rejects in test docstring. Gate
+  not passed, not perfect.
+- Round AY lane C (2026-12-28, local `ray/c`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_ray_c 10 failed-first
+  then 10 passed isolated; neighbours 79 passed, 1
+  pre-existing RAT-C Sangam* pin failure) — preview nested
+  *_url/*_endpoint/returnTo landings, fresh user/room
+  hosts and labelled/fetch destinations named, query
+  values redacted, fill values hidden, robots spellings
+  honoured, fix-verify annotations honest, tracker hosts
+  blocked, batch canonical dedupe; backend only,
+  first-load unchanged 419,884/455,000 B gz. Gate not
+  passed, not perfect.
+- Round AY lane D (2026-12-28, local `ray/d`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh variants
+  fixed failing-first (test_ray_d 7 failed-first then 7
+  passed; D neighbours 29 passed isolated) — unguarded
+  downloads/exports (calendar, everyday PDF/photo, email
+  attachment cross-type, proof bundle, project/package/
+  my-data/workflow-run JSON, diagram PNG, usage CSV,
+  voice audio) refuse 200 error pages and empty replies,
+  genuine types kept; kept-link seed/mnemonic/assertion/
+  webhook/authenticator/2fa/two-factor and device/user/
+  access/invite/activation-code parts stripped; diagram
+  Open second-confirm keeps newer words named. First-load
+  unchanged 419,884/455,000 B gz. Rejects in test
+  docstring. Gate not passed, not perfect.
+- Round AY lane E (2026-12-28, local `ray/e`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh plain
+  spellings fixed failing-first (test_ray_e 5 failed-first
+  then 5 passed; neighbours 49 passed isolated, 3
+  pre-existing stale pins on base) -- automation
+  only/all-days/seven-days/mornings/o-clock triggers
+  (born off, 9am IST exact, undo restores off), briefing/
+  dependency/chat/agent actions, calendar-today/pending/
+  unread/approval/latest-runs sections, calendar once/
+  quarter/times-yearly/only/fortnight repeats, goal/task
+  in-the-works/begin/done/review + priority spellings,
+  life paid/items/checkup/address/reminder kinds + "just"
+  rupee amounts, email semicolon/hash/work-note
+  recipients stored plain (never auto-send). No frontend
+  change, first-load unchanged 419,884/455,000 B gz.
+  Rejects in test docstring. Gate not passed, not perfect.
+- Round AY lane F (2026-12-28, local `ray/f`, base RAX
+  seam `fcdc41a42`; no file/push/merge): hub-goal coarse
+  width floor, pressed Keep/Undo/Favourite/toggle-pill
+  inset line, settings assignment/carpenter/jewellery/
+  lawyer guides, lib/kn/hub CSS deferral. test_ray_f 5
+  failed-first then 6 passed, neighbours 73 passed
+  isolated (2 pre-existing stale pins on base), Chromium
+  coarse 390-1280 no overflow; first-load 419,884 ->
+  419,460/455,000 B gz, pins re-pinned truthfully.
+  Rejects in test docstring. Gate not passed, not
+  perfect.
 - Round AX seam complete (2026-12-28, local only):
   56 passed, browser 562 PASS, PoC PASS 74/2,
   secret 0, first-load 419,884/455,000. Target 5,100.

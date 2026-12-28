@@ -255,7 +255,31 @@ LOCAL_PROVIDERS = frozenset({
     "trocr-local", "ggml-local", "qnn-local",
     "xnnpack-local", "llama-factory-local",
     "axolotl-local", "unsloth-local", "torchtune-local",
-    "lit-gpt-local"})
+    "lit-gpt-local",
+    # RAY-A: inference/speech/audio/image/vision/
+    # embedding/vector-search local engines in their bare
+    # and -local provider ids are known-free too;
+    # framework names, face-identity engines (flagged
+    # FaceSwap family), forge/gguf (RAW/RAU pins), bare
+    # tensorrt and cloud twins stay unknown.
+    "tensorrt-llm", "trtllm", "tract", "lmdeploy",
+    "turbomind", "whispercpp", "stable-ts",
+    "insanely-fast-whisper", "espeak-ng", "mimic3",
+    "larynx", "styletts2", "e2-tts", "parakeet-tdt",
+    "wav2vec2", "hubert", "beats", "clap", "audiogen",
+    "stable-audio", "riffusion", "kohya-ss",
+    "sd-scripts", "mediapipe", "opencv", "ultralytics",
+    "yolov8", "sam2", "grounding-dino", "blip2",
+    "llava", "qwen-vl", "internvl", "moondream",
+    "florence", "bge-m3", "e5-mistral", "nomic-embed",
+    "mxbai-embed", "minilm", "sentence-transformers",
+    "cross-encoder", "faiss", "chroma", "qdrant",
+    "milvus", "weaviate", "tantivy", "meilisearch",
+    "typesense", "tensorrt-llm-local",
+    "whispercpp-local", "espeak-ng-local",
+    "f5-tts-local", "mediapipe-local", "opencv-local",
+    "llava-local", "bge-m3-local", "faiss-local",
+    "qdrant-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1253,7 +1277,21 @@ def _needs_from_request(
                                          "rtf", "eml", "msg",
                                          "vcf", "gpx", "kml",
                                          "dwg", "dxf", "djvu",
-                                         "xps", "cbz")
+                                         "xps", "cbz",
+                                         # RAY-A: ebook/
+                                         # comic/help/office
+                                         # parts are
+                                         # documents too;
+                                         # bib/sty/cls/opf
+                                         # stay ordinary.
+                                         "azw", "azw3",
+                                         "fb2", "cbr", "cb7",
+                                         "chm", "doc", "xls",
+                                         "xlsm", "tsv",
+                                         "numbers", "ppt",
+                                         "pps", "pages",
+                                         "keynote", "wpd",
+                                         "ps", "eps")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
@@ -1325,7 +1363,21 @@ def _needs_from_request(
                                          "heic", "heif",
                                          "avif", "tiff",
                                          "bmp", "ico",
-                                         "psd")
+                                         "psd",
+                                         # RAY-A: cursor/
+                                         # animated/medical/
+                                         # science image
+                                         # parts likewise;
+                                         # hdr/fit stay
+                                         # ordinary.
+                                         "cur", "ani",
+                                         "apng", "jfif",
+                                         "tga", "pcx",
+                                         "xbm", "xpm",
+                                         "pgm", "ppm",
+                                         "pbm", "dicom",
+                                         "dcm", "nifti",
+                                         "nii", "fits")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)
@@ -1366,7 +1418,14 @@ def _needs_from_request(
                                          "aac", "wma",
                                          "opus", "amr",
                                          "aiff", "voicemail",
-                                         "dictation")
+                                         "dictation",
+                                         # RAY-A: oga/m4b/
+                                         # aif/au/awb parts
+                                         # likewise; midi/
+                                         # kar stay ordinary.
+                                         "oga", "m4b",
+                                         "aif", "au",
+                                         "awb")
                    for p in parts):
                 needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
@@ -1417,7 +1476,20 @@ def _needs_from_request(
                                          "avi", "wmv",
                                          "flv", "3gp",
                                          "mpeg", "mpg",
-                                         "screencast")
+                                         "screencast",
+                                         # RAY-A: 3g2/m4v/
+                                         # f4v/ogv/m2v/mts/
+                                         # vob/asf/rm/3gpp/
+                                         # mxf/gifv parts
+                                         # likewise; ts
+                                         # stays ordinary.
+                                         "3g2", "m4v",
+                                         "f4v", "ogv",
+                                         "m2v", "mts",
+                                         "m2ts", "vob",
+                                         "asf", "rm",
+                                         "rmvb", "3gpp",
+                                         "mxf", "gifv")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

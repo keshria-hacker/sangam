@@ -2318,6 +2318,36 @@ def is_secret_file_path(path: str) -> bool:
                 ".pry_history", ".rhistory",
                 "repl_history.jl", "u2f_keys"):
         return True
+    # RAY-A: chat-identity/secret-manager/wallet/node/
+    # infra credential stores by location/name, like the
+    # stores above; public/ordinary configs beside them
+    # (nginx.conf, Caddyfile, prometheus.yml, loki config,
+    # .sops.yaml public recipients) stay readable.
+    if {"threema", "simplex", "briar", "jami", "tox",
+         "qtox", "ricochet", "onionshare", "infisical",
+         "doppler", "openbao", "credhub", "conjur",
+         "keepkey", "coldcard", "bitbox", "seedsigner",
+         "specter", "joinmarket", "samourai", "muun",
+         "phoenix", "breez", "zeus", "alby", ".bitcoin",
+         "litecoin", "dogecoin", "monero", "zcash",
+         ".ipfs", "electrum", ".git-crypt", ".gitsecret",
+         "sssd", "hostapd", "freeradius", "zabbix",
+         "telegraf", "influxdb2", "grafana",
+         "alertmanager", "kibana", "rabbitmq",
+         "mosquitto", "cassandra", "neo4j", "clickhouse",
+         "couchdb"} & set(lowered[:-1]):
+        return True
+    if len(lowered) >= 2 and (
+            lowered[-2] in ("session", "jade", "green",
+                            "rage", "elastic")
+            and name.startswith(("config", "keys",
+                                 "elasticsearch"))):
+        return True
+    if name in (".scala_history", ".kotlin_history",
+                ".groovy_history", ".clj_history",
+                ".ghci_history", ".ocaml_history",
+                ".duckdb_history"):
+        return True
     if name in _SECRET_FILE_BASENAMES:
         return True
     if name == ".env" or name.startswith(".env."):

@@ -416,6 +416,28 @@ export async function renderEmailPage(bodyEl) {
           const res = await apiFetch(
             `/email/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(btn.dataset.emailAtt)}`);
           const blob = await res.blob();
+          // RAY-D: a 200 error page saved as the attachment;
+          // cross-type like shared/downloads.js — a genuine
+          // .html/.json/.xml/.svg attachment keeps its file.
+          if (blob.size === 0) throw new Error('That attachment came back empty, so nothing was downloaded. Try again.');
+          const ext = (btn.dataset.emailAttName || '')
+            .split('.').pop()?.toLowerCase();
+          if ((blob.type.startsWith('text/html')
+                && ext !== 'html' && ext !== 'htm')
+              || ((blob.type.startsWith('application/json')
+                || blob.type.startsWith('text/json')
+                || /\+json(;|$)/.test(blob.type)
+                || blob.type.startsWith('application/problem+json'))
+                && ext !== 'json')
+              || blob.type.startsWith('application/problem+xml')
+              || ((blob.type.startsWith('application/xhtml+xml')
+                || blob.type.startsWith('application/xml')
+                || blob.type.startsWith('text/xml')
+                || /\+xml(;|$)/.test(blob.type))
+                && ext !== 'xml' && ext !== 'svg'
+                && ext !== 'html' && ext !== 'htm')) {
+            throw new Error('That attachment came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+          }
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;

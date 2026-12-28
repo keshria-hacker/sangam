@@ -626,6 +626,33 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # postal pin-code stay readable).
     "awb", "medicine", "balance", "msme", "ayushman",
     "abha",
+    # RAY-C: health/financial fields showed their values
+    # (segment match keeps destination/coupon/phone-number/
+    # pin-code/city/state/search readable).
+    "cholesterol", "haemoglobin", "hemoglobin", "hba1c",
+    "ambulance", "ivf", "menstrual", "menopause",
+    "prostate", "mammogram", "dialysis", "chemotherapy",
+    "covid", "dengue", "malaria", "hepatitis", "pneumonia",
+    "asthma", "epilepsy", "migraine", "cataract",
+    "glaucoma", "physiotherapy", "psychotherapy",
+    "counselling", "counseling", "suicide", "insomnia",
+    "arthritis", "osteoporosis", "hernia", "gallstone",
+    "testosterone", "estrogen", "infertility",
+    "miscarriage", "abortion", "vaccination", "dyslexia",
+    "thalassemia", "esi", "folio", "brokerage", "pgp",
+    "vault",
+    # RAY judge: loan/sugar/age/gst/llpin/iec/ppo/
+    # scholarship/premium/dp/sip/mutual/tax/tds/household/
+    # family/certificate/permit/vehicle/rc/chassis/model/
+    # crypto/bitcoin/ethereum fields showed their values
+    # (segment match keeps city/state/search/language/
+    # pin-code/phone/email/name readable; height/weight/
+    # insurance alone stay readable, prior pins).
+    "loan", "sugar", "age", "gst", "llpin", "iec", "ppo",
+    "scholarship", "premium", "dp", "sip", "mutual", "tax",
+    "tds", "household", "family", "certificate", "permit",
+    "vehicle", "rc", "chassis", "model", "crypto",
+    "bitcoin", "ethereum",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -994,7 +1021,33 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"legal", "notice"} <= set(segments)
                 or {"property", "id"} <= set(segments)
                 or {"plot", "no"} <= set(segments)
-                or {"survey", "no"} <= set(segments)):
+                or {"survey", "no"} <= set(segments)
+                # RAY-C: pair-shaped health/financial fields
+                # whose halves are ordinary alone.
+                or {"blood", "pressure"} <= set(segments)
+                or {"sugar", "level"} <= set(segments)
+                or {"ecg", "report"} <= set(segments)
+                or {"mri", "report"} <= set(segments)
+                or {"ct", "scan"} <= set(segments)
+                or {"discharge", "summary"} <= set(segments)
+                or {"pharmacy", "bill"} <= set(segments)
+                or {"hospital", "bill"} <= set(segments)
+                or {"icu", "bed"} <= set(segments)
+                or {"due", "date"} <= set(segments)
+                or {"vaccine", "batch"} <= set(segments)
+                or {"speech", "therapy"} <= set(segments)
+                or {"self", "harm"} <= set(segments)
+                or {"eating", "disorder"} <= set(segments)
+                or {"sleep", "apnea"} <= set(segments)
+                or {"kidney", "stone"} <= set(segments)
+                or {"sperm", "count"} <= set(segments)
+                or {"speech", "delay"} <= set(segments)
+                or {"cerebral", "palsy"} <= set(segments)
+                or {"down", "syndrome"} <= set(segments)
+                or {"btc", "address"} <= set(segments)
+                or {"eth", "address"} <= set(segments)
+                or {"lab", "id"} <= set(segments)
+                or {"sample", "id"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):

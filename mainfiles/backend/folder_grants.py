@@ -104,7 +104,8 @@ _QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                 # RAX-B: tortoise/lenticular/heavy/math/prime.
                 "〔": "〕", "〖": "〗", "❝": "❞",
                 "⟨": "⟩", "〝": "〞", "〚": "〛", "〘": "〙",
-             "❮": "❯", "⟦": "⟧", "⟪": "⟫"}
+             "❮": "❯", "⟦": "⟧", "⟪": "⟫", "❰": "❱", "❴": "❵", "❲": "❳", "❬": "❭", "❨": "❩", "❪": "❫",
+             "⦃": "⦄", "⦅": "⦆", "⁅": "⁆"}  # RAY-B
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -241,7 +242,7 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"\s*[:=：;|]?\s*(.+)«$",
                    # RAX-B: fresh-wrap whole label + new labels;
                    # a full path must still follow.
-                   r"^[〔〖❝⟨〝〚〘❮⟦⟪](?:folder(?:\s+path)?|path"
+                   r"^[〔〖❝⟨〝〚〘❮⟦⟪❰❴⦃⦅⁅❲❬❨❪](?:folder(?:\s+path)?|path"
                    r"|directory|dir|location|workspace"
                    r"|project\s+folder|chosen\s+folder"
                    r"|folder\s+location|documents"
@@ -252,8 +253,16 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|office\s+folder|study\s+folder"
                    r"|camera\s+folder|gallery\s+folder"
                    r"|whatsapp\s+folder|code\s+folder"
+                   r"|audio\s+folder|notes\s+folder|books?\s+folder"
+                   r"|exam\s+folder|family\s+folder|file\s+folder"
+                   # RAY judge: document/private/media/library/
+                   # archive/drive/target/destination/source/
+                   # output/input folder labels too.
+                   r"|(?:document|private|media|library|archive"
+                   r"|drive|target|destination|source|output"
+                   r"|input)\s+folder"
                    r"|app\s+folder|sangam\s+folder)"
-                   r"\s*[:=：;|]?\s*(.+?)[〕〗❞⟩〞〛〙❯⟧⟫]$",
+                   r"\s*[:=：;|]?\s*(.+?)[〕〗❞⟩〞〛〙❯⟧⟫❱❵⦄⦆⁆❳❭❩❫]$",
                    r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
@@ -347,7 +356,15 @@ def clean_folder_path_input(raw: Any) -> str:
         # RAX judge: video/picture/root folder, folder
         # directory, storage path; full path must follow.
         r"|video\s+folder|picture\s+folder|root\s+folder"
-        r"|folder\s+directory|storage\s+path)"
+        r"|folder\s+directory|storage\s+path"
+        # RAY-B: audio/notes/book(s)/exam/family/file folder.
+        r"|audio\s+folder|notes\s+folder|books?\s+folder"
+        r"|exam\s+folder|family\s+folder|file\s+folder"
+        # RAY judge: document/private/media/library/archive/
+        # drive/target/destination/source/output/input folder.
+        r"|(?:document|private|media|library|archive|drive"
+        r"|target|destination|source|output|input)"
+        r"\s+folder)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
         r"|[-–—]\s+)(.+)$",
@@ -400,7 +417,8 @@ def clean_folder_path_input(raw: Any) -> str:
                                ("『", "』"), ("〈", "〉"), ("‹", "›"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-                               ("{", "}"),
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+                                           ("{", "}"),
                                # RAS judge: ~/path~ and */path*.
                                ("~", "~"), ("*", "*")):
             if len(text) > len(opener) + len(closer) \
@@ -432,7 +450,8 @@ def clean_folder_path_input(raw: Any) -> str:
                                      ("〈", "〉"), ("‹", "›"),
                                      ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-                                     ("\u201e", "\u201c"),
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+                                                 ("\u201e", "\u201c"),
                                      ("\u201a", "\u2018")):
                         if len(stripped) > len(op2) + len(cl2) \
                                 and stripped.startswith(op2) \

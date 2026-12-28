@@ -315,6 +315,11 @@ def _clean_reset_code(raw: str) -> str:
             r"|access\s+(?:pin|code)|entry\s+(?:pin|code)"
             r"|auth\s+(?:pin|code)"
             r"|(?:confirmation|confirm)\s+(?:pin|code)"
+            r"|temp\s+code|fresh\s+code"  # RAY-B
+            # RAY judge: security/backup/sms/whatsapp/mobile/
+            # phone/device/app/authenticator/2fa/mfa code.
+            r"|(?:security|backup|sms|whatsapp|mobile|phone"
+            r"|device|app|authenticator|2fa|mfa)\s+code"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -353,7 +358,8 @@ def _clean_reset_code(raw: str) -> str:
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-                               # RAS judge: ~code~ wrapping.
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+                                           # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):

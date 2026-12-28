@@ -8112,8 +8112,14 @@ async def extract_urls(urls: list[str], *,
         # fetched the same page beside the slash one.
         # RAX-C: a backslash scheme spelling
         # (https:\\host\a, https:/\host/a) likewise.
-        _scheme = re.match(r"(?i)(https?):[\\/]+(.*)$", target,
-                           re.S)
+        # RAY-C: a scheme-less protocol-relative spelling
+        # (//one.example/a) and a no-slash scheme spelling
+        # (https:one.example/a) are the https page a
+        # browser fetches — fetched twice beside it.
+        if target.startswith("//"):
+            target = "https:" + target
+        _scheme = re.match(r"(?i)(https?):(?:[\\/]+)?(.*)$",
+                           target, re.S)
         if _scheme and not target.lower().startswith(
                 ("http://", "https://")):
             _rest = _scheme.group(2).lstrip("/\\")
@@ -8165,7 +8171,10 @@ async def extract_urls(urls: list[str], *,
                # is the literal page (/a%2Bb == /a+b,
                # /a%24b, /a%40b); separator escapes
                # (%2F/%26/%3B/%3D) stay encoded.
-               "+$@!'()*"
+               # RAY-C: the remaining path sub-delims and
+               # colon likewise (/a%2Cb == /a,b, /a%3Ab,
+               # /a%3Bb, /a%26b, /a%3Db).
+               "+$@!'()*, :;&=".replace(" ", "")
             else "%" + m.group(1).upper(), path)
         # RAL-C: query spellings canonicalise like the path —
         # ?x=%7E and ?x=~ (and ?x=a+b vs ?x=a%20b, the same
@@ -8178,6 +8187,10 @@ async def extract_urls(urls: list[str], *,
             if chr(int(m.group(1), 16))
             in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                "abcdefghijklmnopqrstuvwxyz0123456789-._~"
+               # RAY-C: a percent-encoded query sub-delim
+               # or /?: is the literal value (?x=a%24b ==
+               # ?x=a$b); +/%2B, & and ; stay distinct.
+               "$@!'()*, :/?".replace(" ", "")
             else "%" + m.group(1).upper(), raw_query)
         # RAW-C: a UTF-8 or space spelling of a path/query
         # is the percent-encoded page a browser fetches —

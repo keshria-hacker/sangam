@@ -237,7 +237,46 @@ _LABELLED_SECRET_RE = re.compile(
     r"personal email|landline|telephone|contact number|"
     r"customer id|consumer no|meter no|gas connection|"
     r"lpg id|fastag|challan no|fir no|blood pressure|"
-    r"blood sugar|hba1c|cholesterol|allergy|income)"
+    r"blood sugar|hba1c|cholesterol|allergy|"
+    # RAY-A: dl/pan, certificate, udid/ppo/esic/epf/esi/
+    # health-card, emi/card/micr/demat-id/dp-id/sip/tax,
+    # gst/tan/din/llpin/licence/permit/vehicle/chassis/
+    # engine/vin/puc, bill/rent/tax/duty amounts, case/
+    # cnr, mrn/hospital/dosage/vitals/test/lab, mental-
+    # health score, biometric, khata/beneficiary/
+    # household/family, pension/scholarship amount,
+    # pnr/booking/ticket/transaction/utr/rrn/arn/
+    # approval-code and imei/ip labels rode whole;
+    # guides stay readable.
+    r"dl no|pan no|pan card|birth certificate|"
+    r"marriage certificate|death certificate|"
+    r"domicile certificate|community certificate|"
+    r"nativity certificate|migration certificate|"
+    r"transfer certificate|bonafide certificate|"
+    r"character certificate|medical certificate|"
+    r"fitness certificate|udid card|udid|ppo no|"
+    r"esic no|epf no|esi card|health card|"
+    r"emi amount|card no|micr|demat id|dp id|"
+    r"sip amount|tax paid|tds amount|gst no|tan no|"
+    r"din|llpin|licence no|permit no|vehicle no|"
+    r"chassis no|engine no|vin|puc no|"
+    r"challan amount|electricity bill|water bill|"
+    r"gas bill|broadband bill|mobile bill|"
+    r"rent amount|property tax|stamp duty|case no|"
+    r"case number|cnr no|mrn|hospital id|dosage|"
+    r"spo2|pulse rate|heart rate|respiratory rate|"
+    r"hiv test|pregnancy test|viral load|creatinine|"
+    r"urea|bilirubin|sgpt|sgot|tsh|vitamin d|"
+    r"vitamin b12|ferritin|psa|depression score|"
+    r"anxiety score|phq9|gad7|biometric id|"
+    r"fingerprint id|iris scan|retina scan|"
+    r"voice print|thumb impression|khata no|"
+    r"beneficiary id|household id|family id|"
+    r"pension amount|scholarship amount|pnr no|"
+    r"booking id|booking reference|ticket no|"
+    r"transaction id|transaction reference|utr no|"
+    r"rrn|arn|approval code|imei no|ipv4|ipv6|"
+    r"income)"
     # RAT judge: "ifsc account <number>" (space separator,
     # like aadhaar/pan labels) ate only "account" and left
     # the number whole; other labels keep colon/is shape.

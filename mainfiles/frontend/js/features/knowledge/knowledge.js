@@ -2295,7 +2295,10 @@ async function exportKnowledge(button) {
   const signal = getSettingsAccount()?.signal;
   const fetchJson = async (path) => {
     const data = await (await apiFetch(path, { signal, cache: 'no-store' })).json();
-    if (!data || typeof data.error === 'string') throw new Error('Export section unavailable');
+    // RAY judge: a {detail} error reply was read as an
+    // export section beside {error}.
+    if (!data || typeof data.error === 'string'
+      || typeof data.detail === 'string') throw new Error('Export section unavailable');
     return data;
   };
   const fetchDocuments = async (section) => {

@@ -40,10 +40,17 @@ function validMeta(entries) {
     && (entry[1] === null || (typeof entry[1] === 'string' && entry[1].length <= 128))
     && Number.isFinite(entry[2]) && entry[2] > 0
     && typeof entry[3] === 'string' && entry[3].length <= 64);
-  if (valid.length <= 128) return valid;
-  // RAW-B: keep 128 newest by time (newest-at-front row
-  // was sliced off, then its draft evicted as oldest).
-  return valid.map((entry, index) => [entry, index])
+  return capMeta(valid);
+}
+
+// RAW-B read-back + RAY-B write paths: keep the 128 newest
+// rows by time wherever they sit — slicing the last 128
+// dropped a newest-at-front version/tombstone, so its draft
+// counted as age 0 and evicted first, or sent words could
+// be resurrected by a stale tab.
+function capMeta(entries) {
+  if (entries.length <= 128) return entries;
+  return entries.map((entry, index) => [entry, index])
     .sort((a, b) => b[0][2] - a[0][2] || b[1] - a[1])
     .slice(0, 128).sort((a, b) => a[1] - b[1])
     .map(([entry]) => entry);
@@ -312,11 +319,11 @@ export function markExplicitNewChat() {
   const newest = Math.max(0, ...[...versions.values()].map((v) => v.t));
   const t = Math.max(stamp(), newest + 1);
   lastStamp = Math.max(lastStamp, t);
-  saved.draftVersions = [
+  saved.draftVersions = capMeta([
     ...(saved.draftVersions || []).filter(
       ([scope, id]) => !(scope === 'main' && id === null)),
     ['main', null, t, writerId],
-  ].slice(-128);
+  ]);
   writeSnapshot(saved);
 }
 
@@ -671,7 +678,7 @@ export function saveRecoverableDrafts(drafts, workspace = null) {
       saved.workspaces.set(scope, { tabId: workspace.tabId, chatId: workspace.chatId, drafts: next });
     } else saved.workspaces.delete(scope);
     const storedByKey = new Map(storedList.map((entry) => [idKey(entry[0]), entry]));
-    saved.draftVersions = [
+    saved.draftVersions = capMeta([
       ...(saved.draftVersions || []).filter(([entryScope]) => entryScope !== scope),
       ...next.map((entry) => {
         const key = idKey(entry[0]);
@@ -684,11 +691,11 @@ export function saveRecoverableDrafts(drafts, workspace = null) {
         && !next.some((entry) => entry[0] === null)
         ? [['main', null, versions.get('').t, versions.get('').writer]]
         : []),
-    ].slice(-128);
-    saved.draftTombstones = [
+    ]);
+    saved.draftTombstones = capMeta([
       ...(saved.draftTombstones || []).filter(([entryScope]) => entryScope !== scope),
       ...[...tombstones].map(([key, meta]) => [scope, key === '' ? null : key, meta.t, meta.writer]),
-    ].slice(-128);
+    ]);
   };
   // FIX4-CHAT-VOICE: one huge draft used to push the snapshot over
   // the storage cap and silently disable recovery for EVERY draft.
@@ -739,10 +746,10 @@ export function discardWorkspaceChatDrafts(tabId) {
     for (const [id] of entry.drafts) {
       tombstones.set(idKey(id), { t: stamp(), writer: writerId });
     }
-    saved.draftTombstones = [
+    saved.draftTombstones = capMeta([
       ...(saved.draftTombstones || []).filter(([entryScope]) => entryScope !== scope),
       ...[...tombstones].map(([key, meta]) => [scope, key === '' ? null : key, meta.t, meta.writer]),
-    ].slice(-128);
+    ]);
     saved.workspaces.delete(scope);
     baselines.delete(scope);
     changed = true;

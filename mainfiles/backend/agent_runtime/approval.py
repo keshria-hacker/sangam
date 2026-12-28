@@ -657,7 +657,64 @@ _SECRET_IN_TEXT_RES = (
                r"|disciplinary[_-]?action|warning[_-]?letter"
                r"|termination[_-]?reason"
                r"|resignation[_-]?reason|notice[_-]?period"
-               r"|appraisal[_-]?rating|pip[_-]?status))([=])"
+               r"|appraisal[_-]?rating|pip[_-]?status"
+               # RAY-C: health/financial query secrets rode
+               # verbatim like pip_status.
+               r"|sugar[_-]?level|haemoglobin|hemoglobin"
+               r"|platelet|wbc[_-]?count|rbc[_-]?count"
+               r"|creatinine|urea|bilirubin|tsh[_-]?level"
+               r"|vitamin[_-]?d|vitamin[_-]?b12|ferritin|esr"
+               r"|crp[_-]?level|hba1c|fasting[_-]?sugar|ppbs"
+               r"|ecg[_-]?report|mri[_-]?report|ct[_-]?scan"
+               r"|xray[_-]?report|ultrasound|biopsy[_-]?report"
+               r"|pathology[_-]?report|discharge[_-]?summary"
+               r"|prescription[_-]?no|pharmacy[_-]?bill"
+               r"|hospital[_-]?bill|surgeon[_-]?name"
+               r"|anaesthesia|anesthesia|ventilator|icu[_-]?bed"
+               r"|ward[_-]?no|bed[_-]?no|ambulance[_-]?no"
+               r"|organ[_-]?type|plasma[_-]?donor"
+               r"|platelet[_-]?donor|bone[_-]?marrow"
+               r"|stem[_-]?cell|ivf[_-]?cycle|delivery[_-]?date"
+               r"|due[_-]?date|menstrual[_-]?cycle|ovulation"
+               r"|menopause|pap[_-]?smear|endoscopy|radiation"
+               r"|immunotherapy|vaccine[_-]?batch"
+               r"|booster[_-]?dose|covid[_-]?status|dengue"
+               r"|malaria|typhoid|jaundice|pneumonia|migraine"
+               r"|vertigo|tinnitus|cataract|glaucoma"
+               r"|hearing[_-]?loss|speech[_-]?therapy"
+               r"|physiotherapy|occupational[_-]?therapy"
+               r"|psychotherapy|counselling|counseling"
+               r"|rehab[_-]?center|deaddiction|suicide[_-]?risk"
+               r"|self[_-]?harm|eating[_-]?disorder"
+               r"|sleep[_-]?apnea|insomnia|narcolepsy"
+               r"|fibromyalgia|arthritis|osteoporosis|gout"
+               r"|hernia|gallstone|appendicitis|pancreatitis"
+               r"|cirrhosis|fatty[_-]?liver|crohn|piles"
+               r"|fissure|fistula|kidney[_-]?stone"
+               r"|gall[_-]?bladder|pituitary|adrenal|cortisol"
+               r"|testosterone|estrogen|progesterone|prolactin"
+               r"|sperm[_-]?count|semen[_-]?analysis"
+               r"|infertility|miscarriage|stillbirth|neonatal"
+               r"|infant[_-]?weight|birth[_-]?weight"
+               r"|vaccination[_-]?due|growth[_-]?chart"
+               r"|developmental[_-]?delay|speech[_-]?delay"
+               r"|learning[_-]?disability|dyslexia|dyscalculia"
+               r"|cerebral[_-]?palsy|down[_-]?syndrome"
+               r"|muscular[_-]?dystrophy|multiple[_-]?sclerosis"
+               r"|motor[_-]?neuron|huntington|cystic[_-]?fibrosis"
+               r"|sickle[_-]?cell|thalassemia|haemophilia"
+               r"|hemophilia|payslip|gratuity[_-]?amount"
+               r"|pension[_-]?amount|annuity[_-]?amount"
+               r"|mutual[_-]?fund|folio[_-]?number"
+               r"|demat[_-]?account|trading[_-]?account"
+               r"|brokerage[_-]?id|btc[_-]?address"
+               r"|eth[_-]?address|sol[_-]?address"
+               r"|usdt[_-]?address|two[_-]?factor|dna[_-]?profile"
+               r"|blood[_-]?sample|tissue[_-]?sample|lab[_-]?id"
+               r"|sample[_-]?id|specimen[_-]?id"
+               r"|accession[_-]?number|pathology[_-]?id"
+               r"|radiology[_-]?id|dicom[_-]?uid|study[_-]?uid"
+               r"))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -964,6 +1021,24 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # bracketed IPv6 host is not a wrap — [ ] only unwrap
         # around an address spelling.
         for _ in range(4):
+            # RAY-C: a labelled destination (href=/src=/
+            # action=/Location:/url:/destination:) and a
+            # fetch/axios call name their destination; prose
+            # mentioning an address stays ordinary (whole
+            # value only).
+            labelled = re.fullmatch(
+                r"(?i)(?:href|src|action|location|url|"
+                r"destination)\s*[:=]\s*(\S+)", text) \
+                or re.fullmatch(
+                    r"(?i)(?:fetch|axios\.(?:get|post)|"
+                    r"requests\.get|httpx\.get)\(\s*"
+                    r"['\"]([^'\"]+)['\"]\s*\)", text) \
+                or re.fullmatch(
+                    r"(?i)(?:fetch|axios\.(?:get|post))\("
+                    r"\s*(\S+?)\s*\)", text)
+            if labelled:
+                text = labelled.group(1).strip()
+                continue
             # RAQ-C: markdown with a title (![img](url "t"),
             # [click](<url> 't')) hid the same way.
             markdown = re.fullmatch(
@@ -1433,6 +1508,22 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"api_url|base_url|image_url|avatar_url|"
                 r"photo_url|file_url|download_url|"
                 r"upload_url|"
+                # RAY-C: any *_url/-url/Url/*_uri/*_href/
+                # *_endpoint landing and returnTo name the
+                # second destination (bare source/ref/origin/
+                # page/path/route/go/proxy/fallback stay
+                # ambiguous/internal, RAX judge).
+                r"[A-Za-z][A-Za-z0-9]*"
+                r"(?:[_-](?:url|uri|href|endpoint)|Url|URI)"
+                r"|returnTo|"
+                # RAY judge: jump_to and bare notify/ping/
+                # whatsapp/telegram/signal/discord/slack/
+                # teams/zoom/meet/mailto/tel/sms params name
+                # the second destination (bare cb/external/
+                # host/login/profile/api/file stay unnamed).
+                r"jump_to|notify|ping|whatsapp|telegram|"
+                r"signal|discord|slack|teams|zoom|meet|"
+                r"mailto|tel|sms|"
                 r"out|jump|rurl|u)"
                 r"=([^&\s\"'<>]+)", value):
             dest = raw
@@ -1703,6 +1794,21 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # repeatedly (a bracketed IPv6 host keeps its
                 # brackets — [ ] only unwrap around ://).
                 for _ in range(4):
+                    # RAY-C: labelled/fetch spellings read
+                    # as the address they name.
+                    labelled = re.fullmatch(
+                        r"(?i)(?:href|src|action|location|"
+                        r"url|destination)\s*[:=]\s*(\S+)",
+                        cleaned) or re.fullmatch(
+                            r"(?i)(?:fetch|axios\.(?:get|post)"
+                            r"|requests\.get|httpx\.get)\(\s*"
+                            r"['\"]([^'\"]+)['\"]\s*\)",
+                            cleaned) or re.fullmatch(
+                            r"(?i)(?:fetch|axios\.(?:get|post))"
+                            r"\(\s*(\S+?)\s*\)", cleaned)
+                    if labelled:
+                        cleaned = labelled.group(1).strip()
+                        continue
                     # RAQ-C: markdown with a title, a
                     # display-name recipient, «…»/“…”/‘…’
                     # and ||…||/==…== wraps read unreadable
@@ -1997,6 +2103,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 _parts[0] == "message":
                             _special = (f"{host}/message/"
                                         f"{_parts[1]}")
+                        elif _parts:
+                            # RAY judge: wa.me/<code> direct
+                            # names its room like the number.
+                            _special = f"{host}/{_parts[0]}"
                 elif _bare_host in ("t.me", "telegram.me",
                               # RAV-C: invite-code hosts name
                               # their room the same way.
@@ -2018,10 +2128,78 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               parsed.path.strip("/").split("/")
                               if p]
                     if len(_parts) > 1 and _parts[0] in (
-                            "invite", "j", "channel"):
+                            "invite", "j", "channel",
+                            # RAY judge: youtube c/user rooms.
+                            "c", "user",
+                            # RAY-C: discord guild/user rooms.
+                            "channels", "users"):
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
                     elif _parts and _parts[0].startswith("@"):
+                        _special = f"{host}/{_parts[0]}"
+                elif _bare_host == "github.com" and len(
+                        [q for q in parsed.path.strip("/")
+                         .split("/") if q]) > 1 and [
+                        q for q in parsed.path.strip("/")
+                        .split("/") if q][0] == "orgs":
+                    # RAY-C: github orgs/<org> names the org,
+                    # not only the "orgs" segment.
+                    _parts = [q for q in
+                              parsed.path.strip("/")
+                              .split("/") if q]
+                    _special = f"{host}/orgs/{_parts[1]}"
+                elif _bare_host in (
+                        # RAY judge: user/room hosts name
+                        # their first segment, or the segment
+                        # after a known prefix (u/users/
+                        # profiles/profile/user/member/@/p/
+                        # wiki User:), like the lists below.
+                        "sourceforge.net", "codeberg.org",
+                        "gitea.com", "npmjs.com", "pypi.org",
+                        "docker.com", "hub.docker.com",
+                        "crates.io", "rubygems.org",
+                        "packagist.org", "nuget.org",
+                        "stackoverflow.com",
+                        "stackexchange.com", "superuser.com",
+                        "serverfault.com", "askubuntu.com",
+                        "hashnode.com", "wordpress.com",
+                        "blogspot.com", "tumblr.com",
+                        "wattpad.com", "goodreads.com",
+                        "trakt.tv", "tidal.com", "deezer.com",
+                        "twitter.com", "linkedin.com",
+                        "notion.so", "figma.com", "canva.com",
+                        "garmin.com", "fitbit.com",
+                        "swiggy.com", "airbnb.com",
+                        "booking.com", "tripadvisor.com",
+                        "shopify.com", "gumroad.com",
+                        "indiegogo.com", "kickstarter.com",
+                        "xbox.com", "playstation.com",
+                        "nintendo.com", "epicgames.com",
+                        "chess.com", "lichess.org",
+                        "jsfiddle.net", "observablehq.com",
+                        "khanacademy.org", "coursera.org",
+                        "udemy.com", "edx.org",
+                        "duolingo.com", "wikipedia.org",
+                        "openstreetmap.org", "komoot.com",
+                        "geocaching.com"):
+                    _parts = [q for q in
+                              parsed.path.strip("/")
+                              .split("/") if q]
+                    if len(_parts) > 1 and _parts[0].lower() \
+                            in ("u", "users", "profiles",
+                                "profile", "user", "member",
+                                "@", "p", "in", "company",
+                                "file", "design", "package",
+                                "project"):
+                        _special = (f"{host}/{_parts[0]}"
+                                    f"/{_parts[1]}")
+                    elif len(_parts) > 1 and \
+                            _parts[0].lower() == "wiki" and \
+                            _parts[1].lower().startswith(
+                                "user:"):
+                        _special = (f"{host}/wiki/"
+                                    f"{_parts[1]}")
+                    elif _parts:
                         _special = f"{host}/{_parts[0]}"
                 elif _bare_host in ("instagram.com", "x.com",
                               "github.com", "gitlab.com",
@@ -2057,7 +2235,21 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               "buymeacoffee.com",
                               "gofundme.com",
                               "change.org",
-                              "notion.site"):
+                              "notion.site",
+                              # RAY-C: user/room hosts name
+                              # their first segment too.
+                              "bitbucket.org", "codepen.io",
+                              "replit.com", "glitch.com",
+                              "huggingface.co", "kaggle.com",
+                              "leetcode.com", "hackerrank.com",
+                              "mixcloud.com", "audiomack.com",
+                              "letterboxd.com",
+                              "deviantart.com", "artstation.com",
+                              "sketchfab.com", "odysee.com",
+                              "dailymotion.com", "zomato.com",
+                              "cal.com", "meetup.com",
+                              "luma.com", "unsplash.com",
+                              "pexels.com", "gamejolt.com"):
                     # RAW judge: the user is the recipient
                     # judged, not only the host.
                     _chan = parsed.path.strip("/").split("/")[0]
@@ -2065,6 +2257,18 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                         _special = f"{host}/{_chan}"
                 elif _bare_host in ("reddit.com",
                               "open.spotify.com",
+                              # RAY-C: prefix/user hosts name
+                              # their second segment too.
+                              "slack.com", "codesandbox.io",
+                              "codeforces.com", "spotify.com",
+                              "genius.com", "last.fm",
+                              "strava.com", "flickr.com",
+                              "steamcommunity.com", "rumble.com",
+                              "ebay.com", "amazon.com",
+                              "eventbrite.com", "itch.io",
+                              "pixabay.com", "alltrails.com",
+                              "untappd.com", "500px.com",
+                              "metacafe.com", "tripadvisor.com",
                               # RAX judge: add/profile/shop
                               # rooms too.
                               "snapchat.com", "bsky.app",
@@ -2074,9 +2278,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     _parts = [p for p in
                               parsed.path.strip("/").split("/")
                               if p]
-                    if len(_parts) > 1 and _parts[0] in (
+                    if len(_parts) > 1 and _parts[0].lower() in (
                             "r", "user", "add", "profile",
-                            "shop"):
+                            "shop",
+                            # RAY-C: team/u/artists/athletes/
+                            # photos/id/c/people/usr/o/members/
+                            # p/channels rooms likewise.
+                            "team", "u", "artists", "athletes",
+                            "photos", "id", "c", "people",
+                            "usr", "o", "members", "p",
+                            "channels", "users"):
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
                 elif _bare_host in ("linkedin.com",
