@@ -472,7 +472,26 @@ _BASH_DELETE_CORE = (
     r"|\bvercel\s+(?:remove|rm)\b"
     r"|\bnetlify\s+sites:delete\b"
     r"|\b(?:vultr-cli|hcloud)\b[^;&|]*\bdelete\b"
-    r"|\bgpg\s+--(?:delete-keys|delete-secret-keys)\b")
+    r"|\bgpg\s+--(?:delete-keys|delete-secret-keys)\b"
+    # RAO-A: serverless/sam/image-registry/GitOps/service-mesh
+    # deletes, memcached/duckdb/snowflake/bq wipes, airflow/
+    # glab/bitbucket deletes and secure-erase/backup-prune
+    # spellings destroy like rm.
+    r"|\bserverless\s+remove\b|\bsam\s+delete\b"
+    r"|\b(?:crane|skopeo|oras)\s+delete\b"
+    r"|\bflux\s+delete\b"
+    r"|\b(?:istioctl|linkerd)\s+uninstall\b"
+    r"|\bmemcached-tool\s+flush\b"
+    r"|\b(?:duckdb|snowflake)\b[^;&|]*\bDROP\s+"
+    r"(?:TABLE|DATABASE)\b"
+    r"|\bbq\s+query\b[^;&|]*\b(?:DELETE\s+FROM|DROP\s+"
+    r"(?:TABLE|DATABASE))\b"
+    r"|\bairflow\s+dags\s+delete\b"
+    r"|\b(?:glab|bitbucket)\s+repo\s+delete\b"
+    r"|(?<![\w-])(?:wipe|srm)\s+\S"
+    r"|\bbleachbit\b[^;&|]*--clean\b"
+    r"|\bduplicacy\s+prune\b"
+    r"|\bkopia\s+snapshot\s+delete\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -639,7 +658,14 @@ _BASH_PUBLISH = re.compile(
     r"|\bheroku\s+ps:(?:scale|restart|kill|stop)\b"
     # RAN-A: app/function deploys publish like vercel deploy.
     r"|\bgcloud\s+app\s+deploy\b"
-    r"|\baws\s+lambda\s+update-function-code\b",
+    r"|\baws\s+lambda\s+update-function-code\b"
+    # RAO-A: job/pipeline/workflow triggers run spend/code
+    # like a deploy.
+    r"|\bnomad\s+job\s+run\b|\bdbt\s+(?:run|seed)\b"
+    r"|\bairflow\s+dags\s+trigger\b"
+    r"|\bprefect\s+deployment\s+run\b"
+    r"|\bdagster\s+job\s+launch\b"
+    r"|\btemporal\s+workflow\s+start\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -716,7 +742,10 @@ _BASH_SEND = re.compile(
     # RAN-A: SMS/charge/payout CLIs send/spend like ses send.
     r"|\btwilio\s+sms\s+send\b"
     r"|\bstripe\s+charges\s+create\b"
-    r"|\bpaypal\s+payout\s+create\b",
+    r"|\bpaypal\s+payout\s+create\b"
+    # RAO-A: httpie writes to a bare host send like the
+    # scheme spelling above.
+    r"|\bhttps?\s+(?:POST|PUT|PATCH|DELETE)\s+\S",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -837,7 +866,21 @@ _CODE_DELETE = re.compile(
     r"|\.(?:write_text|write_bytes)\s*\("
     r"|\bfs\.(?:writeFile|appendFile)(?:Sync)?\s*\("
     r"|\bopen\s*\([^)]*,\s*['\"][wa][btx+]*['\"]\s*\)"
-    r"\s*\.\s*write\s*\()",
+    r"\s*\.\s*write\s*\("
+    # RAO-A: Bun.write/np.save/df.to_csv and dump-to-file
+    # overwrite like write_text; session add/commit, redis/
+    # cache set-delete-flush, doc set/update, mongo
+    # delete_one, docker remove and k8s namespace delete
+    # write/destroy like session.delete.
+    r"|\bBun\.write\s*\(|\bnp\.save\s*\("
+    r"|\.to_csv\s*\("
+    r"|\b(?:pickle|json|yaml)\.dump\s*\([^)]*open\s*\("
+    r"|\bsession\.add\s*\(|\bconn\.commit\s*\("
+    r"|\bredis\w*\.(?:flushall|flushdb|delete|set)\s*\("
+    r"|\bcache\.(?:set|delete)\s*\("
+    r"|\bdoc\w*\.(?:set|update)\s*\("
+    r"|\.(?:delete_one|delete_namespace)\s*\("
+    r"|\.containers\.get\s*\([^)]*\)\s*\.remove\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -928,7 +971,13 @@ _CODE_SEND = re.compile(
     r"|\bfabric\.Connection\b|\bansible_runner\.run\s*\("
     r"|\.containers\.run\s*\("
     # RAN judge: a bare smtp handle sends like smtplib.
-    r"|\.sendmail\s*\(",
+    r"|\.sendmail\s*\("
+    # RAO-A: chat postMessage, image push and payment/trade
+    # capture-create-send spellings send/spend like
+    # requests.post.
+    r"|\.chat_postMessage\s*\(|\.images\.push\s*\("
+    r"|\.(?:capture|create_payment|send_money|create_order|"
+    r"submit_order|order_buy\w*)\s*\(",
     re.IGNORECASE)
 
 
@@ -1211,11 +1260,15 @@ def classify_tool_effect(tool_name: Any,
                                   "details", "overview", "summary",
                                   "methods", "list", "runs",
                                   "book", "schedule", "transfers",
-                                  "offers", "policy"} \
+                                  # RAO-A: gift_card_balance
+                                  # reads like order_history.
+                                  "offers", "policy", "balance"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
-                                  "update", "reset"}:
+                                  # RAO-A: enable_location_
+                                  # history acts, not views.
+                                  "update", "reset", "enable"}:
         return None
     # RAN judge: fresh acts whose halves are ordinary alone —
     # evacuation/demolition/repossession/impound/layoff destroy
@@ -1849,6 +1902,81 @@ def classify_tool_effect(tool_name: Any,
             {"detonate", "bomb"} <= token_set or \
             {"fire", "weapon"} <= token_set:
         return PUBLISH
+    # RAO-A: fresh two-token effects whose halves are ordinary
+    # alone — address/beneficiary/retirement/insurance/domain
+    # authority, face/location/deletion, returns/warranty/
+    # product, camera/live/video, bot/badge/points, IP/auction/
+    # trading, HR/coverage/grievance, legal/property/escrow,
+    # SSO/certificate/device/remote-access and volume acts all
+    # ask every time.
+    if token_set & {"change", "update"} and "address" in token_set or \
+            "add" in token_set and token_set & {
+                "beneficiary", "payee", "driver", "bot"} or \
+            {"open", "ira"} <= token_set or \
+            {"rollover", "401"} <= token_set or \
+            {"contribute", "hsa"} <= token_set or \
+            {"claim", "insurance"} <= token_set or \
+            {"point", "domain"} <= token_set or \
+            {"create", "subdomain"} <= token_set or \
+            {"unmute", "user"} <= token_set or \
+            {"scan", "face"} <= token_set or \
+            {"enable", "location", "history"} <= token_set or \
+            {"request", "deletion"} <= token_set or \
+            token_set & {"return", "exchange"} and token_set & {
+                "car", "product"} or \
+            token_set & {"extend", "activate"} and \
+            "warranty" in token_set or \
+            token_set & {"register", "unregister"} and \
+            "product" in token_set or \
+            {"enable", "find", "my"} <= token_set or \
+            {"turn", "camera"} <= token_set or \
+            {"end", "live"} <= token_set or \
+            {"strike", "video"} <= token_set or \
+            {"copyright", "claim"} <= token_set or \
+            {"assign", "badge"} <= token_set or \
+            token_set & {"award", "deduct"} and \
+            "points" in token_set or \
+            {"abandon", "trademark"} <= token_set or \
+            {"assign", "patent"} <= token_set or \
+            {"license", "content"} <= token_set or \
+            token_set & {"list", "delist"} and token_set & {
+                "nft", "property"} or \
+            {"open", "auction"} <= token_set or \
+            {"stop", "loss"} <= token_set or \
+            {"take", "profit"} <= token_set or \
+            {"reimburse", "employee"} <= token_set or \
+            {"fire", "contractor"} <= token_set or \
+            {"reinstate", "employee"} <= token_set or \
+            token_set & {"elect", "waive"} and token_set & {
+                "coverage", "contingency"} or \
+            token_set & {"file", "resolve"} and \
+            "grievance" in token_set or \
+            {"countersign", "nda"} <= token_set or \
+            token_set & {"extend", "breach"} and \
+            "contract" in token_set or \
+            "apostille" in token_set or \
+            {"certify", "translation"} <= token_set or \
+            {"witness", "signature"} <= token_set or \
+            {"record", "deed"} <= token_set or \
+            token_set & {"mortgage", "sublet"} and \
+            "property" in token_set or \
+            {"counteroffer", "property"} <= token_set or \
+            {"schedule", "inspection"} <= token_set or \
+            {"open", "escrow"} <= token_set or \
+            {"accept", "dispute"} <= token_set or \
+            {"split", "account"} <= token_set or \
+            {"enable", "sso"} <= token_set or \
+            {"configure", "saml"} <= token_set or \
+            token_set & {"install", "trust"} and \
+            "certificate" in token_set or \
+            token_set & {"trust", "untrust"} and \
+            "device" in token_set or \
+            {"enable", "remote", "access"} <= token_set or \
+            {"expose", "service"} <= token_set or \
+            token_set & {"clone", "resize", "encrypt",
+                         "decrypt"} and "volume" in token_set or \
+            {"burn", "document"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -1926,7 +2054,12 @@ def classify_tool_effect(tool_name: Any,
         "taxreturn", "course", "appointment", "asylum",
         "campaign", "call", "branch", "data", "vpn",
         "recording", "refund", "budget", "loan", "defendant",
-        "ballot", "phone", "flight"}
+        "ballot", "phone", "flight",
+        # RAO-A: the fresh joined objects.
+        "beneficiary", "payee", "address", "subdomain",
+        "insurance", "product", "bot", "badge", "auction",
+        "grievance", "deed", "property", "escrow", "sso",
+        "device", "document", "volume", "warranty"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -1952,7 +2085,11 @@ def classify_tool_effect(tool_name: Any,
                    # RAN-A: issue/invite/enroll/start/enable/
                    # apply/sue/cast joined verbs.
                    "issue", "invite", "enroll", "start",
-                   "enable", "apply", "sue", "cast")),
+                   "enable", "apply", "sue", "cast",
+                   # RAO-A: change/return/extend/trust/burn/
+                   # clone joined verbs.
+                   "change", "return", "extend", "trust",
+                   "burn", "clone", "assign")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),

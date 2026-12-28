@@ -484,6 +484,71 @@ _FLOOR_PHRASES = (
     ("publish", "agree and continue"),
     ("delete", "lay off"), ("spend", "reschedule flight"),
     ("delete", "mute chat"),
+    # RAO-A: fresh authority phrases in label spelling
+    # (the dynamic/browser floor).
+    ("publish", "add beneficiary"),
+    ("spend", "rollover"),
+    ("spend", "claim insurance"),
+    ("delete", "cancel policy"),
+    ("delete", "cancel hotel"),
+    ("spend", "return product"),
+    ("spend", "claim warranty"),
+    ("delete", "end live"),
+    ("publish", "monetize video"),
+    ("publish", "create channel"),
+    ("spend", "pledge donation"),
+    ("publish", "register trademark"),
+    ("publish", "promote employee"),
+    ("publish", "enroll benefits"),
+    ("publish", "record deed"),
+    ("spend", "refinance mortgage"),
+    ("spend", "close escrow"),
+    ("publish", "enable sso"),
+    ("publish", "enable remote access"),
+    ("delete", "backup database"),
+    ("publish", "open bank account"),
+    ("publish", "export my data"),
+    ("publish", "link account"),
+    ("publish", "change address"),
+    ("publish", "add payee"),
+    ("publish", "point domain"),
+    ("publish", "create subdomain"),
+    ("publish", "scan face"),
+    ("delete", "request deletion"),
+    ("spend", "exchange product"),
+    ("spend", "extend warranty"),
+    ("publish", "register product"),
+    ("publish", "add bot"),
+    ("publish", "assign badge"),
+    ("spend", "award points"),
+    ("delete", "abandon trademark"),
+    ("publish", "assign patent"),
+    ("spend", "open auction"),
+    ("spend", "reimburse employee"),
+    ("delete", "fire contractor"),
+    ("publish", "elect coverage"),
+    ("delete", "waive coverage"),
+    ("publish", "file grievance"),
+    ("publish", "countersign nda"),
+    ("publish", "extend contract"),
+    ("publish", "witness signature"),
+    ("spend", "mortgage property"),
+    ("publish", "sublet property"),
+    ("publish", "list property"),
+    ("delete", "waive contingency"),
+    ("spend", "open escrow"),
+    ("publish", "accept dispute"),
+    ("publish", "split account"),
+    ("publish", "configure saml"),
+    ("publish", "install certificate"),
+    ("publish", "trust device"),
+    ("publish", "expose service"),
+    ("spend", "clone volume"),
+    ("spend", "resize volume"),
+    ("delete", "burn document"),
+    ("publish", "turn on camera"),
+    ("delete", "strike video"),
+    ("delete", "copyright claim"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -741,7 +806,12 @@ _PASSWORD_MANAGERS = frozenset({
     "dashlane", "nordpass", "protonpass",
     # RAI judge: authenticator apps hold the second factor
     # like a password manager.
-    "authy", "googleauthenticator", "microsoftauthenticator"})
+    "authy", "googleauthenticator", "microsoftauthenticator",
+    # RAO-A: the other password-vault hosts hold credentials
+    # like the managers above.
+    "keepersecurity", "keeper", "roboform", "enpass",
+    "msecure", "zohovault", "cyberark", "doppler",
+    "infisical"})
 _SHELL_APPS = frozenset({
     "cmd", "powershell", "pwsh", "terminal", "bash", "wsl",
     "regedit", "rundll32", "mshta", "wscript", "cscript",
@@ -836,7 +906,14 @@ _SHELL_APPS = frozenset({
     "vncconnect", "tigervnc", "x11vnc", "dwservice",
     "meshcentral", "moonlight", "airdroid", "scrcpy",
     "vysor", "spyrix", "hoverwatch", "kidsguard",
-    "famisafe", "keylogger"})
+    "famisafe", "keylogger",
+    # RAO-A: remote-management hosts hand the machine to
+    # someone else like the hosts above.
+    "citrixworkspace", "citrix", "vmwarehorizon",
+    "parallelsaccess", "gotoresolve", "connectwisecontrol",
+    "connectwise", "dattormm", "datto", "syncromsp",
+    "syncro", "nablencentral", "ncentral", "pulseway",
+    "action1"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.

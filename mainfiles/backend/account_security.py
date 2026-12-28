@@ -951,6 +951,13 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
     # scaffold) are not, so this one is method-aware.
     if method == "DELETE" and re.match(r"^/skills/[^/]+$", rel):
         return False
+    # RAO-A: deleting an automation/workflow/eval suite is
+    # destructive attestation/armed-work removal the paired
+    # floor already refuses; creating/editing stays ordinary
+    # admin-lite (born off, send steps ack-bound).
+    if method == "DELETE" and re.match(
+            r"^/(automations|workflows|eval-suites)/[^/]+$", rel):
+        return False
 
     # P7-4 ONE SANGAM KEY gateway (/v1 at the app root, not /api):
     # deliberate scope rules — a read-bearing scope may list models,

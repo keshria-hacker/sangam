@@ -1,5 +1,54 @@
 # Sangam changelog
 
+- Round AO lane A (2026-12-28, local `rao/a` only, base
+  `4c31cbe0d`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): controller/agent/browser/
+  MCP/model/file safety, fresh variants fixed failing-first
+  — dynamic tools (address/beneficiary/payee, IRA/401k/HSA,
+  insurance claim/driver, domain point/subdomain, unmute,
+  face scan, location history, deletion request, returns/
+  warranty/product, Find My, camera, end-live/strike-video/
+  copyright-claim, bot/badge/points, trademark/patent/
+  content licence, NFT list/delist, auction, stop-loss/
+  take-profit, HR/coverage/grievance, NDA/contract/
+  apostille/translation/witness/deed, property/escrow/
+  dispute, account split, SSO/SAML, certificate/device
+  trust, remote access, service expose, volume acts, burn
+  document, plus joined spellings) ask every time, noun
+  views stay reads (gift_card_balance read again); shell
+  (serverless/sam/crane/skopeo/oras/flux/istioctl/linkerd
+  deletes, nomad/dbt/airflow/prefect/dagster/temporal runs,
+  memcached/duckdb/snowflake/bq wipes, httpie bare-host
+  writes, glab/bitbucket repo delete, wipe/srm/bleachbit/
+  duplicacy/kopia) and code (Bun.write/np.save/to_csv/
+  dump-to-file, session add/commit, redis/cache writes,
+  doc set/update, delete_one/namespace, slack postMessage,
+  image push, payment/trade capture-create-send) ask;
+  browser/computer labels aligned (same families, Property
+  list stays a view), remote-management and password-vault
+  hosts refused; MCP joined/identity/financial/provider
+  query keys and sbt/ant/catalina/JDK/JRE/credential-pointer
+  env refused, space/provider/identity/key-material display
+  labels scrubbed; a PAT no longer DELETEs an automation/
+  workflow/eval suite (create/edit stays ordinary, born
+  off); restore quarantines filesFastSearch/emailFastSearch
+  indexing opt-ins (default-on switches stay); secret
+  predicate covers yarn/pnpm/bun, consul/nomad/etcd/redis/
+  snowflake/dbt/airflow/dagster/twilio/square stores,
+  service-account/gcp keys, credential JSON, keychain/
+  keyring/vault/authenticator/saml/oidc/oauth stores and
+  token text files; Auto knows kobold-cpp/textgen-webui/
+  llama-cpp-python/jan-ai/*-local engines and piper/coqui/
+  xtts/stable-diffusion as local, csv/presentation/
+  screenshot/photo/voice/speech parts add their need.
+  Stale RAJ-A write_text pin re-pinned to the RAN-judge
+  floor. test_rao_a 9 failed-first then passed; neighbours
+  (ran_a/ran_judge/rak_a/raj_a/rac_c/mcp/auto-routing/
+  restore/effect-kernel/computer/account-security/
+  permission-matrix) 149 passed isolated in total.
+  Windows/live provider/phone/screen-reader untested;
+  gate not passed, not perfect.
+
 - Round AN seam (2026-12-28, local only, no file/push/merge):
   lanes A-F + independent judge merged serially into
   ran/seam; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched.

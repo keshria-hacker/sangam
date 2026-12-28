@@ -1,5 +1,20 @@
 # Sangam — current state (single source of truth)
 
+Round AO lane A (2026-12-28, local `rao/a`, base RAN seam
+4c31cbe0d; no file/push/merge; blocked rai-d/raj-c/ral-a/
+ral-b/ram-c untouched): controller/agent/browser/MCP/
+model/file safety fresh variants fixed failing-first
+(address/beneficiary/retirement/insurance/domain/face/
+location/returns/warranty/camera/video/bot/badge/IP/
+auction/trading/HR/legal/property/escrow/SSO/certificate/
+device/volume dynamic + joined, shell/code spellings,
+label alignment, remote-management/password-vault refusal,
+MCP keys/env/display, PAT automation/workflow/eval-suite
+delete refused, restore indexing opt-ins, secret stores,
+Auto local/needs); test_rao_a 9 passed, neighbours 149
+passed isolated in total. Details in CHANGELOG. Gate not
+passed, not perfect.
+
 Updated 2026-12-28 (Round AN seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c

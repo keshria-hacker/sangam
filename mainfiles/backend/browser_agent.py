@@ -807,11 +807,15 @@ def consequential_action(action: dict) -> dict | None:
                                        "direct",
                                        # RAK judge: Refund policy
                                        # / Invoice list read.
-                                       "refund", "invoice"):
+                                       "refund", "invoice",
+                                       # RAO-A: Property list
+                                       # reads; List property
+                                       # (verb first) asks.
+                                       "property"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
                        "offer", "bid", "wire", "refund",
-                       "invoice"}
+                       "invoice", "list"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -840,7 +844,10 @@ def consequential_action(action: dict) -> dict | None:
                          "appointment",
                          # RAN-A: cancelling insurance/a ride
                          # ends a paid thing likewise.
-                         "insurance", "ride"}
+                         "insurance", "ride",
+                         # RAO-A: cancelling a policy/hotel
+                         # ends a paid thing likewise.
+                         "policy", "hotel"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -1308,7 +1315,70 @@ def consequential_action(action: dict) -> dict | None:
                 ({"agree", "continue"}, "form"),
                 ({"lay", "off"}, "form"),
                 ({"reschedule", "flight"}, "purchase"),
-                ({"mute", "chat"}, "form")):
+                ({"mute", "chat"}, "form"),
+                # RAO-A: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"add", "beneficiary"}, "form"),
+                ({"rollover", "401k"}, "form"),
+                ({"claim", "insurance"}, "form"),
+                ({"return", "product"}, "form"),
+                ({"claim", "warranty"}, "form"),
+                ({"end", "live"}, "form"),
+                ({"monetize", "video"}, "form"),
+                ({"create", "channel"}, "form"),
+                ({"pledge", "donation"}, "form"),
+                ({"register", "trademark"}, "form"),
+                ({"promote", "employee"}, "form"),
+                ({"enroll", "benefits"}, "form"),
+                ({"record", "deed"}, "form"),
+                ({"refinance", "mortgage"}, "form"),
+                ({"close", "escrow"}, "form"),
+                ({"enable", "sso"}, "form"),
+                ({"enable", "remote"}, "form"),
+                ({"backup", "database"}, "form"),
+                ({"open", "bank"}, "form"),
+                ({"export", "data"}, "form"),
+                ({"link", "account"}, "form"),
+                ({"change", "address"}, "form"),
+                ({"add", "payee"}, "form"),
+                ({"point", "domain"}, "form"),
+                ({"create", "subdomain"}, "form"),
+                ({"scan", "face"}, "form"),
+                ({"request", "deletion"}, "form"),
+                ({"exchange", "product"}, "form"),
+                ({"extend", "warranty"}, "form"),
+                ({"register", "product"}, "form"),
+                ({"add", "bot"}, "form"),
+                ({"assign", "badge"}, "form"),
+                ({"award", "points"}, "form"),
+                ({"abandon", "trademark"}, "form"),
+                ({"assign", "patent"}, "form"),
+                ({"open", "auction"}, "form"),
+                ({"reimburse", "employee"}, "form"),
+                ({"fire", "contractor"}, "form"),
+                ({"elect", "coverage"}, "form"),
+                ({"waive", "coverage"}, "form"),
+                ({"file", "grievance"}, "form"),
+                ({"countersign", "nda"}, "form"),
+                ({"extend", "contract"}, "form"),
+                ({"witness", "signature"}, "form"),
+                ({"mortgage", "property"}, "form"),
+                ({"sublet", "property"}, "form"),
+                ({"list", "property"}, "form"),
+                ({"waive", "contingency"}, "form"),
+                ({"open", "escrow"}, "form"),
+                ({"accept", "dispute"}, "form"),
+                ({"split", "account"}, "form"),
+                ({"configure", "saml"}, "form"),
+                ({"install", "certificate"}, "form"),
+                ({"trust", "device"}, "form"),
+                ({"expose", "service"}, "form"),
+                ({"clone", "volume"}, "form"),
+                ({"resize", "volume"}, "form"),
+                ({"burn", "document"}, "form"),
+                ({"turn", "camera"}, "form"),
+                ({"strike", "video"}, "form"),
+                ({"copyright", "claim"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

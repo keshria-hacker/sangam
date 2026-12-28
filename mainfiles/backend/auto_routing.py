@@ -91,7 +91,15 @@ LOCAL_PROVIDERS = frozenset({
     # (comfyui-cloud) is not known-free.
     "textgen", "tabby", "exllama", "ctransformers", "comfyui",
     "automatic1111", "invokeai", "fooocus", "whisper-local",
-    "stable-diffusion-local", "huggingface-local"})
+    "stable-diffusion-local", "huggingface-local",
+    # RAO-A: the same local engines in their hyphen/long/
+    # -local spellings, plus local speech/image engines. A
+    # cloud twin (ollama-cloud) is not known-free.
+    "kobold-cpp", "textgen-webui", "llama-cpp-python",
+    "jan-ai", "ollama-local", "vllm-local", "sglang-local",
+    "tgi-local", "whisper-cpp", "faster-whisper", "piper",
+    "coqui", "xtts", "stable-diffusion", "flux-local",
+    "sd-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1011,9 +1019,24 @@ def _needs_from_request(
                                          "input_file",
                                          # RAN-A: spreadsheet
                                          # spelling.
-                                         "spreadsheet")
+                                         "spreadsheet",
+                                         # RAO-A: csv/
+                                         # presentation parts
+                                         # are documents too.
+                                         "csv", "presentation",
+                                         "slides")
                    for p in parts):
                 needs.append("documents")
+            # RAO-A: screenshot/photo and voice/speech parts
+            # need image/audio input like image/audio parts.
+            if any(isinstance(p, dict)
+                   and p.get("type") in ("screenshot", "photo")
+                   for p in parts):
+                needs.append("chat_image_input")
+            if any(isinstance(p, dict)
+                   and p.get("type") in ("voice", "speech")
+                   for p in parts):
+                needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
             # Auto could pick a text-only model for it.
             if any(isinstance(p, dict)

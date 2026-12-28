@@ -539,7 +539,12 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 ("autoWebSearchEnabled", "auto_web_search_off"),
                 ("pixelRagEnabled", "pixel_rag_off"),
                 ("voiceAutoSpeak", "voice_auto_speak_off"),
-                ("voiceAutoSend", "voice_auto_send_off")):
+                ("voiceAutoSend", "voice_auto_send_off"),
+                # RAO-A: file/mail fast-search indexing is a
+                # default-off opt-in consent switch too.
+                # Default-on memory/voice switches stay.
+                ("filesFastSearch", "files_fast_search_off"),
+                ("emailFastSearch", "email_fast_search_off")):
             if blob.get(key) is True:
                 blob[key] = False
                 counts[count_key] = counts.get(count_key, 0) + 1
@@ -772,6 +777,8 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "pixel_rag_off": "screenshot page reading switched off",
         "voice_auto_speak_off": "voice auto-speak switched off",
         "voice_auto_send_off": "voice auto-send switched off",
+        "files_fast_search_off": "file indexing switched off",
+        "email_fast_search_off": "mail indexing switched off",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]
