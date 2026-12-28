@@ -233,7 +233,7 @@ def clean_pair_code(presented: str | None) -> str:
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
                                            # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) \
@@ -286,7 +286,7 @@ def clean_pair_code(presented: str | None) -> str:
         # RAX-B: connection-pin / connect-otp / qr-otp.
         r"|connection\s+pin|connect\s+otp|qr\s+otp"
         r"|mobile\s+otp"  # RAX judge
-        r"|pair\s+pin|sync\s+(?:pin|code)"  # RAY-B
+        r"|pair\s+pin|sync\s+(?:pin|code|otp)"  # RAY-B/judge
         # RAQ judge: sms/email/login/sign-in code labels.
         r"|sms\s+code|email\s+code|login\s+code"
         r"|sign-?in\s+code"

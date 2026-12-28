@@ -206,7 +206,18 @@ def validate_entry(kind: object, title: object, amount: object,
               "place address": "place",
               "remind me": "reminder",
               "reminder note": "reminder",
-              "to remember": "reminder"}.get(kind_s, kind_s)
+              "to remember": "reminder",
+              # RAY judge: credited/received money,
+              # favourite/favorite place (singular),
+              # remind, checkup and medical are those
+              # kinds ("payment" could be in or out).
+              "credited": "income",
+              "received money": "income",
+              "favourite place": "place",
+              "favorite place": "place",
+              "remind": "reminder",
+              "checkup": "health",
+              "medical": "health"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):

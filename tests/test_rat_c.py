@@ -54,7 +54,9 @@ Triaged rejects (not breaks, pinned or left alone):
 - Bare location (a destination key; gps/home/work location
   hide), internal_id (bookkeeping), example.py/app.py/
   main.py/x/it fix-verify names (real filenames), a
-  Sangam*/SangamBot robots token (a different crawler),
+  SangamBot robots token (a different crawler; Sangam*
+  names this crawler since RAX-C — RAY judge corrected
+  the stale delay pin below to match),
   "5 ~ comment" delay (ambiguous spelling).
 - Batch spellings a server may answer differently
   (jsessionid path param, utm query, %20 vs space in a
@@ -336,8 +338,12 @@ def test_robots_group_and_delay_spellings():
     # A different crawler's group is not ours.
     assert robots_crawl_delay(
         "User-agent: SangamBot\nCrawl-delay: 7\n") is None
+    # RAY judge triage: RAX-C made Sangam* name this
+    # crawler for Disallow, so its stated delay applies
+    # too (the old None pin was stale); SangamBot above
+    # stays a different crawler.
     assert robots_crawl_delay(
-        "User-agent: Sangam*\nCrawl-delay: 7\n") is None
+        "User-agent: Sangam*\nCrawl-delay: 7\n") == 7.0
     # Duplicate applicable groups take the largest delay.
     txt = ("User-agent: Sangam\nCrawl-delay: 9\n\n"
            "User-agent: Sangam\nCrawl-delay: 7\n")

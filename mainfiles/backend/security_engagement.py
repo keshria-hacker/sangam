@@ -327,6 +327,16 @@ def fix_verification_record(*, before_validated: int,
             "", text)
         text = re.sub(r"\s*[✓✔✅\u2611]\ufe0f?$", "", text)
         text = re.sub(r"^and\s+", "", text, flags=re.IGNORECASE)
+        # RAY judge: "fixed/DONE/FIXED <file>" and a
+        # "[fixed]/(fixed) <file>" prefix are state, not
+        # which file ("(todo)/(pending)/(wip)/(draft)/
+        # (test)/(v2)/(copy)/(old)/(backup)" stay).
+        text = re.sub(
+            r"^(?:fixed|done)\s+(?=[\w./\\-])", "",
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^[\(\[]\s*(?:fixed|done)\s*[\)\]]\s+",
+            "", text, flags=re.IGNORECASE)
         # RAL-C: angle-bracketed, parenthesised and
         # markdown-linked pastes name the same file.
         # RAQ-C: image markdown and markdown with a title
@@ -469,7 +479,7 @@ def fix_verification_record(*, before_validated: int,
             r"after\s+fix|ok|pass|passing|passed|clean|"
             r"green|approved|accepted|confirmed|complete|"
             r"completed|finished|ready|main|master|"
-            r"develop|"
+            r"develop|development|"
             # RAX judge: merged/deployed/live/prod/dev/
             # staging/tested state likewise.
             r"merged|deployed|live|prod|production|dev|"
@@ -480,7 +490,7 @@ def fix_verification_record(*, before_validated: int,
             r"\d{4}-\d{2}-\d{2})\s*[\)\]\}]"
             r"|[\(\[\{]\s*(?:commit\s+[0-9a-f]{7,40}"
             r"|branch\s*:\s*[^\]\)\}]+)\s*[\)\]\}]"
-            r"|[-–—:|#;,]\s*(?:modified|fixed|updated|changed|"
+            r"|(?:[-–—:|#;,]|//)\s*(?:modified|fixed|updated|changed|"
             r"edited|checked|verified|done|patched|"
             r"resolved|reviewed|rechecked|merged|deployed|"
             r"live|prod|production|dev|staging|tested|"

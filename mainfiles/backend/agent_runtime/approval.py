@@ -1516,6 +1516,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"[A-Za-z][A-Za-z0-9]*"
                 r"(?:[_-](?:url|uri|href|endpoint)|Url|URI)"
                 r"|returnTo|"
+                # RAY judge: jump_to and bare notify/ping/
+                # whatsapp/telegram/signal/discord/slack/
+                # teams/zoom/meet/mailto/tel/sms params name
+                # the second destination (bare cb/external/
+                # host/login/profile/api/file stay unnamed).
+                r"jump_to|notify|ping|whatsapp|telegram|"
+                r"signal|discord|slack|teams|zoom|meet|"
+                r"mailto|tel|sms|"
                 r"out|jump|rurl|u)"
                 r"=([^&\s\"'<>]+)", value):
             dest = raw
@@ -2095,6 +2103,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 _parts[0] == "message":
                             _special = (f"{host}/message/"
                                         f"{_parts[1]}")
+                        elif _parts:
+                            # RAY judge: wa.me/<code> direct
+                            # names its room like the number.
+                            _special = f"{host}/{_parts[0]}"
                 elif _bare_host in ("t.me", "telegram.me",
                               # RAV-C: invite-code hosts name
                               # their room the same way.
@@ -2117,6 +2129,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               if p]
                     if len(_parts) > 1 and _parts[0] in (
                             "invite", "j", "channel",
+                            # RAY judge: youtube c/user rooms.
+                            "c", "user",
                             # RAY-C: discord guild/user rooms.
                             "channels", "users"):
                         _special = (f"{host}/{_parts[0]}"
@@ -2134,6 +2148,59 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               parsed.path.strip("/")
                               .split("/") if q]
                     _special = f"{host}/orgs/{_parts[1]}"
+                elif _bare_host in (
+                        # RAY judge: user/room hosts name
+                        # their first segment, or the segment
+                        # after a known prefix (u/users/
+                        # profiles/profile/user/member/@/p/
+                        # wiki User:), like the lists below.
+                        "sourceforge.net", "codeberg.org",
+                        "gitea.com", "npmjs.com", "pypi.org",
+                        "docker.com", "hub.docker.com",
+                        "crates.io", "rubygems.org",
+                        "packagist.org", "nuget.org",
+                        "stackoverflow.com",
+                        "stackexchange.com", "superuser.com",
+                        "serverfault.com", "askubuntu.com",
+                        "hashnode.com", "wordpress.com",
+                        "blogspot.com", "tumblr.com",
+                        "wattpad.com", "goodreads.com",
+                        "trakt.tv", "tidal.com", "deezer.com",
+                        "twitter.com", "linkedin.com",
+                        "notion.so", "figma.com", "canva.com",
+                        "garmin.com", "fitbit.com",
+                        "swiggy.com", "airbnb.com",
+                        "booking.com", "tripadvisor.com",
+                        "shopify.com", "gumroad.com",
+                        "indiegogo.com", "kickstarter.com",
+                        "xbox.com", "playstation.com",
+                        "nintendo.com", "epicgames.com",
+                        "chess.com", "lichess.org",
+                        "jsfiddle.net", "observablehq.com",
+                        "khanacademy.org", "coursera.org",
+                        "udemy.com", "edx.org",
+                        "duolingo.com", "wikipedia.org",
+                        "openstreetmap.org", "komoot.com",
+                        "geocaching.com"):
+                    _parts = [q for q in
+                              parsed.path.strip("/")
+                              .split("/") if q]
+                    if len(_parts) > 1 and _parts[0].lower() \
+                            in ("u", "users", "profiles",
+                                "profile", "user", "member",
+                                "@", "p", "in", "company",
+                                "file", "design", "package",
+                                "project"):
+                        _special = (f"{host}/{_parts[0]}"
+                                    f"/{_parts[1]}")
+                    elif len(_parts) > 1 and \
+                            _parts[0].lower() == "wiki" and \
+                            _parts[1].lower().startswith(
+                                "user:"):
+                        _special = (f"{host}/wiki/"
+                                    f"{_parts[1]}")
+                    elif _parts:
+                        _special = f"{host}/{_parts[0]}"
                 elif _bare_host in ("instagram.com", "x.com",
                               "github.com", "gitlab.com",
                               "twitch.tv",

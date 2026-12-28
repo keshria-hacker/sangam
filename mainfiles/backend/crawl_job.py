@@ -583,6 +583,10 @@ def _parse_robots_groups(
                     # "5 per request", "5/request" and
                     # "5 seconds!" state the same pause.
                     rf"(?:\+|\s+or\s+more(?:\s+seconds?)?"
+                    # RAY judge: "5 or slower/plus/and up/
+                    # onwards" state the same pause.
+                    rf"|\s+or\s+slower|\s+plus|\s+and\s+up"
+                    rf"|\s+onwards"
                     rf"|\s+minimum(?:\s+seconds?)?|/page"
                     rf"|\s+per\s+page|\s+per\s+request"
                     rf"|/request|!"
@@ -653,6 +657,10 @@ def _parse_robots_groups(
                         # RAX judge: min/no-less-than/once-
                         # every/delay/wait-for/pause prefixes.
                         rf"|min|no\s+less\s+than|once\s+every"
+                        # RAY judge: "no more than 5" / "not
+                        # less than 5" state the pause.
+                        rf"|no\s+more\s+than"
+                        rf"|not\s+less\s+than"
                         rf"|delay|wait\s+for|pause"
                         rf"|roughly|max|maximum"
                         rf"|at\s+most)\s*"
@@ -685,18 +693,24 @@ def _parse_robots_groups(
                     # Crawl-delay ("5 per minute") states
                     # the same pause as Request-rate.
                     rate = re.match(
-                        rf"[\"']?\+?{number}\s*"
-                        rf"(?:requests?\s*)?(?:per|/)\s*"
+                        # RAY judge: "12 req per min", "1
+                        # every 5 seconds" and "one per/every
+                        # 5 seconds" state the same rate
+                        # ("5/10" stays refused).
+                        rf"[\"']?\+?(?:{number}|(one))\s*"
+                        rf"(?:requests?|reqs?)?\s*"
+                        rf"(?:per|every|/)\s*"
                         rf"(?:\+?{number}\s*)?{unit}"
                         rf"\.?;?[\"']?$",
                         value.strip().lower())
-                    if rate and rate.group(3):
+                    if rate and rate.group(4):
                         _count = float(
-                            rate.group(1).replace(",", "."))
+                            (rate.group(1) or "1")
+                            .replace(",", "."))
                         _period = float(
-                            (rate.group(2) or "1")
+                            (rate.group(3) or "1")
                             .replace(",", ".")) \
-                            * unit_seconds[rate.group(3)]
+                            * unit_seconds[rate.group(4)]
                         if _count > 0:
                             delay = max(delay,
                                         _period / _count)

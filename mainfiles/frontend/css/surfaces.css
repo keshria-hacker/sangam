@@ -4494,3 +4494,10 @@ label:has(>input[data-channel-event]),
 .hub-goal-title,.hub-goal-link{min-width:44px}}
 @media (max-width:760px){
   .lib-section,.kn-section{padding:var(--space-7);}}
+
+/* RAY judge: pressed btn-secondary toggles (diagram type,
+   poster grid, knowledge view, polish focus, revision
+   decide) had no visual pressed state — the FIX11 inset
+   line names the pressed toggle in every theme. */
+.btn-secondary[aria-pressed="true"]{
+  box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}

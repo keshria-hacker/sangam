@@ -1,5 +1,64 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AY judge, local `ray/judge`,
+seam `fb6c1afeb`; no file/push/merge): fresh benign
+stranger variants fixed failing-first (test_ray_judge 10
+failed/1 passed first, then 11 passed; RAY A-F + RAX
+judge/B/C/D/E/F + RAT-C + RAW/RAV judge + fix11/fix3
+neighbours 153 passed isolated, scratch
+`/dev/shm/sangam-ray-judge`) — dingbat paste wraps
+(❲❳ ❬❭ ❨❩ ❪❫) and plain login/reset/key/gateway/folder/
+otp/pair labels on every beginner surface with page
+mirrors (money PINs and father/shop/company name stay
+out); RAY-F settings guides the B+F seam merge dropped
+restored whole (assignment/viva, carpenter/painter/maid/
+shifting, jewellery/gift/flowers/cake, lawyer/contract/
+registry) plus honest neet/jee, police/army bharti,
+anganwadi/asha, cbse/board result, helpline/customer
+care, eclipse, neft/imps/rtgs, ppf/nps calculator,
+shorts/reel guides (no filing/paying/live data);
+automation office/school-days, en-dash mon–fri, sat-sun,
+weekend, all-week, 7-days, curly o’clock, a.m., morning
+triggers and briefing/agent/backup action + section
+spellings, all born off, 9am IST exactly 03:30 UTC, run
+refused (daily-except-sunday, check-for-updates, news,
+new-emails sections stay refused); calendar each-quarter/
+only-weekdays/weekends/office/school-days and life
+credited/received-money/favourite-place/remind/checkup/
+medical kinds (payment and bare only/just amounts stay
+refused); email draft name-mark recipients stored plain,
+never auto-sent; quick-notes/knowledge exports refuse
+{detail} error replies instead of saving them; kept-link
+magic/invite/reset/verify/login/signin-link, pairing/
+pair/link/connect/sync/delivery/pickup/gate/door/lock-code
+and pat/sso/oidc parts stripped (author/postal stay);
+preview jump_to/notify/ping/chat-app/mailto/tel/sms nested
+destinations and fresh user/room hosts named (bare
+cb/external/host/login/profile/api/file stay unnamed);
+fill loan/sugar/age/gst/llpin/iec/ppo/scholarship/premium/
+dp/sip/mutual/tax/tds/household/family/certificate/permit/
+vehicle/rc/chassis/model/crypto values hidden (city/state/
+search/language/pin-code/phone/email/name, height/weight/
+insurance alone stay readable); robots req-per-min, every/
+one-per, no-more/not-less-than, or-slower/plus/and-up/
+onwards delays honoured (5/10 stays refused) and
+fix-verify //fixed, fixed/DONE/FIXED and [fixed]/(fixed)
+prefixes, (development) annotation read verified-fixed
+(todo/pending/wip/draft/test/v2/copy/old/backup stay
+different); coarse version-pager/icon-action 44px width
+floor, feedback thumb joins FIX11 inset line, pressed
+btn-secondary inset line in lazy sheet; dead eager
+.segmented/.skill-card/.reasoning-effort/.settings-body
+reclaimed. RAT-C triage: Sangam* names this crawler since
+RAX-C, so its crawl-delay applies (stale None pin
+corrected to 7.0; SangamBot stays a different crawler).
+Stale ray_f first-load bound and fix3 card-wall pin
+re-pinned truthfully; fix11 segmented pin updated.
+First-load 419,963 -> 419,958/455,000 B gz (35,042
+headroom), pins re-pinned truthfully, budget unchanged.
+Rejects in test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop/CI proof still owed.
+
 Updated 2026-12-28 (Round AY lane A, local `ray/a`,
 base RAX seam `fcdc41a42`; no file/push/merge): fresh
 benign variants fixed failing-first (test_ray_a 6

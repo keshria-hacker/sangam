@@ -575,7 +575,7 @@ i.fa-solid,i.fa-regular,i.fa-brands{flex:none;}
 
 /* Touch-friendly active states */
 button:active, .model-option:active, .suggestion-card:active,
-.skill-card:active, .chat-item:active, .segmented button:active, .pill-control:active,
+.chat-item:active, .pill-control:active,
 .auth-submit:active, .send-btn:active{transform:scale(.97);}
 
 /* ---------- Mobile topbar ---------- */
@@ -708,7 +708,6 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .chat-history-label:first-child{padding-top:var(--space-2);}
 .chat-history-label i{font-size:var(--text-micro); margin-right:var(--space-2);}
 
-/* RAW judge: dead .tool-nav-item in surfaces.css. */
 .chat-item{
   /* P12-UI5: comfortable 36px rows in a long history; off-screen rows
      skip rendering work on weak laptops. */
@@ -981,14 +980,6 @@ server auto-selected for the Code path or the artifact workspace. */
 :root[data-colour-vision] .status-dot.local{border-radius:2px;}
 :root[data-colour-vision] .status-dot.offline{background:transparent;border:1.5px solid var(--text-tertiary);}
 
-.model-selector-btn .reasoning-effort{
-  display:inline-flex; align-items:center; gap:var(--space-2); margin-left:var(--space-2);
-  font-size:var(--text-label); font-weight:600; color:var(--accent-text);
-  padding:var(--space-px) var(--space-3); border-radius:var(--radius-pill);
-  background:rgba(var(--accent-rgb),.12); border:1px solid rgba(var(--accent-rgb),.25);
-}
-.model-selector-btn .reasoning-effort i{font-size:var(--text-micro); opacity:.85;}
-.model-selector-btn .reasoning-effort.hidden{display:none;}
 
 /* RAT judge: model-dropdown CSS in surfaces.css (opens on click; surfaces flips on first interaction). Eager guard only keeps it hidden at first paint. */
 .model-selector:not(.open) .model-dropdown{visibility:hidden;opacity:0;position:absolute;left:50%;transform:translateX(-50%);width:380px;max-width:calc(100vw - 32px);overflow:hidden;pointer-events:none}
@@ -2354,7 +2345,6 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .setting-row{display:flex; align-items:center; justify-content:space-between; gap:var(--space-8); padding:var(--space-6) 0; flex-wrap:wrap;}
 .setting-row > *{min-width:0;}
 
-/* RAW judge: dead .segmented base in surfaces.css. */
 
 /* RAW-F: switch CSS in surfaces.css (lazy surfaces only). */
 .btn-sm{padding:var(--space-3) var(--space-6); font-size:var(--text-meta); white-space:nowrap;}
@@ -3765,7 +3755,7 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 /* The shared tool scroller (and chat/settings scrollers) changed width
    by the scrollbar's 8px when async content made it scrollable,
    rewrapping text under the reader. Reserve the gutter always. */
-.tool-view-body,.chat-scroll,.settings-body,.chat-history{scrollbar-gutter:stable;}
+.tool-view-body,.chat-scroll,.chat-history{scrollbar-gutter:stable;}
 /* Card walls: skip off-screen layout */
 .sg-card{content-visibility:auto;contain-intrinsic-size:auto 15rem;}
 /* FIX29-C: one-column cards are taller (Skills median 348px at
@@ -4163,7 +4153,7 @@ input[type="range"]{accent-color:var(--accent);}
 /* FIX11-UI: selected / keyboard-highlighted rows were a background
    tint only (~1.1:1) — a sighted keyboard user could lose the row.
    A calm inset pencil line names the current row in every theme. */
-.segmented button.active,.sp-cat.active,.popover-option.selected,
+.sp-cat.active,.popover-option.selected,
 .auth-lang-option[aria-selected="true"],
 .create-new-menu button.selected,.trigger-menu .slash-item.active,
 .slash-menu .slash-item.active,
@@ -4173,7 +4163,8 @@ input[type="range"]{accent-color:var(--accent);}
 .change-review-card-head [aria-pressed="true"],
 .chat-overview-card [aria-pressed="true"],
 .toggle-pill.active,
-.chat-item.active{  /* RAX judge */
+.msg-action-btn.feedback-active,
+.chat-item.active{  /* RAX/RAY judge */
   box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
 /* FIX11-UI: sidebar resize focus was a 2px 55%-accent line
    (~2.2:1 on paper); full accent, 3px, like the panel divider. */
@@ -5826,3 +5817,7 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 @media (pointer:coarse){
 .query-mode-toggle{min-width:44px}}
 
+/* RAY judge: coarse pager/action width floor. */
+@media (pointer:coarse){
+.msg-version-pager .msg-action-btn,
+.msg-actions > .msg-action-btn{min-width:44px}}
