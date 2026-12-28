@@ -1,6 +1,15 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AM seam complete, local only, no
+Updated 2026-12-28 (Round AN lane C on `ran/c`, base
+`0c402bce9`, local only, no file/push/merge; defensive
+only: joined/wrapped approval destinations, credential
+twins, robots/batch canonical, fix-verify wraps, paired
+suite edit/delete refused, tracker hosts, SSRF
+site-local/relay mirror; test_ran_c 9 failed-first then
+passed, neighbours 164 passed isolated, first-load
+unchanged. Blocked rai-d/raj-c/ral-a/ral-b/ram-c
+untouched. Details in CHANGELOG. Gate not passed, not
+perfect. Previously Round AM seam complete, local only, no
 file/push/merge: lanes D/E/F + independent judge merged
 serially; lane C BLOCKED by system flag on sangam-ram-c
 (no commits), sangam-rai-d/raj-c/ral-a/ral-b untouched
