@@ -242,9 +242,16 @@ export async function renderDataSection(container) {
   }
   ['#daCsv', '#daName'].forEach((sel) => $(sel).addEventListener('input', () => {
     if (csvStale() && !runActive) {
-      statusEl.textContent = 'The data on screen has changed since it was loaded. Load the dataset again before running, so the run uses the words you see.';
+      // RAP-D: operations edits named the earlier run below;
+      // CSV/name edits only said "load again", so the results
+      // stood as current beside newer data.
+      statusEl.textContent = 'The data on screen has changed since it was loaded. Load the dataset again before running, so the run uses the words you see.'
+        + (resultsShown
+          ? ' The results below are for the earlier run.' : '');
     } else if (dataset && !runActive && !loading) {
-      statusEl.textContent = 'Dataset loaded.';
+      statusEl.textContent = resultsShown && runStale()
+        ? 'Dataset loaded. The results below are for the earlier operations. Run the analysis again for the operations now picked.'
+        : 'Dataset loaded.';
     }
     syncRunEnabled();
   }));
@@ -253,7 +260,11 @@ export async function renderDataSection(container) {
   let resultsShown = false;
   opsEl.addEventListener('input', () => {
     if (resultsShown && !runActive && !starting) {
-      statusEl.textContent = 'The operations changed — the results below are for the earlier operations. Run the analysis again for the operations now picked.';
+      // RAP-D: editing back to the run's own operations left
+      // the earlier-operations word standing — a false stale.
+      statusEl.textContent = runStale()
+        ? 'The operations changed — the results below are for the earlier operations. Run the analysis again for the operations now picked.'
+        : 'The operations match the results below again.';
     }
     if (pendingRun && !$('#daConfirmBox').hidden) {
       pendingRun = null;

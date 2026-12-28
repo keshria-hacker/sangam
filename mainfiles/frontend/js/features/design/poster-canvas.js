@@ -1742,6 +1742,10 @@ export async function renderPosterSection(bodyEl) {
     setOpBusy(true);
     const deletedId = artifactId;
     const deletedVersion = version;
+    // RAP-D: the page as deleted, so Undo re-links to that
+    // saved state — not to whatever the page became since.
+    const deletedJson = designJson();
+    const deletedTitle = title;
     try {
       const deleted = await (await apiDelete(
         `/artifacts/${deletedId}`)).json().catch(() => ({}));
@@ -1760,17 +1764,25 @@ export async function renderPosterSection(bodyEl) {
                 { method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: '{}' })).json();
+              const editedSince = designJson() !== deletedJson
+                || title !== deletedTitle;
               showToast({ type: 'success', title: 'Undone',
-                message: result.message || '' });
+                message: (result.message || '')
+                  + (editedSince
+                    ? ' Your newer changes on this page are not saved yet.'
+                    : '') });
               if (!bodyEl.isConnected) return;
               // Re-link the page on screen to the restored poster
               // when nothing else was opened meanwhile, so the
               // next Save updates it instead of making a copy.
+              // RAP-D: saved state is the deleted page — edits
+              // made since the delete stay unsaved, not marked
+              // saved by the undo.
               if (!artifactId) {
                 artifactId = deletedId;
                 version = deletedVersion;
-                savedJson = designJson();
-                savedTitle = title;
+                savedJson = deletedJson;
+                savedTitle = deletedTitle;
               }
               await refreshSavedList();
               renderAll();
@@ -1823,13 +1835,16 @@ export async function renderPosterSection(bodyEl) {
       // changes made meanwhile are not in it — name the
       // earlier poster instead of letting the file pass as
       // the page now on screen (diagram exports already do).
-      const newer = designJson() !== JSON.stringify(snapshot)
-        || title !== snapshotTitle;
+      const newer = designJson() !== JSON.stringify(snapshot);
+      // RAP-D: a title-only change was named "earlier poster";
+      // the file carries the earlier title, so say that.
+      const titleChanged = title !== snapshotTitle;
       const scaleChanged = requestedScale !== null
         && String($('[data-poster-png-scale]').value || 1)
           !== requestedScale;
       const notes = [
         newer ? 'It holds the earlier poster — your newer changes are not in the file. Download again for the page now on screen.' : '',
+        titleChanged ? 'It holds the earlier title — download again for the title now on screen.' : '',
         scaleChanged ? 'It holds the earlier size — download again for the size now picked.' : '',
       ].filter(Boolean);
       showToast({ type: 'success', title: `Downloaded ${name}`,

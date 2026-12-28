@@ -78,12 +78,18 @@ const CITATION_TYPES = [
   { id: 'misc', label: 'Other' },
 ];
 
-async function copyText(text, button) {
+async function copyText(text, button, stale = false) {
   let copied = false;
   try { await copyTextToClipboard(text); copied = true; } catch { /* label below */ }
   if (button) {
     const label = button.textContent;
-    button.textContent = copied ? 'Copied' : 'Copy failed — select the text';
+    // RAP-D: copying an earlier result said a plain "Copied",
+    // like the reader Copy beside it already names stale words
+    // in the text. Name them in the feedback too (the copied
+    // BibTeX/code itself stays clean).
+    button.textContent = copied
+      ? (stale ? 'Copied — earlier words' : 'Copied')
+      : 'Copy failed — select the text';
     setTimeout(() => { button.textContent = label; }, 2000);
   }
 }
@@ -377,7 +383,9 @@ export async function renderWritingStudio(bodyEl) {
   // ---- 1. Clean pasted text
   let purgeBusy = false;
   $('[data-ws-purge-copy]').addEventListener('click', (ev) => {
-    copyText($('[data-ws-purge-out]').textContent, ev.currentTarget);
+    copyText($('[data-ws-purge-out]').textContent, ev.currentTarget,
+      purgeWatcher.snapshot !== null
+        && purgeWatcher.snapshotOf() !== purgeWatcher.snapshot);
   });
   $('[data-ws-purge-run]').addEventListener('click', async (ev) => {
     if (purgeBusy) return;
@@ -449,7 +457,8 @@ export async function renderWritingStudio(bodyEl) {
       rewriteWatcher.apply(rewriteWatcher.snapshotOf()
         !== rewriteWatcher.snapshot);
       out.querySelector('[data-ws-rewrite-copy]').addEventListener('click', (ev) => {
-        copyText(data.rewritten_text, ev.currentTarget);
+        copyText(data.rewritten_text, ev.currentTarget,
+          rewriteWatcher.snapshotOf() !== rewriteWatcher.snapshot);
       });
     } catch (err) {
       rewriteWatcher.snapshot = null;
@@ -492,7 +501,8 @@ export async function renderWritingStudio(bodyEl) {
       citeWatcher.snapshot = snapshot;
       citeWatcher.apply(citeWatcher.snapshotOf() !== snapshot);
       out.querySelector('[data-ws-cite-copy]').addEventListener('click', (ev) => {
-        copyText(data.bibtex, ev.currentTarget);
+        copyText(data.bibtex, ev.currentTarget,
+          citeWatcher.snapshotOf() !== citeWatcher.snapshot);
       });
     } catch (err) {
       citeWatcher.snapshot = null;
@@ -533,7 +543,8 @@ export async function renderWritingStudio(bodyEl) {
       commentsWatcher.apply(commentsWatcher.snapshotOf()
         !== commentsWatcher.snapshot);
       out.querySelector('[data-ws-comments-copy]').addEventListener('click', (ev) => {
-        copyText(data.code, ev.currentTarget);
+        copyText(data.code, ev.currentTarget,
+          commentsWatcher.snapshotOf() !== commentsWatcher.snapshot);
       });
     } catch (err) {
       commentsWatcher.snapshot = null;
@@ -583,10 +594,16 @@ export async function renderWritingStudio(bodyEl) {
   }
   $('[data-ws-polish-input]').addEventListener('input', () => {
     if (checkedText !== null && !polishBusy
-      && $('[data-ws-polish-input]').value !== checkedText && polishSuggestions.length) {
+      && $('[data-ws-polish-input]').value !== checkedText) {
+      // RAP-D: a clean check ("No issues found") is a result
+      // too — it stood over newer edits because only a check
+      // with suggestions was cleared.
+      const hadSuggestions = polishSuggestions.length > 0;
       polishSuggestions = [];
       checkedText = null;
-      $('[data-ws-polish-status]').textContent = 'Draft changed since the check, so the old suggestions were cleared. Press Check writing again.';
+      $('[data-ws-polish-status]').textContent = hadSuggestions
+        ? 'Draft changed since the check, so the old suggestions were cleared. Press Check writing again.'
+        : 'That check was for the earlier words — press Check writing again for the current draft.';
       polishRender();
     }
   });
