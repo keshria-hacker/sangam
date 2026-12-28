@@ -331,6 +331,16 @@ const TRACKER_HOST_SUFFIXES = [
   'ct.pinterest.com', 'pixel.reddit.com', 'ads.reddit.com',
   'js.hs-scripts.com', 'js.hs-analytics.net', 'track.hubspot.com',
   'cdn.mxpnl.com', 'widget.intercom.io',
+  // RAL-C: well-known tracker/analytics subresource hosts
+  // that still loaded (privacy/speed only, main frame
+  // never blocked).
+  'ads.twitter.com', 'analytics.google.com',
+  'adservice.google.com', 'cloudflareinsights.com',
+  'sentry-cdn.com', 'logrocket.io', 'onesignal.com',
+  'demdex.net', '2o7.net', 'amazon-adsystem.com',
+  'chartbeat.com', 'criteo.net', 'hm.baidu.com',
+  'tealiumiq.com', 'tiqcdn.com', 'appsflyer.com',
+  'adjust.com', 'branch.io',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

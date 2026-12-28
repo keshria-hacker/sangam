@@ -2592,6 +2592,21 @@ _PAIRED_REFUSALS = (
      "confirm decisions or record verdicts"),
     (_MUT, re.compile(r"^/research/jobs/[^/]+/run$"),
      "run bulk research work"),
+    # RAL-C: wider doors than a PAT in the same classes —
+    # an eval result label / baseline pin / gate verdict
+    # and a research plan decide are attestation twins of
+    # the verdict/approve doors above (the approved plan
+    # is authoritative at run time), and GET voice/egress
+    # names configured hosts like the egress ledger.
+    # Ordinary chat and single reads stay ordinary.
+    (_MUT, re.compile(
+        r"^/eval-suites/[^/]+/(baseline|gate|"
+        r"results/[^/]+/label)$"),
+     "record evaluation verdicts"),
+    (_MUT, re.compile(r"^/research/jobs/[^/]+/plan/decide$"),
+     "approve research plans"),
+    (_ANY, re.compile(r"^/voice/egress$"),
+     "read egress records"),
 )
 
 

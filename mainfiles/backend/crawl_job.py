@@ -406,8 +406,10 @@ def _parse_robots_groups(
             seen_rule = True
             # RAK-C: "5s" and "2,5" are stated delays too —
             # dropping them read as no pause asked for.
+            # RAL-C: ".5"/"5." are stated delays too.
             match = re.match(
-                r"(\d+(?:[.,]\d+)?)\s*(?:s|sec|seconds)?$",
+                r"(\d+(?:[.,]\d*)?|[.,]\d+)"
+                r"\s*(?:s|sec|seconds)?$",
                 value.strip().lower())
             delay = (float(match.group(1).replace(",", "."))
                      if match else -1.0)

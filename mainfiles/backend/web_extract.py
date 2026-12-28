@@ -8091,8 +8091,21 @@ async def extract_urls(urls: list[str], *,
             in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                "abcdefghijklmnopqrstuvwxyz0123456789-._~"
             else "%" + m.group(1).upper(), path)
-        query = "&".join(sorted(parsed.query.split("&"))) \
-            if parsed.query else ""
+        # RAL-C: query spellings canonicalise like the path —
+        # ?x=%7E and ?x=~ (and ?x=a+b vs ?x=a%20b, the same
+        # form value) fetched twice. A literal + is a space
+        # in a query; %2B stays a plus, a different value.
+        raw_query = parsed.query.replace("+", "%20")
+        raw_query = re.sub(
+            r"%([0-9A-Fa-f]{2})",
+            lambda m: chr(int(m.group(1), 16))
+            if chr(int(m.group(1), 16))
+            in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+               "abcdefghijklmnopqrstuvwxyz0123456789-._~"
+            else "%" + m.group(1).upper(), raw_query)
+        query = "&".join(sorted(
+            pair for pair in raw_query.split("&") if pair)) \
+            if raw_query else ""
         return (f"{parsed.scheme.lower()}://{userinfo}@"
                 f"{_canonical_host_key(target)}"
                 f"{path}?{query}")

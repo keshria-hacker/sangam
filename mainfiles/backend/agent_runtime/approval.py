@@ -653,6 +653,30 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:\d+)?(/\S*)?",
             text))
 
+    def _exact_address(value: str) -> bool:
+        # RAL-C: the whole value IS one address (no prose
+        # around it), whatever key carries it — an exact
+        # address under action/form_action/api_base/feed/
+        # peer/gateway/beacon (or any unlisted spelling)
+        # hid behind a long sibling because only enumerated
+        # key names counted. Prose mentioning an address
+        # stays ordinary text.
+        text = value.strip()
+        if not text or re.search(r"\s", text):
+            return False
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://\S+", text) \
+                or text.startswith("//") \
+                or text.lower().startswith(("www.", "mailto:")):
+            return True
+        # A bare dotted word under an unlisted key is as
+        # often a filename/model/version (app.py, gpt-4.1,
+        # 1.2.3) as a host — it needs a port or path to
+        # read as an address here. Named destination keys
+        # keep the bare-host rule above.
+        return bool(re.fullmatch(
+            r"(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)"
+            r"(:\d+(/\S*)?|/\S+)", text))
+
     def _note(value: str) -> None:
         # RAK-C: one string carrying several addresses
         # ("https://a.example https://b.example") counted as
@@ -692,6 +716,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 if _is_destination_key(name) \
                         or name in _DESTINATION_LIST_KEYS:
                     _collect({key: value}, depth)
+                elif isinstance(value, str) \
+                        and _exact_address(value):
+                    _note(value)
                 elif isinstance(value, (dict, list, tuple)) and value:
                     truncated[0] = True
             if len(items) > 1000:
@@ -726,12 +753,20 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 _collect(item, depth + 1)
                     else:
                         _collect(value, depth + 1)
+                elif isinstance(value, str) \
+                        and _exact_address(value):
+                    # RAL-C: exact address, unlisted key.
+                    _note(value)
                 else:
                     _collect(value, depth + 1)
         elif isinstance(node, (list, tuple)):
             for index, item in enumerate(node):
                 if index < 50:
-                    _collect(item, depth + 1)
+                    if isinstance(item, str) \
+                            and _exact_address(item):
+                        _note(item)
+                    else:
+                        _collect(item, depth + 1)
                 elif index < 1000:
                     # Past the walk cap: still count a plainly
                     # named destination so the total is true.
@@ -769,6 +804,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # "(no site named)".
                 cleaned = re.sub(r"[\t\r\n]", "", url.strip()) \
                     .replace("\\", "/")
+                # RAL-C: a wrapped address (<https://...>,
+                # [text](https://...), quoted/parenthesised)
+                # read "(address unreadable)" — unwrap to the
+                # address it names.
+                markdown = re.fullmatch(
+                    r"\[[^\]]*\]\((\S+)\)", cleaned)
+                if markdown:
+                    cleaned = markdown.group(1)
+                if cleaned[:1] in "<\"'(":
+                    cleaned = cleaned.strip("<>\"'()")
                 parsed = urlparse(cleaned)
                 if not parsed.hostname and parsed.scheme in (
                         "http", "https", "ws", "wss", "ftp") \

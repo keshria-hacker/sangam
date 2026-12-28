@@ -311,6 +311,14 @@ def fix_verification_record(*, before_validated: int,
         import unicodedata
 
         text = path.strip().strip("\"'`").strip()
+        # RAL-C: angle-bracketed, parenthesised and
+        # markdown-linked pastes name the same file.
+        markdown = re.fullmatch(r"\[[^\]]*\]\(([^)]+)\)", text)
+        if markdown:
+            text = markdown.group(1).strip()
+        if len(text) > 2 and text[0] in "<(" \
+                and text[-1] in ">)":
+            text = text[1:-1].strip()
         # RAI judge: file:///src/app.py and the editor spelling
         # src/app.py:42[:7] are the same file, not a different
         # one — the line suffix is where, not which.
@@ -322,8 +330,13 @@ def fix_verification_record(*, before_validated: int,
             text = text.lstrip("/")
         # RAK-C: an editor-link fragment (src/app.py#L42) is
         # where, not which — like the :42 suffix.
-        text = text.split("#", 1)[0]
+        # RAL-C: a ?plain=1 query and percent-encoding
+        # (src%2Fapp.py) are spellings, not a different file.
+        from urllib.parse import unquote
+
+        text = unquote(text.split("#", 1)[0].split("?", 1)[0])
         text = re.sub(r":\d+(?::\d+)?$", "", text)
+        text = text.rstrip(".,;")
         cleaned = posixpath.normpath(unicodedata.normalize(
             "NFC", text).replace("\\", "/"))
         # RAK-C: /src/app.py names the same file the file://
