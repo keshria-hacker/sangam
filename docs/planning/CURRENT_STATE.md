@@ -1,5 +1,33 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round BA lane B, local `rba/b`,
+base `00ebb0a37`; no file/push/merge): fresh benign
+variants fixed failing-first (test_rba_b 11 failed/1
+passed first, then 12 passed; RBA+RAZ+RAY+RAX+RAW+RAV+
+RAU B + RAZ judge neighbours 73 passed isolated, scratch
+`/dev/shm/sangam-rba-b`, one stale RAU-B marker updated
+truthfully) — small/fullwidth paste wraps (﹁﹂ ﹃﹄ ＂＂
+＇＇ ｀｀ ＜＞ ﹤﹥) and plain labels on every beginner
+surface with page mirrors (session token, bank/upi pin,
+wifi/computer code, school name/account number/surname,
+computer folder stay out), double-brace folder paste,
+draft duplicate rows collapse (draft 32, pending 64,
+interrupted 32 caps; duplicate workspace-scope rows
+merge instead of overwriting), settings everyday guides
+(voter/aadhaar/pan/passport, demat/trading/kisan/abha/
+jan-aushadhi/blood/eye, tiffin/driver/restaurant/
+wedding-planner/barber/nurse, work-from-home/jobs/bank-
+exam/ctet/agniveer/ncert/notes/grammar, homestay/char-
+dham/hajj/langar/donation, maiya-samman/ladki-bahin/
+subhadra/kanyashree/swasthya-sathi/lakshmir-bhandar;
+honest, no live data), Show/Hide Caps note read fresh on
+Show tap/click and keyboard caret-at-0 kept after
+tabbing out. First-load 420,317 -> 421,153/455,000 B gz
+(33,847 headroom), pins + AGENTS re-pinned truthfully,
+budget unchanged. Rejects in test docstring. Gate not
+passed, not perfect; Windows/live/phone/laptop/CI proof
+still owed.
+
 Updated 2026-12-28 (Round AZ judge, local `raz/judge`,
 seam `a699f7c6b`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_raz_judge

@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round BA lane B (2026-12-28, local `rba/b`, base
+  `00ebb0a37`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_rba_b 11 failed/1
+  passed first, then 12 passed; neighbours 73 passed
+  isolated, scratch `/dev/shm/sangam-rba-b`) —
+  small/fullwidth paste wraps (﹁﹂ ﹃﹄ ＂＂ ＇＇ ｀｀ ＜＞
+  ﹤﹥) and plain labels on every beginner surface with
+  page mirrors (session token, bank/upi pin, wifi/
+  computer code, school name/account number/surname,
+  computer folder stay out), double-brace folder paste,
+  draft duplicate rows collapse to the caps (duplicate
+  workspace-scope rows merge), settings everyday guides
+  (voter/aadhaar/pan/passport, demat/kisan/abha, tiffin/
+  driver/restaurant/wedding planner, jobs/exams/notes,
+  homestay/char dham/hajj/langar/donation, state yojana
+  names; honest, no live data), Show/Hide Caps note
+  fresh on Show click + keyboard caret-at-0 kept.
+  First-load 420,317 -> 421,153/455,000 B gz (33,847
+  headroom), pins + AGENTS re-pinned truthfully, budget
+  unchanged. Rejects in test docstring. Gate not
+  passed, not perfect.
+
 - Round AZ judge (2026-12-28, local `raz/judge`, seam
   `a699f7c6b`; no file/push/merge): fresh benign
   stranger variants fixed failing-first (test_raz_judge
