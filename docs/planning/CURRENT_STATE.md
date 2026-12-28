@@ -1,5 +1,15 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AW seam complete, local only:
+lanes A-F + judge merged serially; target file at 5,100).
+Evidence: RAW A-F+judge+docs-drift 57 passed isolated,
+browser EXIT 0 562 PASS, PoC PASS no new HIGH (75
+files, 2 baseline), secret 0, first-load 419,486/
+455,000 B gz (35,514 headroom). Residuals: name-based
+dynamic judging + per-call approval; shell/code
+unconfined under Always stated; Windows/live/phone/
+laptop/CI owed; gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AW judge, local `raw/judge` on
 seam `d831e0102`; no file/push/merge): fresh stranger
 benign variants fixed failing-first (test_raw_judge 11

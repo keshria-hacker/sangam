@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Round AW seam complete (2026-12-28, local only):
+  57 passed, browser 562 PASS, PoC PASS 75/2,
+  secret 0, first-load 419,486/455,000. Target 5,100.
+
 - Round AW judge (2026-12-28, local `raw/judge`, seam
   `d831e0102`; no file/push/merge): fresh stranger benign
   variants fixed failing-first (test_raw_judge 11
