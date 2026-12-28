@@ -262,6 +262,14 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/(delete-account|change-password)$"),
     re.compile(r"^/security/runs/[^/]+/(downloads|screenshots)"
                r"(/|$)"),
+    # RAN-A: the paired-phone floor already refuses these
+    # reads — egress/proof ledgers, chat-share privacy and
+    # voice egress name hosts a leaked token must not take.
+    # Security-run reads stay ordinary (RAC-C pin); single-item
+    # chat export and ordinary reads unchanged.
+    re.compile(r"^/ledgers/(egress|proof)(/|$)"),
+    re.compile(r"^/privacy/chat-shares$"),
+    re.compile(r"^/voice/egress$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -833,6 +841,20 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/eval-depth/trained-models(/|$)"),
     re.compile(r"^/distribution/eval-loop/datasets/[^/]+"
                r"(/cases/[^/]+)?$"),
+    # RAN-A: the paired-phone floor already refuses these
+    # classes — password doors spelled without /auth, a
+    # skill-proposal review, eval baseline/gate/label/
+    # score-offline/skill-gate verdicts, a bulk sheet import
+    # and a media rerun. Reads, cancels, creating a pending
+    # security run and ordinary admin-lite writes unchanged.
+    re.compile(r"^/(everyday/password|forgot-password|"
+               r"reset-password)$"),
+    re.compile(r"^/review/skill-proposal$"),
+    re.compile(r"^/eval-suites/[^/]+/(baseline|gate|"
+               r"score-offline|results/[^/]+/label)$"),
+    re.compile(r"^/eval-depth/skill-gate$"),
+    re.compile(r"^/artifacts/import-sheet$"),
+    re.compile(r"^/media/[^/]+/rerun$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.

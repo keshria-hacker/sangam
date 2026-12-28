@@ -1,5 +1,50 @@
 # Sangam changelog
 
+- Round AN lane A (2026-12-28, local `ran/a` only; no
+  file/push/merge): controller/agent/browser/MCP/model/file
+  safety, fresh variants fixed failing-first — dynamic tools
+  (issue passport/visa, register vehicle/company/marriage/
+  voter, biometrics/fingerprint/bluetooth/wifi/firmware,
+  locate/ring phone, friend/check-in/promo/points/fundraiser,
+  stake crypto, pause contract/campaign, migrate schema,
+  countersign/certify, tax return, appoint/grade/graduate,
+  prescribe/refill drug, schedule appointment, hospital/
+  patient/court acts, dns/server/service lifecycle, channel
+  demonetize/strike, livestream/record video, review/branch/
+  package/session/access/vpn/device, budget/insurance/
+  copyright/patent/lawsuit, adopt/marry/divorce/vote/ballot/
+  euthanize, plus joined spellings) ask every time, noun
+  views stay reads; shell (flyctl/railway/apt purge/package
+  uninstall/gcloud+lambda deploy/k3d/oc/vault/mongosh/
+  clickhouse/cqlsh/neo4j/influx/promtool/kafka/rabbitmq/
+  pulsar deletes, twilio/stripe/paypal sends) and code
+  (client.delete, prisma/ORM writes, cache.clear, blob
+  upload, sendgrid/paypal/web3/wallet sends, fabric/ansible/
+  docker run, k8s/auth deletes) ask; browser/computer labels
+  aligned (passport/tax/enroll/appointment/group/call/vpn/
+  ballot/insurance/adopt/marriage/rocket/weapon/pet/vote/
+  check-in/tip/ride), sqlmap/hydra/remote-access/spyware
+  hosts refused; MCP iban/private/pwd/passphrase/sessionid
+  query keys and gem/bundler/composer/go/cargo/rustup/dotnet/
+  shellopt/IFS env hijacks refused, passport/licence-key/
+  Basic-auth display scrubbed; a PAT no longer reads egress/
+  proof ledgers, chat-share privacy or voice egress, nor
+  resets passwords, reviews skill proposals, records eval
+  verdicts, bulk-imports a sheet or reruns media (security-
+  run reads/create stay ordinary by the RAC-C pin); restore
+  quarantines analyticsOptIn/customCssEnabled/
+  geolocationEnabled; secret predicate covers recovery/otp/
+  2fa/tokens/auth/session/cookie text files, ansible-vault,
+  minio/mc/rclone and borg/duplicati/kopia stores; Auto
+  knows textgen/tabby/exllama/ctransformers/comfyui/
+  automatic1111/invokeai/fooocus/whisper-local/
+  stable-diffusion-local/huggingface-local as local and a
+  spreadsheet part needs documents. test_ran_a 9
+  failed-first then passed; neighbours (rak_a/raj_a/ral_c/
+  rac_c/mcp/auto-routing/restore/effect-kernel/computer)
+  113 passed isolated in total. Windows/live provider/
+  phone/screen-reader untested; gate not passed, not
+  perfect.
 - Round AM judge (2026-12-28, local `ram/judge` only; no
   file/push/merge): independent stranger pass over merged
   lanes D/E/F (lane C blocked, no commits). Fresh variants

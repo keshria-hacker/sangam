@@ -1,5 +1,15 @@
 # Sangam — current state (single source of truth)
 
+Round AN lane A (2026-12-28, local `ran/a`, base RAM seam
+0c402bce9; no file/push/merge): controller/agent/browser/
+MCP/model/file safety fresh variants fixed failing-first
+(dynamic/shell/code floors, label alignment, remote-access/
+spyware refusal, MCP keys/env/display, PAT ledger/privacy/
+password/eval/import/rerun doors, restore consent switches,
+secret stores, Auto local/spreadsheet); test_ran_a 9 passed,
+neighbours 113 passed isolated in total. Details in
+CHANGELOG. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AM seam complete, local only, no
 file/push/merge: lanes D/E/F + independent judge merged
 serially; lane C BLOCKED by system flag on sangam-ram-c

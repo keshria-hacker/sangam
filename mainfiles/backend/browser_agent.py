@@ -821,7 +821,10 @@ def consequential_action(action: dict) -> dict | None:
                          "meeting", "line",
                          # RAJ-A: cancelling an appointment
                          # likewise.
-                         "appointment"}
+                         "appointment",
+                         # RAN-A: cancelling insurance/a ride
+                         # ends a paid thing likewise.
+                         "insurance", "ride"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -1261,7 +1264,25 @@ def consequential_action(action: dict) -> dict | None:
                 ({"rotate", "password"}, "form"),
                 ({"export", "users"}, "form"),
                 ({"open", "account"}, "form"),
-                ({"migrate", "database"}, "form")):
+                ({"migrate", "database"}, "form"),
+                # RAN-A: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"issue", "passport"}, "form"),
+                ({"file", "tax"}, "form"),
+                ({"enroll", "course"}, "purchase"),
+                ({"schedule", "appointment"}, "message"),
+                ({"create", "group"}, "form"),
+                ({"start", "call"}, "message"),
+                ({"enable", "vpn"}, "form"),
+                ({"cast", "ballot"}, "form"),
+                ({"adopt", "child"}, "form"),
+                ({"register", "marriage"}, "form"),
+                ({"launch", "rocket"}, "form"),
+                ({"fire", "weapon"}, "form"),
+                ({"euthanize", "pet"}, "form"),
+                ({"vote", "now"}, "form"),
+                ({"check", "in"}, "form"),
+                ({"tip", "driver"}, "purchase")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
