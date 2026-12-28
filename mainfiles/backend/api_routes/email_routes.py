@@ -427,6 +427,9 @@ async def list_email_folders(request: Request,
     # index ix_email_messages_user_folder_seen, instead of loading
     # every (folder, seen) row into Python (seeded 20,000 emails:
     # 77 -> ~5 ms CPU). Same counts, same ordering below.
+    # RAN-E: a spaces-only filter is "all" (empty picker), not
+    # a scope that silently empties the list.
+    account_id = (account_id or "").strip() or None
     stmt = select(
         EmailMessageRow.folder,
         func.count(),
@@ -477,6 +480,12 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
     limit = min(limit, 200)
     # FIX30-BACKEND: huge offset overflowed SQLite INTEGER (500).
     offset = min(offset, 100_000_000)
+    # RAN-E: spaces-only account/folder/category silently
+    # emptied the inbox; empty means all, a real value is read
+    # without its surrounding spaces.
+    account_id = (account_id or "").strip() or None
+    folder = (folder or "").strip() or None
+    category = (category or "").strip() or None
     stmt = select(EmailMessageRow).where(
         EmailMessageRow.user_id == user.id)
     if account_id:
