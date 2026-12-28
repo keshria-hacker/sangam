@@ -111,6 +111,42 @@ truthfully). First-load unchanged by this lane (no changed
 file in the first-load set; local gzip measures 421,263 on
 both base and lane vs 421,262 pin, budget 455,000). Gate not
 passed, not perfect.
+Updated 2026-12-28 (Round AT lane E, local `rat/e`, base
+RAS seam `557d3361d`; no file/push/merge; formerly blocked
+life scope rar-e integrated fresh, owner approved
+2026-12-28): life/email/calendar/automations fresh plain
+spellings fixed failing-first (test_rat_e 5 failed-first
+then 5 passed) — automation dot-time every/plural,
+seconds-spelled, spaced-@, noon, each-weekday and
+time-first-weekday triggers, give/prepare-my-briefing,
+send-me-a-chat-message, create/take-a-backup and
+check-dependencies-for-me actions, my-schedule/inbox,
+open-tasks, needs-attention, today's-agenda, todo-list
+and waiting-on-me sections, all born off with IST exact
+(Monday 9:30 IST = 04:00 UTC) and undo-delete restoring
+OFF; calendar word-number/ordinal intervals, each/weekly-
+on/every-other/alternate weekday repeats, every/per freq
+words and plural/abbrev-dot repeat days; goal/task
+ongoing/underway/yet-to-start/started/under-review status
+and high/low/normal-priority words; life money-out/in,
+shopping-list, to-buy, saved-place, reminders, earnings
+kinds, INR./Indian-rupees currency and grouped/rupee
+amounts (1,000 / 1,00,000 / ₹500, junk grouping and
+rupee-beside-other-currency refuse); email mailto: stored
+as the plain address (was stored literally wrong),
+parenthetical and two-in-one display recipients, data-URI
+attachments and charset content types, never auto-sent.
+Misspelt/unknown/repeated keys refuse plainly, exact
+totals/paging hold; honest rejects in test_rat_e docstring
+(every-other-day automation trigger, twice-a-week,
+first-monday-of-month, monthly-on-the-1st, freq
+fortnightly, goal blocked, payment, new mail, check for
+updates). One stale RAQ-E pin re-pinned truthfully (RAS
+judge made "send briefing" valid). First-load unchanged
+(no frontend change; measured 421,263/455,000 B gz, 1 B
+over the AGENTS pin on the base tree too). Gate not
+passed, not perfect; Windows/live-provider/mailbox/phone/
+laptop proof still owed.
 
 Updated 2026-12-28 (Round AS seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged

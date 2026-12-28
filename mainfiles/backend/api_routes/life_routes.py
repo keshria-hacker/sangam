@@ -49,7 +49,10 @@ class LifeIn(BaseModel):
     # 1.0 before validate_entry's bool refusal could see it.
     # validate_entry answers plainly for every wrong shape.
     amount: Any = None
-    currency: str = Field(default="", max_length=8)
+    # RAT-E: "Indian rupees" (13) must reach validate_entry,
+    # which maps it to INR or refuses plainly; an 8-char cap
+    # refused it as a raw field error first.
+    currency: str = Field(default="", max_length=20)
     due_at: str | None = Field(default=None, max_length=40)
     # RAA-E: done:"yes" silently closed the reminder.
     done: StrictBool = False
@@ -63,7 +66,7 @@ class LifePatchIn(BaseModel):
     note: str | None = Field(default=None, max_length=2000)
     category: str | None = Field(default=None, max_length=60)
     amount: Any = None  # RAA-E: see LifeIn
-    currency: str | None = Field(default=None, max_length=8)
+    currency: str | None = Field(default=None, max_length=20)
     due_at: str | None = Field(default=None, max_length=40)
     done: StrictBool | None = None
 
