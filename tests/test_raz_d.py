@@ -119,7 +119,7 @@ def test_guarded_downloads_plain_and_typeless_cross_type():
     for ext in ("'txt'", "'md'", "'csv'", "'log'", "'srt'", "'vtt'"):
         assert ext in seg, ext
     # Type-less bodies refuse only under known binary names.
-    assert "!blob.type" in seg
+    assert "!mime" in seg  # RBA-D normalised MIME
     for ext in ("'mp4'", "'png'", "'pdf'", "'zip'", "'json'"):
         assert ext in seg, ext
     # Genuine SVG/XML names keep their file.
@@ -150,7 +150,7 @@ def test_kept_draft_secret_fresh_spellings():
     # Acronym-joined names judged by parts (APIToken etc.).
     assert "([A-Z]+)([A-Z][a-z])" in seg
     # Dotted names split like hyphen/underscore ones.
-    assert "split(/[-_.]/)" in seg
+    assert "split(/[-_.:" in seg  # RBA-D wider separators
     # Plural parts singularised (api_keys, backup_codes).
     assert "singular" in seg
     # Fresh secret spellings.

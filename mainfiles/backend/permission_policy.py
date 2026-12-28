@@ -2369,6 +2369,26 @@ def is_secret_file_path(path: str) -> bool:
                 ".gnuplot_history", ".octave_hist",
                 ".maxima_history"):
         return True
+    # RBA-A: chat-identity, sync, backup, note-sync and
+    # server credential stores by location/name, like the
+    # stores above; public/ordinary configs beside them
+    # (obsidian.json, nginx.conf, prometheus.yml, loki
+    # config, .sops.yaml) stay readable.
+    if {"signal-desktop", "whatsapp", "telegram-desktop",
+         "dropbox", "box", "pcloud", "mega", "onedrive",
+         "googledrive", "tresorit", "spideroak",
+         "crashplan", "backblaze", "duplicati", "restic",
+         "borg", "kopia", "mattermost", "rocket.chat",
+         "zulip", "notion", "evernote", "vultr-cli",
+         "tencentcloud", "baidu", "yandex", "chef",
+         "kafka", "elasticsearch", "sentry", "sonarqube",
+         "gitea", "gogs", "forgejo", "gitlab"} & \
+            set(lowered[:-1]):
+        return True
+    if name in (".yarnrc", ".node_history",
+                ".redis_history", ".mongo_history",
+                ".pwsh_history"):
+        return True
     if name in _SECRET_FILE_BASENAMES:
         return True
     if name == ".env" or name.startswith(".env."):

@@ -598,7 +598,9 @@ export async function renderResearchWorkspace(body) {
                 || blob.type.startsWith('text/xml')
               || blob.type.startsWith('text/json')  // RAX judge +json/+xml suffix error pages
               || /\+json(;|$)/.test(blob.type)
-              || /\+xml(;|$)/.test(blob.type)) {
+              || /\+xml(;|$)/.test(blob.type)
+              || blob.type.startsWith('text/plain')
+              || blob.type === '') {
               throw new Error('The export came back as an error page. Sign in again, then retry.');
             }
             const disposition = res.headers.get('Content-Disposition') || '';

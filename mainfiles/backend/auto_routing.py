@@ -302,7 +302,22 @@ LOCAL_PROVIDERS = frozenset({
     "nomic-embed-text", "mxbai-embed-large", "bge-large",
     "e5-large", "gte-large", "pocketsphinx-local",
     "clip-local", "chromadb-local", "rembg-local",
-    "animatediff-local", "bge-reranker-local"})
+    "animatediff-local", "bge-reranker-local",
+    # RBA-A: speech/translation/image/TTS local engines
+    # in their bare and -local provider ids are known-free
+    # too; framework names (nemo/espnet/speechbrain/
+    # funasr/sensevoice), bare tensorrt/ctranslate2,
+    # gguf and cloud
+    # twins stay unknown.
+    "whisperkit", "whisper-live", "julius", "cmusphinx",
+    "seamlessm4t", "m2m100", "nllb", "opus-mt",
+    "argos-translate", "libretranslate", "apertium",
+    "easydiffusion", "diffusionbee", "draw-things",
+    "yourtts", "glow-tts", "vits", "data2vec",
+    "unispeech", "w2v-bert", "whisperkit-local",
+    "whisper-live-local", "julius-local",
+    "libretranslate-local", "easydiffusion-local",
+    "yourtts-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1336,7 +1351,30 @@ def _needs_from_request(
                                          "mbox", "pst",
                                          "ost", "kmz",
                                          "geojson",
-                                         "shp")
+                                         "shp",
+                                         # RBA-A: office/
+                                         # database/mail/CAD/
+                                         # 3d parts are
+                                         # documents too;
+                                         # txt/md/tar/py
+                                         # stay ordinary.
+                                         "docm", "dot",
+                                         "dotx", "pptm",
+                                         "xlsb", "fodg",
+                                         "odb", "odg",
+                                         "gnumeric", "mdb",
+                                         "mht", "mhtml",
+                                         "obj", "stl",
+                                         "gltf", "glb",
+                                         "fbx", "blend",
+                                         "dae", "ply",
+                                         "step", "stp",
+                                         "iges", "usd",
+                                         "usdz", "3ds",
+                                         "skp", "rvt", "ifc",
+                                         "dgn", "sldprt",
+                                         "fcstd", "f3d",
+                                         "catpart", "jt")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
@@ -1432,7 +1470,16 @@ def _needs_from_request(
                                          "cr3", "nef",
                                          "arw", "dng",
                                          "orf", "rw2",
-                                         "exr", "sgi")
+                                         "exr", "sgi",
+                                         # RBA-A: texture/
+                                         # jpeg2000/animation
+                                         # image parts
+                                         # likewise; hdr
+                                         # stays ordinary.
+                                         "dds", "ktx",
+                                         "ktx2", "jxl",
+                                         "jp2", "jpx",
+                                         "mng")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)
@@ -1489,7 +1536,18 @@ def _needs_from_request(
                                          "mpc", "ape",
                                          "shn", "tta",
                                          "wv", "dsf",
-                                         "dff")
+                                         "dff",
+                                         # RBA-A: alac/
+                                         # dictation/real-
+                                         # audio parts
+                                         # likewise; midi/
+                                         # kar stay
+                                         # ordinary.
+                                         "alac", "dvf",
+                                         "msv", "nmf", "ra",
+                                         "vox", "8svx",
+                                         "cda", "rmi",
+                                         "f4a", "f4b")
                    for p in parts):
                 needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
@@ -1560,7 +1618,17 @@ def _needs_from_request(
                                          # likewise.
                                          "divx", "f4p",
                                          "viv", "m4p",
-                                         "3gpp2", "mj2")
+                                         "3gpp2", "mj2",
+                                         # RBA-A: broadcast/
+                                         # flash/quicktime
+                                         # video parts
+                                         # likewise; ts
+                                         # stays ordinary.
+                                         "gxf", "lxf",
+                                         "roq", "nsv",
+                                         "flc", "fli",
+                                         "cel", "qt", "swf",
+                                         "vivo")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

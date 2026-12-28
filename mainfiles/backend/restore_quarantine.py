@@ -687,6 +687,33 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 counts[_count_key] = \
                     counts.get(_count_key, 0) + 1
                 changed = True
+        # RBA-A: a spend default mode, separator chunk
+        # mode and a lowered large-paste threshold are
+        # spend/context authority in the same blob (the
+        # agentMaxSteps twin); a restored backup must not
+        # revive them. profileBio/separator text stays
+        # for review (the customCss precedent).
+        if blob.get("defaultMode") in (
+                "think", "analyze", "research"):
+            blob["defaultMode"] = "chat"
+            counts["default_mode_restored"] = \
+                counts.get("default_mode_restored", 0) + 1
+            changed = True
+        if blob.get("chunkMode") == "separator":
+            blob["chunkMode"] = "paragraph"
+            counts["chunk_mode_restored"] = \
+                counts.get("chunk_mode_restored", 0) + 1
+            changed = True
+        _paste = blob.get("pasteLargeTextThreshold")
+        if isinstance(_paste, (int, float)) \
+                and not isinstance(_paste, bool) \
+                and _paste < 8000:
+            blob["pasteLargeTextThreshold"] = 8000
+            counts["paste_large_text_threshold_restored"] = \
+                counts.get(
+                    "paste_large_text_threshold_restored",
+                    0) + 1
+            changed = True
         if blob.get("defaultUploadMode") == "full":
             blob["defaultUploadMode"] = "relevant"
             counts["default_upload_mode_relevant"] = \

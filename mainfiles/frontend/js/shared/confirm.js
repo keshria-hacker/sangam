@@ -7,8 +7,15 @@ document.addEventListener('focusin', (event) => {
 });
 
 let dialogLoad = null;
+// RBA-D: one confirm at a time from the first ask, lazy
+// load included — a second ask queued behind the load and
+// could stack/race once the first opened. It answers
+// cancel at once; the first decision stands alone.
+let confirmPending = false;
 
 export function showConfirmDialog(options) {
+  if (confirmPending) return Promise.resolve(false);
+  confirmPending = true;
   const openerHint = (document.activeElement
     && document.activeElement !== document.body)
     ? document.activeElement : lastFocused;
@@ -18,5 +25,5 @@ export function showConfirmDialog(options) {
   }
   return dialogLoad.then((m) => (m
     ? m.showConfirmDialog(options, openerHint)
-    : false));
+    : false)).finally(() => { confirmPending = false; });
 }

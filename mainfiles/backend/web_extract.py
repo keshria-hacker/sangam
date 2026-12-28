@@ -8204,12 +8204,28 @@ async def extract_urls(urls: list[str], *,
             # RAZ-C: a literal bracket/brace/pipe/caret/
             # backtick/quote/angle is fetched percent-
             # encoded — that spelling fetched twice.
-            return "".join(
-                char if ord(char) < 128 and char != " "
-                and char not in '[]{}|^`"<>'
-                else "".join(f"%{byte:02X}" for byte
-                             in char.encode("utf-8"))
-                for char in text)
+            # RBA-C: a literal percent that is no escape
+            # and a literal control/DEL likewise fetch
+            # encoded (%25/%01/%7F) — fetched twice beside
+            # the encoded spelling; a valid escape (%2F,
+            # %252F) stays itself, never double-encoded.
+            out: list[str] = []
+            index = 0
+            while index < len(text):
+                char = text[index]
+                if char == "%" and not re.match(
+                        r"[0-9A-Fa-f]{2}",
+                        text[index + 1:index + 3]):
+                    out.append("%25")
+                elif 32 < ord(char) < 127 \
+                        and char not in '[]{}|^`"<>':
+                    out.append(char)
+                else:
+                    out.append("".join(
+                        f"%{byte:02X}" for byte
+                        in char.encode("utf-8")))
+                index += 1
+            return "".join(out)
 
         path = _encode(path)
         raw_query = _encode(raw_query)

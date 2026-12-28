@@ -88,7 +88,7 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
              "❮": "❯", "⟦": "⟧", "⟪": "⟫", "❰": "❱", "❴": "❵", "❲": "❳", "❬": "❭", "❨": "❩", "❪": "❫",
              "⦃": "⦄", "⦅": "⦆", "⁅": "⁆",
              "⸢": "⸣", "⸤": "⸥", "⸨": "⸩", "⟬": "⟭",
-             "❛": "❜", "（": "）", "［": "］", "｛": "｝", "﹙": "﹚", "﹛": "﹜", "﹝": "﹞", "｢": "｣"}  # RAZ judge  # RAZ-B  # RAY-B
+             "❛": "❜", "（": "）", "［": "］", "｛": "｝", "﹙": "﹚", "﹛": "﹜", "﹝": "﹞", "｢": "｣", "﹁": "﹂", "﹃": "﹄", "＂": "＂", "＇": "＇", "｀": "｀", "＜": "＞", "﹤": "﹥", "︵": "︶", "︷": "︸", "︹": "︺", "︻": "︼", "︽": "︾", "︿": "﹀", "⁽": "⁾", "₍": "₎", "﹇": "﹈"}  # RAZ judge  # RAZ-B  # RAY-B
 # An env/JSON assignment a beginner copies from setup instructions:
 # OPENAI_API_KEY=…, export …="…", "api_key": "…". The name must
 # signal a secret (KEY/TOKEN/SECRET) so a bare key containing '='
@@ -166,7 +166,7 @@ def clean_pasted_api_key(raw: Any) -> str:
     if len(text) >= 2 and (text[0], text[-1]) in (
             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"),
             ("⟨", "⟩"), ("〝", "〞"), ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣")):  # RAY-B, RAZ judge
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"), ("︵", "︶"), ("︷", "︸"), ("︹", "︺"), ("︻", "︼"), ("︽", "︾"), ("︿", "﹀"), ("⁽", "⁾"), ("₍", "₎"), ("﹇", "﹈")):  # RAY-B, RAZ judge, RBA-B
         text = text[1:-1].strip()
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                   r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
@@ -205,7 +205,20 @@ def clean_pasted_api_key(raw: Any) -> str:
         # RAZ-B: platform/website/online/digital/portal/
         # account/user/member/customer token labels too.
         r"|platform|website|online|digital|portal|account"
-        r"|user|member|customer|client|system|admin|owner)"  # RAZ judge
+        r"|user|member|customer|client|system|admin|owner"  # RAZ judge
+        r"|team|workspace|project|software"  # RBA-B
+        # RBA judge: secure/main/primary/official/school/
+        # college/office/work/home/guest/partner/vendor/
+        # dev/prod/production/live/test/demo/trial/free/
+        # paid/premium/enterprise/business/company/group/
+        # shared/common/internal/custom/new/fresh/latest/
+        # current/valid/active token (public stays out).
+        r"|secure|main|primary|official|school|college"
+        r"|office|work|home|guest|partner|vendor|dev"
+        r"|prod|production|live|test|demo|trial|free"
+        r"|paid|premium|enterprise|business|company"
+        r"|group|shared|common|internal|custom|new"
+        r"|fresh|latest|current|valid|active)"
         r"\s+token"
         # RAQ-B: "OpenAI key:"/"provider key:"/"auth token is"
         # labels copied from a note are the same shape.

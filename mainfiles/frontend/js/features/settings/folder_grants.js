@@ -66,7 +66,7 @@ const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`',
   '〔': '〕', '〖': '〗', '❝': '❞', '⟨': '⟩', '〝': '〞',
   '〚': '〛', '〘': '〙', '❮': '❯', '⟦': '⟧', '⟪': '⟫',
   '❰': '❱', '❴': '❵', '⦃': '⦄', '⦅': '⦆', '⁅': '⁆', '❲': '❳', '❬': '❭', '❨': '❩', '❪': '❫',
-  '⸢': '⸣', '⸤': '⸥', '⸨': '⸩', '⟬': '⟭', '❛': '❜', '（': '）', '［': '］', '｛': '｝', '﹙': '﹚', '﹛': '﹜', '﹝': '﹞', '｢': '｣' };  // RAX-B/judge, RAY-B, RAZ-B
+  '⸢': '⸣', '⸤': '⸥', '⸨': '⸩', '⟬': '⟭', '❛': '❜', '（': '）', '［': '］', '｛': '｝', '﹙': '﹚', '﹛': '﹜', '﹝': '﹞', '｢': '｣', '﹁': '﹂', '﹃': '﹄', '＂': '＂', '＇': '＇', '｀': '｀', '＜': '＞', '﹤': '﹥', '︵': '︶', '︷': '︸', '︹': '︺', '︻': '︼', '︽': '︾', '︿': '﹀', '⁽': '⁾', '₍': '₎', '﹇': '﹈' };  // RBA-B  // RAX-B/judge, RAY-B, RAZ-B
 // RAW-B: mixed smart/straight + low quotes both sides.
 const RAW_WRAPS = [['‘', '"'], ['"', '‘'], ['“', "'"], ["'", '”'],
   ['‚', '‚'], ['„', '„']];
@@ -126,13 +126,13 @@ export function cleanFolderPathInput(raw) {
     // RAW-B: reversed-guillemet whole label + new labels.
     /^»(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder|project\s+directory|main\s+folder|downloads?\s+folder|desktop\s+folder|backup\s+folder|pictures\s+folder|code\s+folder|app\s+folder|sangam\s+folder|user\s+folder|personal\s+folder|music\s+folder|videos\s+folder)\s*[:=：;|]?\s*(.+)«$/is,
     // RAX-B: fresh-wrap whole label + new labels mirror.
-    /^[〔〖❝⟨〝〚〘❮⟦⟪❰❴⦃⦅⁅❲❬❨❪⸢⸤⸨⟬❛（［｛﹙﹛﹝｢](?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|photos?\s+folder|images?\s+folder|songs?\s+folder|movies?\s+folder|college\s+folder|school\s+folder|office\s+folder|study\s+folder|camera\s+folder|gallery\s+folder|whatsapp\s+folder|code\s+folder|app\s+folder|sangam\s+folder|video\s+folder|picture\s+folder|root\s+folder|folder\s+directory|storage\s+path|audio\s+folder|notes\s+folder|books?\s+folder|exam\s+folder|family\s+folder|file\s+folder|document\s+folder|private\s+folder|media\s+folder|library\s+folder|archive\s+folder|drive\s+folder|target\s+folder|destination\s+folder|source\s+folder|output\s+folder|input\s+folder|uploads?\s+folder|received\s+folder|sent\s+folder|important\s+folder|recent\s+folder|saved\s+folder|secret\s+folder|hidden\s+folder|common\s+folder|team\s+folder|group\s+folder)\s*[:=：;|]?\s*(.+?)[〕〗❞⟩〞〛〙❯⟧⟫❱❵⦄⦆⁆❳❭❩❫⸣⸥⸩⟭❜）］｝﹚﹜﹞｣]$/is,
+    /^[〔〖❝⟨〝〚〘❮⟦⟪❰❴⦃⦅⁅❲❬❨❪⸢⸤⸨⟬❛（［｛﹙﹛﹝｢﹁﹃＂＇｀＜﹤︵︷︹︻︽︿⁽₍﹇](?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|photos?\s+folder|images?\s+folder|songs?\s+folder|movies?\s+folder|college\s+folder|school\s+folder|office\s+folder|study\s+folder|camera\s+folder|gallery\s+folder|whatsapp\s+folder|code\s+folder|app\s+folder|sangam\s+folder|video\s+folder|picture\s+folder|root\s+folder|folder\s+directory|storage\s+path|audio\s+folder|notes\s+folder|books?\s+folder|exam\s+folder|family\s+folder|file\s+folder|document\s+folder|private\s+folder|media\s+folder|library\s+folder|archive\s+folder|drive\s+folder|target\s+folder|destination\s+folder|source\s+folder|output\s+folder|input\s+folder|uploads?\s+folder|received\s+folder|sent\s+folder|important\s+folder|recent\s+folder|saved\s+folder|secret\s+folder|hidden\s+folder|common\s+folder|team\s+folder|group\s+folder|public\s+folder|allowed\s+folder|approved\s+folder|access\s+folder|granted\s+folder|class\s+folder|(?:primary|official|guest|partner|vendor|agent|developer|internal|external|general|special|custom|our|new|fresh|latest|current|active)\s+folder|(?:chosen|selected|main|home|personal|workspace|team|group|shared|public)\s+directory)\s*[:=：;|]?\s*(.+?)[〕〗❞⟩〞〛〙❯⟧⟫❱❵⦄⦆⁆❳❭❩❫⸣⸥⸩⟭❜）］｝﹚﹜﹞｣﹂﹄＂＇｀＞﹥︶︸︺︼︾﹀⁾₎﹈]$/is,
     /^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs)\s*(?:[:=：;|]\s*|\s*(?:->|=>|→|➜|⇒)\s*)(.+)$/is,
     /^open\s+(.+)$/is,
     /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
     /^cd\s+(\S+)\s+&&\s+.+$/is,
     /^cd\s+(.+)$/is,
-    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|save\s+folder|workspace\s+folder|work\s+folder|my\s+folder|shared\s+folder|working\s+folder|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder|project\s+directory|main\s+folder|downloads?\s+folder|desktop\s+folder|backup\s+folder|pictures\s+folder|code\s+folder|app\s+folder|sangam\s+folder|user\s+folder|personal\s+folder|music\s+folder|videos\s+folder|work\s+directory|photos?\s+folder|images?\s+folder|songs?\s+folder|movies?\s+folder|college\s+folder|school\s+folder|office\s+folder|study\s+folder|camera\s+folder|gallery\s+folder|whatsapp\s+folder|video\s+folder|picture\s+folder|root\s+folder|folder\s+directory|storage\s+path|audio\s+folder|notes\s+folder|books?\s+folder|exam\s+folder|family\s+folder|file\s+folder|document\s+folder|private\s+folder|media\s+folder|library\s+folder|archive\s+folder|drive\s+folder|target\s+folder|destination\s+folder|source\s+folder|output\s+folder|input\s+folder|uploads?\s+folder|received\s+folder|sent\s+folder|important\s+folder|recent\s+folder|saved\s+folder|secret\s+folder|hidden\s+folder|common\s+folder|team\s+folder|group\s+folder)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
+    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|save\s+folder|workspace\s+folder|work\s+folder|my\s+folder|shared\s+folder|working\s+folder|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder|project\s+directory|main\s+folder|downloads?\s+folder|desktop\s+folder|backup\s+folder|pictures\s+folder|code\s+folder|app\s+folder|sangam\s+folder|user\s+folder|personal\s+folder|music\s+folder|videos\s+folder|work\s+directory|photos?\s+folder|images?\s+folder|songs?\s+folder|movies?\s+folder|college\s+folder|school\s+folder|office\s+folder|study\s+folder|camera\s+folder|gallery\s+folder|whatsapp\s+folder|video\s+folder|picture\s+folder|root\s+folder|folder\s+directory|storage\s+path|audio\s+folder|notes\s+folder|books?\s+folder|exam\s+folder|family\s+folder|file\s+folder|document\s+folder|private\s+folder|media\s+folder|library\s+folder|archive\s+folder|drive\s+folder|target\s+folder|destination\s+folder|source\s+folder|output\s+folder|input\s+folder|uploads?\s+folder|received\s+folder|sent\s+folder|important\s+folder|recent\s+folder|saved\s+folder|secret\s+folder|hidden\s+folder|common\s+folder|team\s+folder|group\s+folder|public\s+folder|allowed\s+folder|approved\s+folder|access\s+folder|granted\s+folder|class\s+folder|(?:primary|official|guest|partner|vendor|agent|developer|internal|external|general|special|custom|our|new|fresh|latest|current|active)\s+folder|(?:chosen|selected|main|home|personal|workspace|team|group|shared|public)\s+directory)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
   ]) {
     const match = path.match(shape);
     if (match) {
@@ -164,7 +164,7 @@ export function cleanFolderPathInput(raw) {
         stripped = stripped.slice(1, -1).trim();
       }
       for (const [op, cl] of [['**', '**'], ['__', '__'],
-          ['<', '>'], ['(', ')'], ['[', ']'], ['«', '»'],
+          ['<', '>'], ['(', ')'], ['[', ']'], ['{', '}'], ['«', '»'],
           ['【', '】'], ['~~', '~~'], ['||', '||'],
           ['==', '=='], ['「', '」'], ['『', '』'],
           ['〈', '〉'], ['‹', '›'],
@@ -172,7 +172,7 @@ export function cleanFolderPathInput(raw) {
           ['⟨', '⟩'], ['〝', '〞'], ['〚', '〛'],
           ['〘', '〙'], ['❮', '❯'], ['⟦', '⟧'], ['⟪', '⟫'],
           ['❰', '❱'], ['❴', '❵'], ['⦃', '⦄'], ['⦅', '⦆'], ['⁅', '⁆'], ['❲', '❳'], ['❬', '❭'], ['❨', '❩'], ['❪', '❫'],
-          ['⸢', '⸣'], ['⸤', '⸥'], ['⸨', '⸩'], ['⟬', '⟭'], ['❛', '❜'], ['（', '）'], ['［', '］'], ['｛', '｝'], ['﹙', '﹚'], ['﹛', '﹜'], ['﹝', '﹞'], ['｢', '｣']]) {  // RAX-B/judge, RAY-B, RAZ-B
+          ['⸢', '⸣'], ['⸤', '⸥'], ['⸨', '⸩'], ['⟬', '⟭'], ['❛', '❜'], ['（', '）'], ['［', '］'], ['｛', '｝'], ['﹙', '﹚'], ['﹛', '﹜'], ['﹝', '﹞'], ['｢', '｣'], ['﹁', '﹂'], ['﹃', '﹄'], ['＂', '＂'], ['＇', '＇'], ['｀', '｀'], ['＜', '＞'], ['﹤', '﹥'], ['︵', '︶'], ['︷', '︸'], ['︹', '︺'], ['︻', '︼'], ['︽', '︾'], ['︿', '﹀'], ['⁽', '⁾'], ['₍', '₎'], ['﹇', '﹈']]) {  // RAX-B/judge, RAY-B, RAZ-B
         if (stripped.length > op.length + cl.length
             && stripped.startsWith(op) && stripped.endsWith(cl)) {
           stripped = stripped.slice(op.length, -cl.length).trim();
@@ -196,7 +196,7 @@ export function cleanFolderPathInput(raw) {
       path = path.slice(1, -1).trim();
     }
     for (const [opener, closer] of [['**', '**'], ['__', '__'],
-        ['<', '>'], ['(', ')'], ['[', ']'], ['«', '»'],
+        ['<', '>'], ['(', ')'], ['[', ']'], ['{', '}'], ['«', '»'],
         ['【', '】'], ['~~', '~~'], ['||', '||'],
         ['==', '=='], ['「', '」'], ['『', '』'],
         ['〈', '〉'], ['‹', '›'],
@@ -204,7 +204,7 @@ export function cleanFolderPathInput(raw) {
         ['⟨', '⟩'], ['〝', '〞'], ['〚', '〛'],
         ['〘', '〙'], ['❮', '❯'], ['⟦', '⟧'], ['⟪', '⟫'],
         ['❰', '❱'], ['❴', '❵'], ['⦃', '⦄'], ['⦅', '⦆'], ['⁅', '⁆'], ['❲', '❳'], ['❬', '❭'], ['❨', '❩'], ['❪', '❫'],
-          ['⸢', '⸣'], ['⸤', '⸥'], ['⸨', '⸩'], ['⟬', '⟭'], ['❛', '❜'], ['（', '）'], ['［', '］'], ['｛', '｝'], ['﹙', '﹚'], ['﹛', '﹜'], ['﹝', '﹞'], ['｢', '｣']]) {  // RAX-B/judge, RAY-B, RAZ-B
+          ['⸢', '⸣'], ['⸤', '⸥'], ['⸨', '⸩'], ['⟬', '⟭'], ['❛', '❜'], ['（', '）'], ['［', '］'], ['｛', '｝'], ['﹙', '﹚'], ['﹛', '﹜'], ['﹝', '﹞'], ['｢', '｣'], ['﹁', '﹂'], ['﹃', '﹄'], ['＂', '＂'], ['＇', '＇'], ['｀', '｀'], ['＜', '＞'], ['﹤', '﹥'], ['︵', '︶'], ['︷', '︸'], ['︹', '︺'], ['︻', '︼'], ['︽', '︾'], ['︿', '﹀'], ['⁽', '⁾'], ['₍', '₎'], ['﹇', '﹈']]) {  // RAX-B/judge, RAY-B, RAZ-B
       if (path.length > opener.length + closer.length
           && path.startsWith(opener) && path.endsWith(closer)) {
         const inner = path.slice(opener.length, -closer.length).trim();

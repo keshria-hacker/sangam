@@ -233,7 +233,7 @@ def clean_pair_code(presented: str | None) -> str:
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"),  # RAZ judge
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"), ("︵", "︶"), ("︷", "︸"), ("︹", "︺"), ("︻", "︼"), ("︽", "︾"), ("︿", "﹀"), ("⁽", "⁾"), ("₍", "₎"), ("﹇", "﹈"),  # RAZ judge, RBA-B
                                            # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) \
@@ -294,6 +294,30 @@ def clean_pair_code(presented: str | None) -> str:
         r"|(?:add|new)\s+device\s+(?:code|pin)"
         r"|paired\s+(?:pin|code)"
         r"|screen\s+(?:pin|code)"  # RAZ judge
+        # RBA-B: tablet/desktop pin/code, second/
+        # other device code, paired/joining otp, joining
+        # pin/code, device pairing/pair device code labels
+        # (wifi code stays out — the router code).
+        r"|(?:tablet|desktop)\s+(?:pin|code)"
+        r"|(?:second|other)\s+device\s+code"
+        r"|paired\s+otp|joining\s+(?:pin|code|otp)"
+        r"|device\s+pairing\s+code|pair\s+device\s+code"
+        # RBA judge: laptop/cellphone/smartphone/
+        # iphone/android/ipad/mac/windows/linux/browser/
+        # web/app/application/software/system pin/code,
+        # main/primary/personal/home/office/work/school/
+        # college/guest/family/shared/another/extra/
+        # additional/paired/link/linked device code,
+        # screen otp, display/tv/television pin/code
+        # (wifi code stays out — the router code).
+        r"|(?:laptop|cellphone|smartphone"
+        r"|iphone|android|ipad|mac|windows|linux"
+        r"|browser|web|app|application|software|system"
+        r"|display|tv|television)\s+(?:pin|code)"
+        r"|(?:main|primary|personal|home|office|work"
+        r"|school|college|guest|family|shared|another"
+        r"|extra|additional|paired|link|linked)"
+        r"\s+device\s+code|screen\s+otp"
         # RAQ judge: sms/email/login/sign-in code labels.
         r"|sms\s+code|email\s+code|login\s+code"
         r"|sign-?in\s+code"

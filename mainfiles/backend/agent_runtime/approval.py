@@ -803,6 +803,43 @@ _SECRET_IN_TEXT_RES = (
                r"|phosphorus|zinc[_-]?level|copper[_-]?level"
                r"|lead[_-]?level|mercury[_-]?level"
                r"|arsenic[_-]?level|cadmium[_-]?level"
+               # RBA-C: lab/financial/education/property
+               # query secrets rode verbatim like
+               # cadmium_level (bill/rank/score/policy alone
+               # stay ordinary, compounds below).
+               r"|fasting[_-]?glucose|crp|tsh|t3|t4"
+               r"|fertility[_-]?score|depression[_-]?score"
+               r"|anxiety[_-]?score|iq[_-]?score"
+               r"|cibil[_-]?score|emi[_-]?amount"
+               r"|salary[_-]?amount|monthly[_-]?salary"
+               r"|annual[_-]?salary|bonus[_-]?amount"
+               r"|pf[_-]?balance|epf[_-]?balance"
+               r"|leave[_-]?balance|attendance[_-]?percent"
+               r"|marks[_-]?obtained|gpa|percentile"
+               r"|rank[_-]?obtained|challan[_-]?amount"
+               r"|plot[_-]?size|carpet[_-]?area"
+               r"|builtup[_-]?area|maintenance[_-]?charge"
+               r"|electricity[_-]?bill|water[_-]?bill"
+               r"|gas[_-]?bill|phone[_-]?bill"
+               r"|broadband[_-]?bill|insurance[_-]?premium"
+               r"|policy[_-]?amount|sum[_-]?insured"
+               r"|maturity[_-]?amount|surrender[_-]?value"
+               # RBA judge: fresh lab/health query values
+               # rode verbatim like surrender_value.
+               r"|fbs|rbs|sodium|potassium|magnesium"
+               r"|iron|tibc|ferritin[_-]?level"
+               r"|transferrin|inr|pt|aptt"
+               r"|bleeding[_-]?time|clotting[_-]?time"
+               r"|rh[_-]?factor|temperature[_-]?f"
+               r"|pain[_-]?score|mood[_-]?score"
+               r"|sleep[_-]?hours|stress[_-]?score"
+               r"|depression[_-]?level"
+               r"|anxiety[_-]?level|memory[_-]?score"
+               r"|attention[_-]?score"
+               r"|reaction[_-]?time|grip[_-]?strength"
+               r"|balance[_-]?score"
+               r"|flexibility[_-]?score"
+               r"|endurance[_-]?score"
                r"))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
@@ -1119,19 +1156,31 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             # location.replace(), $.get(), WebSocket,
             # sendBeacon, Refresh:, curl/wget) name their
             # destination like fetch does; prose stays ordinary.
+            # RBA-C: document/self/top/parent location,
+            # script/iframe src, link href, router/goto and
+            # put/delete/post/getJSON spellings likewise.
             labelled = re.fullmatch(
                 r"(?i)(?:href|src|action|location|url|"
                 r"destination|window\.location|location\.href|"
-                r"form\.action|img\.src|a\.href)"
+                r"(?:window|document|self|top|parent)"
+                r"\.location(?:\.href)?|"
+                r"form\.action|img\.src|a\.href|"
+                r"script\.src|iframe\.src|link\.href)"
                 r"\s*[:=]\s*['\"]?(\S+?)['\"]?", text) \
                 or re.fullmatch(
                     r"(?i)refresh\s*:\s*\d+\s*;\s*url=(\S+)",
                     text) \
                 or re.fullmatch(
-                    r"(?i)(?:fetch|axios\.(?:get|post)|"
-                    r"requests\.get|httpx\.get|"
+                    r"(?i)(?:fetch|axios\.(?:get|post|put|"
+                    r"delete|patch)|"
+                    r"requests\.(?:get|post|put)|"
+                    r"httpx\.(?:get|post|put)|"
+                    r"https?\.get|got|router\.push|"
+                    r"navigateTo|goto|"
                     r"location\.(?:replace|assign)|window\.open|"
-                    r"redirect|navigate|\$\.(?:ajax|get|post)|"
+                    r"(?:self|top|parent)\.open|"
+                    r"redirect|navigate|"
+                    r"\$\.(?:ajax|get|post|getJSON)|"
                     r"new\s+WebSocket|EventSource|"
                     r"navigator\.sendBeacon|"
                     r"urllib\.request\.urlopen)\(\s*"
@@ -1140,7 +1189,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     r"(?i)(?:fetch|axios\.(?:get|post))\("
                     r"\s*(\S+?)\s*\)", text) \
                 or re.fullmatch(
-                    r"(?i)(?:curl|wget)\s+(\S+)", text)
+                    r"(?i)(?:curl|wget|aria2c|"
+                    r"invoke-webrequest)\s+"
+                    r"(?:-\S+\s+)*(?:post\s+|get\s+)?"
+                    r"(\S+)", text)
             if labelled:
                 text = labelled.group(1).strip()
                 continue
@@ -1621,8 +1673,21 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"[A-Za-z][A-Za-z0-9]*"
                 # RAZ-C: *_path/-path/Path landings likewise
                 # (bare path= stays ambiguous/internal).
-                r"(?:[_-](?:url|uri|href|endpoint|path)"
-                r"|Url|URI|Path)"
+                # RBA-C: *_route/dest/target/link/page/
+                # address/host and camel spellings likewise
+                # (bare route/page/host/address stay
+                # ambiguous/internal).
+                r"(?:[_-](?:url|uri|href|endpoint|path|"
+                r"route|dest|target|link|page|address|host|"
+                # RBA judge: *_origin/domain/site/web/
+                # location and camel Destination/Endpoint/
+                # Origin/Domain/Site/Location likewise
+                # (bare origin/domain/site/location stay
+                # ambiguous/internal).
+                r"origin|domain|site|web|location)"
+                r"|Url|URI|Path|Route|Dest|Target|Link|"
+                r"Page|Address|Host|Destination|Endpoint|"
+                r"Origin|Domain|Site|Location)"
                 r"|returnTo|"
                 # RAY judge: jump_to and bare notify/ping/
                 # whatsapp/telegram/signal/discord/slack/
@@ -1910,17 +1975,27 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                         r"(?i)(?:href|src|action|location|"
                         r"url|destination|window\.location|"
                         r"location\.href|form\.action|"
-                        r"img\.src|a\.href)"
+                        r"(?:window|document|self|top|parent)"
+                        r"\.location(?:\.href)?|"
+                        r"script\.src|iframe\.src|"
+                        r"link\.href|img\.src|a\.href)"
                         r"\s*[:=]\s*['\"]?(\S+?)['\"]?",
                         cleaned) or re.fullmatch(
                             r"(?i)refresh\s*:\s*\d+\s*;"
                             r"\s*url=(\S+)", cleaned) \
                         or re.fullmatch(
-                            r"(?i)(?:fetch|axios\.(?:get|post)"
-                            r"|requests\.get|httpx\.get|"
+                            r"(?i)(?:fetch|"
+                            r"axios\.(?:get|post|put|delete|"
+                            r"patch)|"
+                            r"requests\.(?:get|post|put)|"
+                            r"httpx\.(?:get|post|put)|"
+                            r"https?\.get|got|router\.push|"
+                            r"navigateTo|goto|"
                             r"location\.(?:replace|assign)|"
-                            r"window\.open|redirect|navigate|"
-                            r"\$\.(?:ajax|get|post)|"
+                            r"window\.open|"
+                            r"(?:self|top|parent)\.open|"
+                            r"redirect|navigate|"
+                            r"\$\.(?:ajax|get|post|getJSON)|"
                             r"new\s+WebSocket|EventSource|"
                             r"navigator\.sendBeacon|"
                             r"urllib\.request\.urlopen)\(\s*"
@@ -1929,7 +2004,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                             r"(?i)(?:fetch|axios\.(?:get|post))"
                             r"\(\s*(\S+?)\s*\)", cleaned) \
                         or re.fullmatch(
-                            r"(?i)(?:curl|wget)\s+(\S+)",
+                            r"(?i)(?:curl|wget|aria2c|"
+                            r"invoke-webrequest)\s+"
+                            r"(?:-\S+\s+)*"
+                            r"(?:post\s+|get\s+)?(\S+)",
                             cleaned)
                     if labelled:
                         cleaned = labelled.group(1).strip()
@@ -2310,7 +2388,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                         # RAZ-C: user/package hosts name the
                         # segment after their known prefix.
                         "upwork.com", "freelancer.com",
-                        "crunchbase.com", "indeed.com"):
+                        "crunchbase.com", "indeed.com",
+                        # RBA-C: user/package hosts name the
+                        # segment after their known prefix.
+                        "lemmy.world", "bookwyrm.social",
+                        "hex.pm", "pub.dev", "quay.io",
+                        "lib.rs", "central.sonatype.com"):
                     _parts = [q for q in
                               parsed.path.strip("/")
                               .split("/") if q]
@@ -2332,7 +2415,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 # organization/cmp prefixes.
                                 "projects", "gems", "crates",
                                 "packages", "r", "freelancers",
-                                "organization", "cmp"):
+                                "organization", "cmp",
+                                # RBA-C: repository/artifact
+                                # prefixes likewise.
+                                "repository", "artifact"):
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
                     elif len(_parts) > 1 and \
@@ -2405,7 +2491,34 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               "academia.edu", "orcid.org",
                               "justdial.com", "indiamart.com",
                               "tradeindia.com", "meesho.com",
-                              "flipkart.com", "myntra.com"):
+                              "flipkart.com", "myntra.com",
+                              # RBA-C: user/creator/package
+                              # hosts name their first
+                              # segment too.
+                              "pixelfed.social", "beacons.ai",
+                              "stan.store", "cameo.com",
+                              "contra.com", "about.me",
+                              "gravatar.com", "keybase.io",
+                              "read.cv", "peerlist.io",
+                              "polywork.com", "bento.me",
+                              "bio.link", "anaconda.org",
+                              "pkg.go.dev", "docs.rs",
+                              # RBA judge: fresh user/
+                              # creator hosts name their
+                              # first segment too.
+                              "carrd.co",
+                              "indiehackers.com",
+                              "flickr.com", "500px.com",
+                              "pixabay.com",
+                              "spotify.com",
+                              "rumble.com",
+                              "archive.org", "last.fm",
+                              "discogs.com", "itch.io",
+                              "codesandbox.io",
+                              "civitai.com",
+                              "openart.ai",
+                              "nightcafe.studio",
+                              "stability.ai"):
                     # RAW judge: the user is the recipient
                     # judged, not only the host.
                     _chan = parsed.path.strip("/").split("/")[0]

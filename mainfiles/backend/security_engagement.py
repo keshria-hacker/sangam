@@ -332,14 +332,23 @@ def fix_verification_record(*, before_validated: int,
         # which file ("(todo)/(pending)/(wip)/(draft)/
         # (test)/(v2)/(copy)/(old)/(backup)" stay).
         text = re.sub(
-            r"^(?:fixed|done|healed|solved|closed)\s+(?=[\w./\\-])", "",  # RAZ judge
+            # RBA-C: a remedied/mitigated/handled prefix
+            # (bare, bracketed or //) is state too.
+            r"^(?:fixed|done|healed|solved|closed|remedied"
+            r"|mitigated|handled|corrected|repaired"
+            r"|patched|addressed|cleared)\s+(?=[\w./\\-])", "",
             text, flags=re.IGNORECASE)
         text = re.sub(
-            r"^[\(\[]\s*(?:fixed|done|healed|solved|closed)\s*[\)\]]\s+",
+            r"^[\(\[]\s*(?:fixed|done|healed|solved|closed"
+            r"|remedied|mitigated|handled|corrected"
+            r"|repaired|patched|addressed|cleared)"
+            r"\s*[\)\]]\s+",
             "", text, flags=re.IGNORECASE)
         # RAZ judge: "// solved <file>" is state too.
         text = re.sub(
-            r"^//\s*(?:fixed|done|healed|solved|closed)\s+",
+            r"^//\s*(?:fixed|done|healed|solved|closed"
+            r"|remedied|mitigated|handled|corrected"
+            r"|repaired|patched|addressed|cleared)\s+",
             "", text, flags=re.IGNORECASE)
         # RAL-C: angle-bracketed, parenthesised and
         # markdown-linked pastes name the same file.
@@ -443,7 +452,11 @@ def fix_verification_record(*, before_validated: int,
         text = re.sub(
             r"^(?:fixed|after|checked|verified|done|patched"
             r"|resolved|addressed|corrected|healed|solved"
-            r"|closed)\s*:\s+", "",  # RAZ judge
+            # RBA-C: a REMEDIED:/MITIGATED:/HANDLED:
+            # prefix is state too.
+            r"|closed|remedied|mitigated|handled|repaired"
+            r"|cleared)"
+            r"\s*:\s+", "",
             text, flags=re.IGNORECASE)
         text = re.sub(r"^(?:file|path|filename)\s*:\s+",
                       "", text, flags=re.IGNORECASE)
@@ -502,6 +515,13 @@ def fix_verification_record(*, before_validated: int,
             r"fix\s+(?:applied|verified)|"
             r"released|hotfix|bugfix|fix|okay|fine|good|"
             r"healed|solved|closed|"  # RAZ judge
+            # RBA-C: remedied/mitigated/handled and
+            # verified-fixed/fix-complete/all-good/
+            # no-issues state likewise; "(todo)"/
+            # "(pending)"/"(draft)"/"(wip)" stay.
+            r"remedied|mitigated|handled|cleared|"
+            r"verified\s+fixed|fix\s+complete|"
+            r"all\s+good|no\s+issues|"
             r"main\s+branch|branch\s+main|on\s+main|"
             r"in\s+main|today|yesterday|"
             r"\d{4}-\d{2}-\d{2})\s*[\)\]\}]"
@@ -512,11 +532,14 @@ def fix_verification_record(*, before_validated: int,
             r"resolved|reviewed|rechecked|merged|deployed|"
             r"live|prod|production|dev|staging|tested|"
             r"repaired|working|works|shipped|released|"
-            r"healed|solved|closed)"  # RAZ judge
+            r"healed|solved|closed|remedied|mitigated"
+            r"|handled)"
             r"|\s+(?:fixed|done|patched|resolved|healed"
-            r"|solved|closed)"  # RAZ judge
+            r"|solved|closed|remedied|mitigated|handled"
+            r"|corrected|repaired|addressed|cleared)"
             r"|\s*<\s*(?:fixed|done|patched|resolved|healed"
-            r"|solved|closed)\s*>"  # RAZ judge
+            r"|solved|closed|remedied|mitigated|handled)"
+            r"\s*>"
             r"|@\s*(?:head|main|master|develop"
             r"|[0-9a-f]{7,40}|\d{4}-\d{2}-\d{2}))$",
             "", text, flags=re.IGNORECASE)

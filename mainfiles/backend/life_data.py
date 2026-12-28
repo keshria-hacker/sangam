@@ -288,7 +288,64 @@ def validate_entry(kind: object, title: object, amount: object,
               "blood test": "health",
               "lab test": "health",
               "vaccination": "health",
-              "set reminder": "reminder"}.get(kind_s, kind_s)
+              "set reminder": "reminder",
+              # RBA-E: spent-out/received-in/came-in,
+              # to-purchase/needed, checkup/visit-note,
+              # saved/visit place and remind/remember
+              # orders are those kinds ("bought"/
+              # "purchase" could be shopping or spent).
+              "money spent out": "expense",
+              "amount spent out": "expense",
+              "spent cash": "expense",
+              "expense paid out": "expense",
+              "total expense": "expense",
+              "total amount spent": "expense",
+              "money received in": "income",
+              "cash got": "income",
+              "amount received in": "income",
+              "salary got": "income",
+              "payment came in": "income",
+              "income came in": "income",
+              "wages received": "income",
+              "things to purchase": "shopping",
+              "items to purchase": "shopping",
+              "purchase items": "shopping",
+              "market needed": "shopping",
+              "grocery list items": "shopping",
+              "daily needed": "shopping",
+              "home needed": "shopping",
+              "kirana needed": "shopping",
+              "doctor visit note": "health",
+              "clinic checkup": "health",
+              "hospital checkup": "health",
+              "health note visit": "health",
+              "my saved place": "place",
+              "saved home address": "place",
+              "place to visit": "place",
+              "visit place": "place",
+              "remind me later": "reminder",
+              "remember later": "reminder",
+              "note to remember": "reminder",
+              "please remind": "reminder",
+              "reminder please": "reminder",
+              # RBA judge: cash-spent-out/payment-paid-out/
+              # spent/expense total, wages-got/salary-
+              # came-in, home/daily list, shopping-list-
+              # items, visit-address, remember orders.
+              "cash spent out": "expense",
+              "payment paid out": "expense",
+              "spent total": "expense",
+              "expense total": "expense",
+              "wages got": "income",
+              "salary came in": "income",
+              "home list": "shopping",
+              "daily list": "shopping",
+              "shopping list items": "shopping",
+              "visit address": "place",
+              "remember me later": "reminder",
+              "please remember": "reminder",
+              "remember please": "reminder"}.get(
+                  kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
@@ -311,7 +368,11 @@ def validate_entry(kind: object, title: object, amount: object,
                       # RAT-E: "INR." / "Indian rupees".
                       "INR.", "INDIAN RUPEE", "INDIAN RUPEES",
                       # RAZ-E: "Rs/-" / "₹/-" cheque style.
-                      "RS/-", "₹/-"):
+                      "RS/-", "₹/-",
+                      # RBA-E: INR/rupees/Rs./₹ cheque
+                      # style with the slash spaced.
+                      "INR/-", "RUPEES/-", "RS. /-",
+                      "₹ /-"):
         currency_s = "INR"
     if len(currency_s) > 8:
         raise ValueError(
@@ -359,10 +420,25 @@ def validate_entry(kind: object, title: object, amount: object,
             # "amount: ₹500" state that exact amount
             # ("nearly/approx/up to ₹500" still refuse —
             # totals stay exact).
-            text = re.sub(r"\s+(?:exactly|total)$", "",
-                          text, flags=re.IGNORECASE).strip()
+            # RBA-E: "₹500 exact" / "exact ₹500" /
+            # "amount is ₹500" / "₹500 amount" /
+            # "total amount ₹500" state that exact
+            # amount ("nearly/approx" still refuse).
+            # RBA judge: "500 amount only" / "500 total
+            # only" / "total is 500" / "500 only rupees"
+            # state that exact amount too.
             text = re.sub(
-                r"^(?:exactly|total|amount:?)[ ]+",
+                r"\s+(?:amount|total)\s+only$", "", text,
+                flags=re.IGNORECASE).strip()
+            text = re.sub(r"\s+only\s+(rupees?)$", r" \1",
+                          text, flags=re.IGNORECASE).strip()
+            text = re.sub(r"\s+(?:exactly|exact|total|amount)$",
+                          "", text,
+                          flags=re.IGNORECASE).strip()
+            text = re.sub(
+                r"^(?:exactly|exact|total amount|"
+                r"amount total|amount is|total is|total"
+                r"|amount:?)[ ]+",
                 "", text, flags=re.IGNORECASE).strip()
             # RAW-E: "500 rupees only" / "Rs 500 only" /
             # "500/- only" — the cheque-style "only" after a

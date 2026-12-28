@@ -1673,13 +1673,23 @@ export async function renderPosterSection(bodyEl) {
     }
     // RAS-D: snapshot before the confirm, so edits typed
     // while deciding get the discard choice below too.
+    // RBA-D: the saved-poster pick snapshots too — a
+    // different pick made while deciding/fetching was
+    // discarded unnamed when the earlier poster opened.
     const beforeJson = designJson();
     const beforeTitle = title;
+    const pickSnapshot = id;
     // RAT-D: guard before the confirm — a double-click opened
     // two confirms (media/document delete twin).
     setOpBusy(true);
     if (!(await confirmDiscard('open another poster'))) {
       setOpBusy(false);
+      return;
+    }
+    if ($('[data-poster-open-list]').value !== pickSnapshot) {
+      setOpBusy(false);
+      showToast({ type: 'info',
+        message: 'Your saved-poster pick changed while you were deciding, so the earlier poster was not opened. Your newer pick is kept.' });
       return;
     }
     try {
@@ -1689,14 +1699,30 @@ export async function renderPosterSection(bodyEl) {
       if (!isUsableDesign(parsed)) {
         throw new Error('That saved poster is damaged and cannot be opened. Your page here is untouched.');
       }
+      if ($('[data-poster-open-list]').value !== pickSnapshot) {
+        showToast({ type: 'info',
+          message: 'Your saved-poster pick changed while that poster was opening, so the earlier poster was not opened. Your newer pick is kept.' });
+        return;
+      }
       if (designJson() !== beforeJson || title !== beforeTitle) {
         // Words typed while it opened get the same discard choice.
+        // RBA-D: snapshot for this confirm too — changes made
+        // while deciding it were discarded unnamed.
+        const decidingJson = designJson();
+        const decidingTitle = title;
         const approved = await showConfirmDialog({
           title: 'Discard the changes you just made?',
           message: 'This page changed while that poster was opening. Opening it will permanently remove those newer changes.',
           confirmLabel: 'Discard changes',
         });
         if (!approved) return;
+        if (designJson() !== decidingJson
+            || title !== decidingTitle
+            || $('[data-poster-open-list]').value !== pickSnapshot) {
+          showToast({ type: 'info',
+            message: 'Your poster changed while you were deciding, so the earlier poster was not opened. Your newer page and pick are kept.' });
+          return;
+        }
       }
       designEpoch += 1;
       design = parsed;

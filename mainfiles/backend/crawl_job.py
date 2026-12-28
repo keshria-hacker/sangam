@@ -321,7 +321,19 @@ def _normalise_robots_path(value: str) -> str:
         # RAG-C: a literal space and its fetched spelling %20 are
         # one path — a Disallow written either way must match the
         # other spelling (reserved escapes like %2F stay distinct).
-        out.append("%20" if raw[i] == " " else raw[i])
+        # RBA-C: a literal percent that is no escape and a
+        # literal control/DEL likewise fetch encoded
+        # (%25/%01/%7F) — a rule spelled either way was
+        # dropped; %2F/%3F/%23/%2A/%5C stay encoded data,
+        # and %252F stays distinct from %2F.
+        if raw[i] == "%":
+            out.append("%25")
+        elif raw[i] == " ":
+            out.append("%20")
+        elif ord(raw[i]) < 32 or ord(raw[i]) == 127:
+            out.append(f"%{ord(raw[i]):02X}")
+        else:
+            out.append(raw[i])
         i += 1
     flush()
     decoded = unicodedata.normalize("NFC", "".join(out))
@@ -497,8 +509,13 @@ def _parse_robots_groups(
                 for rate in re.split(
                         r"(?:,|\s+)(?=\s*\d+\s*(?:/|per\b))",
                         value.strip().lower()):
+                    # RBA-C: a max/limit/rate-limit prefix
+                    # and a trailing max state the same rate.
                     match = re.match(
-                        rf"[\"']?\+?{number}\s*"
+                        rf"[\"']?(?:(?:max(?:imum)?|at\s+most"
+                        rf"|no\s+more\s+than|limit"
+                        rf"|rate\s+limit)\s+)?"
+                        rf"\+?{number}\s*"
                         # RAX-C: "1 request per 5 seconds" /
                         # "10 in 1 minute" state the rate.
                         # RAY-C: req/reqs/hits/visits/
@@ -511,7 +528,8 @@ def _parse_robots_groups(
                         rf"(?:/|per|every|in)\s*\+?{number}"
                         # RAS-C: "// comment" / "/* comment */"
                         # state the same rate.
-                        rf"\s*{unit}\.?(?:\s*(?:;|//|/\*|--|[|]).*)?"
+                        rf"\s*{unit}(?:\s+max(?:imum)?)?"
+                        rf"\.?(?:\s*(?:;|//|/\*|--|[|]).*)?"
                         rf"[\"']?$",
                         rate.strip())
                     if match:
@@ -526,7 +544,10 @@ def _parse_robots_groups(
                     # (a bare unit is one of it) and
                     # "1 every 5s" state the same rate.
                     bare = re.match(
-                        rf"[\"']?\+?{number}\s*"
+                        rf"[\"']?(?:(?:max(?:imum)?|at\s+most"
+                        rf"|no\s+more\s+than|limit"
+                        rf"|rate\s+limit)\s+)?"
+                        rf"\+?{number}\s*"
                         # RAX-C: "10 requests per minute" /
                         # "10 requests in a minute" likewise.
                         rf"(?:requests?|reqs?|hits?|visits?"
@@ -534,7 +555,7 @@ def _parse_robots_groups(
                         rf"|queries|(?:api\s+)?calls?)?\s*"
                         rf"(?:/|per|every|in)\s*"
                         rf"(?:\+?{number}\s*|an?\s+)?{unit}"
-                        rf"\.?;?[\"']?$",
+                        rf"(?:\s+max(?:imum)?)?\.?;?[\"']?$",
                         rate.strip())
                     if bare and bare.group(3):
                         count = float(
@@ -585,7 +606,13 @@ def _parse_robots_groups(
                     rf"\+?{number}\s*{unit}\.?;?[\"']?$",
                     value.strip().lower())
                 match = None if listed else re.match(
-                    rf"[\"']?\+?{number}\s*\+?\s*{unit}\.?"
+                    # RBA-C: a hyphenated unit ("5-second
+                    # delay") states the same pause (a
+                    # "5-10" range still reads as a range).
+                    rf"[\"']?\+?{number}"
+                    rf"(?:\s*-\s*(?=(?:seconds?|secs?"
+                    rf"|minutes?|mins?|hours?|hrs?|days?)\b)"
+                    rf"|\s*\+?\s*){unit}\.?"
                     # RAX-C: "5+", "5 or more", "5s/page",
                     # "5 seconds per page" and "5 seconds
                     # between requests" state the pause.
@@ -610,7 +637,14 @@ def _parse_robots_groups(
                     rf"|\s+per\s+(?:hit|fetch|visit)"
                     rf"|/request|!"
                     rf"|\s+between\s+(?:requests?|hits?"
-                    rf"|pages?|fetches|visits?))?"
+                    rf"|pages?|fetches|visits?)"
+                    # RBA-C: minimum-delay/pause/interval/
+                    # spacing/gap and between-each-request
+                    # suffixes state the same pause.
+                    rf"|\s+minimum\s+delay|\s+pause"
+                    rf"|\s+interval|\s+spacing|\s+gap"
+                    rf"|\s+between\s+each\s+(?:requests?"
+                    rf"|hits?|pages?|fetches|visits?))?"
                     rf"(?:\s*(?:;|,|\(|\[|//|/\*|--|[|]).*)?[\"']?$",
                     value.strip().lower())
                 # RAX-C: a colon duration (1:30, 00:05)
@@ -687,6 +721,20 @@ def _parse_robots_groups(
                         rf"|hold(?:\s+for)?"
                         rf"|space\s+(?:requests?|hits?|pages?"
                         rf"|fetches|visits?)"
+                        # RBA-C: minimum-delay/delay-at-least/
+                        # delay:/throttle/interval/spacing/
+                        # gap/pause-of/between-requests-wait
+                        # prefixes state the same pause.
+                        rf"|minimum\s+delay"
+                        rf"|delay\s+at\s+least|delay:"
+                        rf"|throttle|interval|spacing|gap"
+                        rf"|pause\s+of"
+                        rf"|between\s+(?:requests?|hits?"
+                        rf"|pages?|fetches)\s+wait"
+                        # RBA judge: at-minimum/slow-down/
+                        # go-slow/space-out prefixes too.
+                        rf"|at\s+minimum|slow\s+down"
+                        rf"|go\s+slow|space\s+out"
                         # RAZ judge: "no/not faster than 5",
                         # "slower than 5" and "requests/hits/
                         # pages 5 seconds apart" likewise.
@@ -697,7 +745,15 @@ def _parse_robots_groups(
                         rf"|roughly|max|maximum"
                         rf"|at\s+most)\s*"
                         rf"\+?{number}\s*{unit}"
-                        rf"(?:\s+apart)?\.?;?[\"']?$",
+                        # RBA-C: a between-requests or
+                        # one-request tail states the same
+                        # pause (wait/pause/delay/at-least/
+                        # every prefixes above).
+                        rf"(?:\s+apart"
+                        rf"|\s+between\s+(?:requests?|hits?"
+                        rf"|pages?|fetches|visits?)"
+                        rf"|\s+one\s+(?:request|hit|page"
+                        rf"|fetch|visit))?\.?;?[\"']?$",
                         value.strip().lower())
                     if prefixed:
                         delay = max(
@@ -729,16 +785,25 @@ def _parse_robots_groups(
                         # every 5 seconds" and "one per/every
                         # 5 seconds" state the same rate
                         # ("5/10" stays refused).
-                        rf"[\"']?\+?(?:{number}|(one))\s*"
+                        # RBA-C: a max/limit/rate-limit
+                        # prefix states the same rate.
+                        rf"[\"']?(?:(?:max(?:imum)?|at\s+most"
+                        rf"|no\s+more\s+than|limit"
+                        # RBA judge: rate/throttle-to prefix.
+                        rf"|rate\s+limit|rate"
+                        rf"|throttle\s+to)\s+)?"
+                        rf"\+?(?:{number}|(one))\s*"
                         # RAZ judge: hits/pages/fetches count
                         # the same rate ("one hit every 5
                         # seconds", "12 hits per minute").
                         rf"(?:requests?|reqs?|hits?|pages?"
                         rf"|fetches|visits?|crawls?"
                         rf"|downloads?|queries|calls?)?\s*"
-                        rf"(?:per|every|/)\s*"
-                        rf"(?:\+?{number}\s*)?{unit}"
-                        rf"\.?;?[\"']?$",
+                        # RBA judge: in/each/a minute forms
+                        # state the same rate.
+                        rf"(?:per|every|/|in|each|a|an)\s*"
+                        rf"(?:\+?{number}\s*|an?\s+)?{unit}"
+                        rf"(?:\s+max(?:imum)?)?\.?;?[\"']?$",
                         value.strip().lower())
                     if rate and rate.group(4):
                         _count = float(

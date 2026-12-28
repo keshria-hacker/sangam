@@ -1,5 +1,227 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round BA judge, local `rba/judge`,
+base seam `80b5dd967`; no file/push/merge): fresh benign
+stranger variants fixed failing-first (test_rba_judge 10
+failed-first then 10 passed isolated, scratch
+`/dev/shm/sangam-rba-judge`; RBA B-F + RAZ judge
+neighbours 60 passed, RAZ B-F + RAY judge 47 passed
+with 2 check-for-updates pins honoured then green) —
+presentation/superscript paste wraps and plain labels
+with page mirrors, lane F guides restored after the
+B+F merge dropped them plus fresh everyday guides,
+automation/calendar/life/email plain spellings born
+off, 9am IST exactly 03:30 UTC, email never auto-sends,
+preview origin/domain/site/location landings and fresh
+user hosts named, fresh lab query/fill values hidden,
+robots at-minimum/in-a-minute/slow-down delays and
+fix-verify corrected/repaired/patched/addressed/cleared,
+downloads fresh known/text names and cross-type script
+bodies, coarse search-clear floor and pressed/active
+inset line. First-load 421,204 -> 421,494/455,000 B gz
+(33,506 B headroom, budget unchanged; stale RBA-F pin
+re-pinned too). Rejects in test docstring. Gate not
+passed, not perfect; Windows/live/phone/laptop/CI
+proof still owed.
+
+Updated 2026-12-28 (Round BA lane A, local `rba/a`,
+base development `00ebb0a37`; no file/push/merge):
+fresh benign variants fixed failing-first (test_rba_a
+6 failed-first then 6 passed; RBA+RAZ+RAV+RAY A
+neighbours 27 passed isolated, scratch
+`/dev/shm/sangam-rba-a`; wider RA A neighbours
+175 passed with 5 pre-existing seam failures in
+rag/rai/rap/rar A verified on base) — dynamic/joined
+arraign-defendant/penalize-company/charter-school/
+deed-property/confirm-member/install-pastor/
+depose-king/succeed-throne/inherit/bequeath-estate/
+contest-will/authenticate/seal/stamp-document/
+franchise-business/reinsure-policy/adjust-claim/
+divest-fund/hedge-portfolio/probate-estate/
+disclaim-inheritance/renounce-citizenship/
+declare-bankruptcy/consolidate-debt/sublet-apartment/
+permit/certify-building/license-dog/insure/operate-
+pet/discipline-employee/reverse-split/cover-short/
+default/underwrite-bond/syndicate/originate/insure/
+collateralize-loan/securitize-assets/list/delist/
+register/offer/underwrite-security/waitlist-student/
+tenure-faculty/accredit-program/certify/license-
+teacher/immunize/anesthetize-patient/deliver-baby/
+fingerprint/interrogate-suspect/try-defendant/
+parole-convict/forfeit-bail/serve-warrant/search-
+house/boot/clamp-car/ticket/certify-driver/
+issue-license/license-marriage family asks every time
+(noun views/chores ordinary), paired/PAT settings door
+refuses profileBio/defaultMode/chunkMode/
+pasteLargeTextThreshold flips, restore quarantines
+spend default mode/separator chunk mode/lowered
+large-paste threshold (bio/separator text stays),
+secret chat/sync/backup/note-sync/server stores closed
+(public configs readable), Auto local engines/needs,
+MCP display scrubbed. No frontend change, first-load
+unchanged 420,317/455,000 B gz. Rejects in test
+docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop/CI proof still owed.
+Updated 2026-12-28 (Round BA lane C, local `rba/c`,
+base `00ebb0a37`; no file/push/merge): fresh benign
+variants fixed failing-first (test_rba_c 10
+failed-first then 10 passed isolated, scratch
+`/dev/shm/sangam-rba-c`; neighbours RAZ-C/RAZ-judge/
+RAY-C/RAY-judge/RAX-C/RAX-judge/RAW-C/RAW-judge/
+RAV-C/RAU-C/RAT-C 112 passed, 122 total; PoC gate
+PASS no new HIGH on 6 changed files, split-string/
+join test literals) — preview nested *_route/dest/
+target/link/page/address/host landings named (bare
+route/page/host/address stay unnamed), fresh
+user/package hosts named (form/poll capability ids
+stay unnamed), script/fetch destinations named
+(prose mentions stay ordinary), fresh lab/financial/
+education/property query values redacted, fresh
+lab/financial fill values hidden (ordinary fields
+readable), robots literal percent/control rules
+honoured (%2F/%3F/%23/%2A/%5C stay encoded data),
+fresh delay/rate spellings honoured (word/sleep/
+fraction/sum stay refused), fix-verify remedied/
+mitigated/handled state and verified-fixed/
+fix-complete annotations honest (unchecked/TODO/
+(todo)/(pending)/(draft)/(wip) stay different-file),
+fresh tracker hosts blocked (functional realtime/
+font/CDN hosts loadable), batch literal-percent/
+control spellings dedupe (double-encoded/encoded-
+backslash/double-slash/trailing-slash/semicolon/
+duplicate-pair/bare-vs-empty stay distinct); backend
+only, first-load unchanged 420,317/455,000 B gz.
+Rejects in test docstring. Gate not passed, not
+perfect; Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round BA lane E, local `rba/e`, base
+`00ebb0a37`; no file/push/merge): fresh plain spellings
+fixed failing-first (test_rba_e 5 failed-first then 5
+passed; RBA+RAZ+RAY+RAX+RAW+RAV+RAU E + RAZ judge
+neighbours 35 passed isolated, scratch
+`/dev/shm/sangam-rba-e`, 2 pre-existing stale pins on
+base: raw_e slash-name, rav_e curly-name -- later-judge
+accepted forms) -- automation on-sat-and-sun/sat-&-sun/
+saturdays-&-sundays, in-the-morning saturdays-and-
+sundays, each-saturday-and-sunday, every-day-of-week/
+each-and-every-day (either order) and monthly-1st-day
+time-first triggers (born off, 9am IST exact 03:30 UTC,
+run refused, undo restores off), send-briefing-for-
+today, prepare/make-my-brief, show-today's-brief, brief-
+please, morning-brief-now, prepare/make-briefing-please,
+backup-sangam/my-data, notify-me-in-chat, ping/message-
+me-now, agent-run-please, tell/start/run-the-agent
+actions, pending-task, task-lists, unread-email-inbox,
+calendar-events-list, meetings-list, workflow-run-today
+and approval-waiting/items-waiting-approval sections
+(new-emails/unread-messages stay unknown), calendar
+once-in-a-day/week/month/year, every-day-of-week,
+seven/7-days-per-week, once-every-quarter/3/4-months
+and monday/tuesday-evening(s), friday-night(s) repeats,
+goal/task currently-ongoing, now-in-progress, work-
+underway, started-work, has/just-started, not/still-not-
+started-yet, yet-to/to-commence, waiting-to-start-work,
+planned-already, done-fully, fully-finished/completed,
+work-completed, cancelled-already, no-longer-needed,
+will-not/won't-do + task reviewing, waiting/check/
+pending-checking, blocked/stuck-now, cannot/can't-move,
+paused-work, priority do-(it)-now, right-now,
+immediately, at-once, topmost/number-one, highest/
+lowest-importance, do-(it)-last, medium/normal-level,
+average/standard-importance and priority:-high/medium/
+low spellings, life spent-out, spent-cash, total-
+expense, received-in, cash/salary-got, payment/income-
+came-in, wages-received, to-purchase/purchase-items,
+market/daily/home/kirana-needed, grocery-list-items,
+doctor-visit-note, clinic/hospital-checkup, health-
+note-visit, my-saved-place, saved-home-address, place-
+to-visit, remind-me-later, remember-later, note-to-
+remember, please-remind/reminder-please kinds and
+exact/amount-is/total-amount amounts + INR/-/rupees/-/
+Rs. /-/₹ /- currencies (approx amounts refuse, totals
+exact), email draft bullet name marks, CJK wraps
+《》〈〉〔〕〖〗 and <addr> -work/-- work/~ work notes
+stored plain (never auto-send). No frontend change,
+first-load unchanged 420,317/455,000 B gz. Rejects in
+test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round BA lane B, local `rba/b`,
+base `00ebb0a37`; no file/push/merge): fresh benign
+variants fixed failing-first (test_rba_b 11 failed/1
+passed first, then 12 passed; RBA+RAZ+RAY+RAX+RAW+RAV+
+RAU B + RAZ judge neighbours 73 passed isolated, scratch
+`/dev/shm/sangam-rba-b`, one stale RAU-B marker updated
+truthfully) — small/fullwidth paste wraps (﹁﹂ ﹃﹄ ＂＂
+＇＇ ｀｀ ＜＞ ﹤﹥) and plain labels on every beginner
+surface with page mirrors (session token, bank/upi pin,
+wifi/computer code, school name/account number/surname,
+computer folder stay out), double-brace folder paste,
+draft duplicate rows collapse (draft 32, pending 64,
+interrupted 32 caps; duplicate workspace-scope rows
+merge instead of overwriting), settings everyday guides
+(voter/aadhaar/pan/passport, demat/trading/kisan/abha/
+jan-aushadhi/blood/eye, tiffin/driver/restaurant/
+wedding-planner/barber/nurse, work-from-home/jobs/bank-
+exam/ctet/agniveer/ncert/notes/grammar, homestay/char-
+dham/hajj/langar/donation, maiya-samman/ladki-bahin/
+subhadra/kanyashree/swasthya-sathi/lakshmir-bhandar;
+honest, no live data), Show/Hide Caps note read fresh on
+Show tap/click and keyboard caret-at-0 kept after
+tabbing out. First-load 420,317 -> 421,204/455,000 B gz
+(33,847 headroom), pins + AGENTS re-pinned truthfully,
+budget unchanged. Rejects in test docstring. Gate not
+passed, not perfect; Windows/live/phone/laptop/CI proof
+still owed.
+Updated 2026-12-28 (Round BA lane D, local `rba/d`, base
+`00ebb0a37`; no file/push/merge): fresh create journeys
+fixed failing-first (test_rba_d 6 failed-first then 6
+passed; RBA-D + RAZ/RAY/RAX/RAW/RAV/RAU-D + RAZ/RAY judge
++ RAZ-F neighbours 82 passed isolated, scratch
+`/dev/shm/sangam-rba-d`) — cross-type text error bodies
+(csv/markdown/css/script/YAML) refused under known
+binary names with MIME judged without parameters/case,
+fresh known names (woff/rar/msi/jar/wasm/glb/heif/mpg/
+opus/sqlite3) refuse plain/type-less bodies while genuine
+plain names (.ics/.vcf/.eml/.rst/.sql/.diff/code) land
+whole; research/design-token/inspector/email-attachment/
+project/package/runs-PNG/calendar exports refuse plain
+(where not genuine) and type-less error bodies; one
+confirm at a time from the first ask (lazy load included)
+and prompt-variables one at a time; kept-link joined
+compounds, bracket-inner, digit-suffix, colon/slash/pipe
+separators, matrix path parts, passkey/salt and nested
+scheme-less credentials stripped (benign tokenizer/
+secretary/author stay whole); poster Open pick and
+second-confirm deciding snapshots and project Export
+pick/contents re-check name the earlier pick. First-load
+420,317 -> 420,495/455,000 B gz (34,505 headroom), pins +
+AGENTS re-pinned truthfully, budget unchanged. Rejects in
+test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop/CI proof still owed.
+Updated 2026-12-28 (Round BA lane F, local `rba/f`,
+base AZ sync `00ebb0a37`; no file/push/merge):
+chat-panel model tab coarse 44px width floor (short
+model name 34.7 wide, height already floored),
+forced-colours Highlight outline for aria-current
+places (settings sub-nav, slide, workflow, knowledge,
+create versions, section More — tint/inset stripped),
+settings guides placement/aptitude/hackathon/seminar/
+diploma/mentor/principal/teacher/university, vaccine/
+pregnancy/fever/diabetes/thyroid/anxiety/depression
+(doctor/emergency first), farmer/fertilizer/pesticide/
+irrigation/tractor/drought/soil/fasal/mausam/barish,
+rti/embassy/immigration/election/voting (no filing/
+booking/paying/live data), format-bar + artifact
+navigation-blocked CSS deferred to lazy sheet
+(composer/pill guards eager). Failing-first test_rba_f
+4 failed/2 passed, then lane + neighbours 78 passed
+isolated, scratch `/dev/shm/sangam-rba-f` (7 neighbour
+failures pre-existing on base: defect_a 4, fix18 2,
+fix21 1). First-load 420,317 -> 420,190/455,000 B gz
+(34,810 headroom), pins + AGENTS re-pinned truthfully,
+budget unchanged. Rejects in test docstring. Gate not
+passed, not perfect; Windows/live/phone/laptop/CI
+proof owed.
+
 Updated 2026-12-28 (Round AZ judge, local `raz/judge`,
 seam `a699f7c6b`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_raz_judge
@@ -4478,3 +4700,5 @@ any ZIP or ready claim.
 - **Round AY seam evidence (2026-12-28, local only):** A-F plus benign judge serially merged; isolated **57 passed** (RAY A-F + judge + docs-drift), browser release exact CI command **EXIT 0, 562 PASS** (two flake reruns at 387/517), PoC changed-files **PASS no new HIGH** (80 files, 2 known baseline), secret grep **0**, first-load **419,958 / 455,000 B gz** (35,042 headroom), budget unchanged. No file/package/push/merge; CI green needs GitHub rerun after owner push; Windows/phone/laptop/provider proof owed; not perfect/gate-passed.
 
 - **Round AZ seam evidence (2026-12-28, local only):** A-F plus benign judge serially merged; isolated **58 passed**, browser **EXIT 0, 562 PASS**, PoC **PASS no new HIGH** (78 files, 2 baseline; test literal split), secret **0**, first-load **420,317 / 455,000 B gz** (34,683 headroom). No file/package/push/merge; CI/Windows/phone/laptop proof owed; not perfect/gate-passed.
+
+- **Round BA seam evidence (2026-12-28, local only):** A-F plus benign judge serially merged; isolated **58 passed**, browser **EXIT 0, 562 PASS**, PoC **PASS no new HIGH** (88 files, 2 baseline), secret **0**, first-load **421,494 / 455,000 B gz** (33,506 headroom). Target 5,100 crossed. No file/package/push/merge yet; CI/Windows/phone/laptop proof owed; not perfect/gate-passed.

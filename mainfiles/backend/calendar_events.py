@@ -514,7 +514,29 @@ def _natural_recurrence(raw: str) -> dict | None:
               "every morning": "daily",
               "each morning": "daily",
               "mornings": "daily",
-              "daily morning": "daily"}
+              "daily morning": "daily",
+              # RBA-E: once in a day/week/month/year,
+              # every day of week and seven/7 days per
+              # week are those repeats ("twice per
+              # month" stays refused — no exact repeat).
+              "once in a day": "daily",
+              "once in a week": "weekly",
+              "once in a month": "monthly",
+              "once in a year": "yearly",
+              "every day of week": "daily",
+              "seven days per week": "daily",
+              "7 days per week": "daily",
+              # RBA judge: each day of week and evening/
+              # night daily orders beside morning.
+              "each day of week": "daily",
+              "daily evening": "daily",
+              "every evening": "daily",
+              "each evening": "daily",
+              "evenings": "daily",
+              "every night": "daily",
+              "each night": "daily",
+              "nights": "daily",
+              "daily night": "daily"}
     if text in simple:
         return {"freq": simple[text], "interval": 1}
     # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
@@ -560,7 +582,10 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "only weekday",
                 "each weekday morning",
                 "every weekday morning",
-                "weekday mornings", "weekday morning"):
+                "weekday mornings", "weekday morning",
+                # RBA judge: weekday evening orders.
+                "weekday evenings",
+                "every weekday evening"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     # RAV-E: "sat-sun" beside "mon-fri" above.
@@ -583,7 +608,10 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "only saturday and sunday",
                 "every single weekend",
                 "each single weekend day",
-                "only weekend"):  # RAZ judge
+                "only weekend",  # RAZ judge
+                # RBA judge: weekend morning orders.
+                "weekend mornings",
+                "every weekend morning"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [5, 6]}
     if text in ("fortnightly", "every fortnight",
@@ -612,7 +640,11 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "once a quarter",  # RAY-E
                 "each quarter",  # RAY judge
                 # RAZ-E: once per quarter / quarterly once.
-                "once per quarter", "quarterly once"):
+                "once per quarter", "quarterly once",
+                # RBA-E: once every quarter / 3 months.
+                "once every quarter",
+                "once every 3 months",
+                "once per 3 months"):
         return {"freq": "monthly", "interval": 3}
     if text in ("half yearly", "half-yearly", "biannual",
                 "semiannually", "every six months",
@@ -630,6 +662,15 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "twice per year",
                 "once every six months"):
         return {"freq": "monthly", "interval": 6}
+    # RBA-E: once every 4 months is that exact repeat.
+    # RBA judge: once every/per N months generally
+    # (2/5/6 beside 3/4; exact interval stored).
+    once_months = re.fullmatch(
+        r"once (?:every|per) (\d{1,3}) months", text)
+    if once_months:
+        interval = int(once_months.group(1))
+        if 1 <= interval <= 366:
+            return {"freq": "monthly", "interval": interval}
     if text in ("biweekly", "bi-weekly"):
         return {"freq": "weekly", "interval": 2}
     alternate = re.fullmatch(
@@ -713,8 +754,11 @@ def _natural_recurrence(raw: str) -> dict | None:
     # RAZ-E: "every monday morning" / "monday mornings"
     # are the weekly weekday repeat (the event's own
     # start time carries the morning).
+    # RBA-E: evening/night orders beside morning.
     morning_day = re.fullmatch(
-        r"(?:every )?([a-z]+) mornings?", text)
+        r"(?:every |each )?([a-z]+) "
+        r"(?:mornings?|afternoons?|evenings?|nights?)",
+        text)  # RBA judge: afternoon orders too
     if morning_day and morning_day.group(1) in _WEEKDAY_WORDS:
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [

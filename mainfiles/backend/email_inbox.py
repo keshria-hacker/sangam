@@ -1243,8 +1243,11 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # / "| work" notes after the shown address
             # too.
             value = re.sub(r">\s*\{[^{}]*\}$", ">", value)
-            value = re.sub(r">\s*[-|]\s+[^<>]*$", ">",
-                           value)
+            # RBA-E: "-work" / "-- work" / "~ work"
+            # notes after the shown address too.
+            value = re.sub(
+                r">\s*(?:--\s+|[-|~#]\s*)[^<>@]+$", ">",
+                value)
             shown = re.fullmatch(
                 r"[^<>]*<([^<>]+)>", value)
             if shown:
@@ -1302,7 +1305,7 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # RAY-E: "Friend; friend@…" / "Friend #
             # friend@…" name marks beside the separators.
             named = re.fullmatch(
-                r"[^@<>]+?(?:\s+[-|=/~#+^\\*\u2022\u2014\u2013]\s+|;\s+|,\s+)(\S+@\S+)",  # RAW/RAX/RAY/RAZ judge name sep
+                r"[^@<>]+?(?:\s+[-|=/~#+^\\*\u2022\u00b7\u2014\u2013]\s+|;\s+|,\s+)(\S+@\S+)",  # RAW/RAX/RAY/RAZ judge name sep
                 value)
             if named:
                 value = named.group(1)
@@ -1366,8 +1369,10 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # RAZ judge: "friend@… ~ Friend" / "= Friend" /
             # ": Friend" / "; Friend" trailing names too
             # ("friend@… / Friend" stays refused).
+            # RBA-E: "friend@… • Friend" bullet name.
             named = re.fullmatch(
-                r"(\S+@\S+)\s+[~=;:]\s+[^@<>]+", value)
+                r"(\S+@\S+)\s+[~=;:\u2022\u00b7]\s+"
+                r"[^@<>]+", value)
             if named:
                 value = named.group(1)
             # RAV-E: a numbered list line ("1. a@x"), a
@@ -1421,7 +1426,21 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"|\ufe59(\S+@\S+)\ufe5a"
                 r"|\ufe5b(\S+@\S+)\ufe5c"
                 r"|\ufe5d(\S+@\S+)\ufe5e"
-                r"|\uff62(\S+@\S+)\uff63)", value)
+                r"|\uff62(\S+@\S+)\uff63"
+                # RBA-E: CJK bracket wraps stored
+                # literally as wrong addresses too.
+                r"|\u300a(\S+@\S+)\u300b"
+                r"|\u3008(\S+@\S+)\u3009"
+                r"|\u3014(\S+@\S+)\u3015"
+                r"|\u3016(\S+@\S+)\u3017"
+                # RBA judge: vertical-presentation,
+                # superscript/subscript and small-
+                # presentation wraps stored literally.
+                r"|\ufe35(\S+@\S+)\ufe36"
+                r"|\ufe37(\S+@\S+)\ufe38"
+                r"|\u207d(\S+@\S+)\u207e"
+                r"|\u208d(\S+@\S+)\u208e"
+                r"|\ufe47(\S+@\S+)\ufe48)", value)
             if smart:
                 value = next(g for g in smart.groups() if g)
             bracketed = re.fullmatch(
@@ -1467,7 +1486,12 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                    "\u2772\u2773\u27e8\u27e9"
                    "\uff08\uff09\uff3b\uff3d\uff5b\uff5d"
                    "\ufe59\ufe5a\ufe5b\ufe5c\ufe5d\ufe5e"
-                   "\uff62\uff63"):
+                   "\uff62\uff63"
+                   "\u300a\u300b\u3008\u3009"
+                   "\u3014\u3015\u3016\u3017"
+                   "\ufe35\ufe36\ufe37\ufe38"
+                   "\u207d\u207e\u208d\u208e"
+                   "\ufe47\ufe48"):
                 raise EmailError(
                     f"A valid {label} email address is "
                     "required")

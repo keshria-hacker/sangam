@@ -20,6 +20,7 @@ CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
 # EOF slice would pin their rules as if they were FIX21's.
 BLOCK = CSS[CSS.index("FIX21-CHAT: composer premium"):
             CSS.index("/* FIX23-UI")]
+SURFACES = (FE / "css" / "surfaces.css").read_text(encoding="utf-8")  # RBA-F
 POP = (FE / "js/features/composer/popovers.js").read_text(
     encoding="utf-8")
 
@@ -85,9 +86,9 @@ def test_sheet_type_and_menu_widths():
 
 
 def test_format_strip_and_quiet_focus():
-    assert ".format-bar{padding-block:var(--space-1);}" in BLOCK
-    assert "@media (min-width:641px) and (pointer:fine){" in BLOCK
-    assert ".format-bar-btn{min-width:32px;min-height:32px;" in BLOCK
+    assert ".format-bar{padding-block:var(--space-1);}" in SURFACES
+    assert "@media (min-width:641px) and (pointer:fine){" in SURFACES
+    assert ".format-bar-btn{min-width:32px;min-height:32px;" in SURFACES
     assert ".composer:focus-within{box-shadow:var(--shadow-2)," in BLOCK
     assert "0 0 0 2px rgba(var(--accent-rgb),.12);}" in BLOCK
     assert "font-variant-numeric:tabular-nums;" in BLOCK
