@@ -1171,7 +1171,14 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # part still refuses below).
             if parts and not parts[-1]:
                 parts.pop()
-            if len(parts) > 1 and all(parts):
+            # RAY-E: "Friend; friend@…" is one named
+            # recipient, not a two-person list (the name
+            # part carries no address).
+            if len(parts) == 2 and "@" not in parts[0] \
+                    and "@" in parts[1] \
+                    and " " not in parts[1]:
+                pass
+            elif len(parts) > 1 and all(parts):
                 expanded.extend(parts)
                 continue
         # RAU judge: a plain comma list in one item
@@ -1218,6 +1225,11 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # "friend@… (Friend).") refused instead of
             # storing the plain address shown.
             value = value.strip().rstrip(".;,!?").strip()
+            # RAY-E: "Friend <friend@…> (work)" — a plain
+            # bracket note after the shown address is
+            # that recipient ("friend@… (Friend) work"
+            # still refuses below).
+            value = re.sub(r">\s*\([^()]*\)$", ">", value)
             shown = re.fullmatch(
                 r"[^<>]*<([^<>]+)>", value)
             if shown:
@@ -1272,8 +1284,10 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # stored literally as wrong addresses.
             # RAX-E: "Friend = friend@…" and an em/en dash
             # with no following space are that recipient.
+            # RAY-E: "Friend; friend@…" / "Friend #
+            # friend@…" name marks beside the separators.
             named = re.fullmatch(
-                r"[^@<>]+?\s+[-|=/~\u2022\u2014\u2013]\s+(\S+@\S+)",  # RAW/RAX judge name sep
+                r"[^@<>]+?(?:\s+[-|=/~#\u2022\u2014\u2013]\s+|;\s+)(\S+@\S+)",  # RAW/RAX judge name sep
                 value)
             if named:
                 value = named.group(1)
