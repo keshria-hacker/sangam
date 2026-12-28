@@ -290,7 +290,16 @@ def _seed_media(db):
             claimed_at=NOW - timedelta(minutes=i, seconds=30)))
 
 
-def test_media_history_fast_path_matches_old_semantics():
+def test_media_history_fast_path_matches_exact_semantics():
+    # RAU-E re-pin (was _matches_old_semantics): Round T-C
+    # deliberately replaced the capped-at-500-per-source
+    # window with exact SQL counts + limit/offset paging so
+    # older items stay findable (see media_history
+    # docstring). The old pins (count 1000, succeeded 500,
+    # "prompt 599" count 0 past the window) pinned that
+    # silent-loss bug, not intended behaviour; offset is
+    # now an explicit Query param, passed as FastAPI would.
+    # No safety check weakened: owner scoping unchanged.
     from backend.api_routes.conn2_routes import media_history
 
     maker, _seen = _db()
@@ -299,31 +308,36 @@ def test_media_history_fast_path_matches_old_semantics():
         async with maker() as db:
             _seed_media(db)
             await db.commit()
-            # No filter: count capped at 500 + 500, newest merged.
-            out = await media_history(limit=20, db=db, user=USER)
-            assert out["count"] == 1000
+            # No filter: exact count 600 + 600, newest merged.
+            out = await media_history(limit=20, offset=0,
+                                      db=db, user=USER)
+            assert out["count"] == 1200
             assert len(out["items"]) == 20
             assert out["items"][0]["id"] == "mj0"
             assert out["items"][1]["id"] == "gm0"
             # kind/status filters apply before the cap, owned rows
             # (image/succeeded) drop out when they cannot match.
-            out = await media_history(kind="tts", limit=5, db=db, user=USER)
+            out = await media_history(kind="tts", limit=5,
+                                      offset=0, db=db, user=USER)
             assert out["count"] == 200
             assert all(i["kind"] == "tts" for i in out["items"])
             out = await media_history(status="succeeded", limit=5,
-                                      db=db, user=USER)
-            assert out["count"] == 500  # owned only; no job matches
+                                      offset=0, db=db, user=USER)
+            assert out["count"] == 600  # owned only; no job matches
             assert all(i["source"] == "generated" for i in out["items"])
             out = await media_history(kind="image", status="done",
-                                      limit=500, db=db, user=USER)
+                                      limit=500, offset=0,
+                                      db=db, user=USER)
             assert out["count"] == 200
             assert len(out["items"]) == 200
-            # Needle path unchanged.
+            # Needle searches all rows now: the oldest item
+            # is findable instead of past a silent window.
             out = await media_history(q="prompt 599", limit=20,
-                                      db=db, user=USER)
-            assert out["count"] == 0  # past the 500-row window, as before
+                                      offset=0, db=db, user=USER)
+            assert out["count"] == 1
+            assert [i["id"] for i in out["items"]] == ["mj599"]
             out = await media_history(q="prompt 42", limit=20,
-                                      db=db, user=USER)
+                                      offset=0, db=db, user=USER)
             assert [i["id"] for i in out["items"]] == ["mj42", "mj420",
                                                        "mj421", "mj422",
                                                        "mj423", "mj424",

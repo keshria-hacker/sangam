@@ -1162,6 +1162,13 @@ def _check_recipients(values: Any, label: str) -> list[str]:
     # recipients, like the comma-separated string form.
     expanded: list[Any] = []
     for value in values:
+        # RAU-E: a semicolon list ("a@x; b@x") is those
+        # recipients, like the comma form.
+        if isinstance(value, str) and ";" in value:
+            parts = [p.strip() for p in value.split(";")]
+            if len(parts) > 1 and all(parts):
+                expanded.extend(parts)
+                continue
         if isinstance(value, str) and "<" in value \
                 and "," in value:
             parts = re.findall(r"[^<>]*<[^<>]+>", value)
@@ -1196,6 +1203,12 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             paren = re.fullmatch(r"(\S+)\s*\([^()]*\)", value)
             if paren and "@" in paren.group(1):
                 value = paren.group(1)
+            # RAU-E: "Other Person (other@example.com)" —
+            # the address in brackets after the name.
+            named = re.fullmatch(
+                r"[^()<>]*\((\S+@\S+)\)", value)
+            if named:
+                value = named.group(1)
         address = _check_address(value, label)
         if address.lower() not in seen:
             seen.add(address.lower())

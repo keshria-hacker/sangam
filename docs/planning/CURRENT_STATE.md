@@ -130,6 +130,35 @@ failed/errored on /dev/shm space in the neighbour run
 (unrelated backend, first-load pin passed); Windows
 GUI, live provider/media/mic, real phone/laptop, CI
 green post-push owed; gate not passed, not perfect.
+Updated Round AU lane E (2026-12-28, local `rau/e`, base RAT
+  seam `d297cf414`; no file/push/merge): the 3
+  pre-existing fix28 failures AT left untouched fixed
+  truthfully — all three stale pins, no code defect, no
+  safety check weakened: (1) media-history pinned the
+  old capped-at-500 window Round T-C deliberately
+  replaced with exact counts/paging (re-pinned exact
+  1200/600, oldest findable, offset passed as FastAPI
+  would); (2) fade CSS comment renamed FIX28-A/PPT10,
+  rules unchanged in eager style.css; (3) search.js
+  deliberately lazy since RAE-F sidebar split (pinned
+  out of eager + lazy wiring checked). Fresh plain
+  spellings beyond AT fixed failing-first (test_rau_e
+  5 failed-first then 5 passed; rau_e+fix28 59 passed
+  isolated, RAT/RAS/RAQ E + RAT judge neighbours 22
+  passed): triggers on-mondays/o'clock/each-morning/
+  1st-of-the-month/time-first-morning, actions show
+  briefing/do a backup/dependency updates/message in
+  chat, sections upcoming events/today's schedule/my
+  agenda/action needed/things to do/my to-do list,
+  calendar every-second/alternate weekday + each
+  fortnight, goal/task work-in-progress/to-be-done +
+  most/not important, life spent/received/buy/saved
+  places + 500/-/rupees amounts, draft angle/name-
+  bracket/semicolon recipients. Born off, IST 9am =
+  03:30 UTC, email never auto-sends, undo restores
+  OFF, misspelt/repeated keys refuse saving nothing.
+  No frontend change, first-load unchanged. Gate not
+  passed, not perfect; Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AT seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner approved blocked sangam-rai-d/raj-c/
