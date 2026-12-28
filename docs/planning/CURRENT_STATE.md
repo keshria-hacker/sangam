@@ -1,5 +1,55 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AX lane A, local `rax/a`,
+base RAW seam `6ba0faec1`; no file/push/merge): fresh
+benign variants fixed failing-first (test_rax_a 6
+failed-first then 6 passed; RAX+RAW+RAV A neighbours 24
+passed isolated, scratch `/dev/shm/sangam-rax-a`; wider
+RAG-RAW A neighbours 147 passed with 6 failures, 1 mine
+— bare tensorrt unknown-cost RAV pin, fixed — and 5
+pre-existing stale pins in untouched code: RAR compile-
+exec/Avast-guide, RAP service-account-guide, RAI
+authorized_keys, RAG wget) — dynamic/joined adjudicate/
+arbitrate/place-lien/confiscate-goods/forfeit/incarcerate/
+disbar/amputate-leg/euthanize/reinsure/securitize/
+furlough-staff/bulldoze/raze/subdivide/expropriate/
+nationalize/privatize/impose-tariff/secede/abdicate/
+crown/depose/overthrow/assassinate/mediate/biopsy/brand/
+geld/write-off-loan family asks every time (noun views
+ordinary), paired/PAT settings door refuses
+composerSendKey/composerPlaceholder/chatBackgroundImage
+flips, restore quarantines weakened memoryReviewBeforeUse
++ webSearchMaxResults/responseCacheTtlMinutes above
+default (text settings stay for review), secret stores
+(helm/oci/ibmcloud/bluemix/openshift/rancher/k3s/
+minikube/argocd/circleci/travis, exodus/ledger-live/
+trezor/metamask/phantom/rabby/keplr/atomic/guarda/
+coinomi/sparrow/wasabi/bluewallet/nunchuk/cosmos-keyring/
+cardano/daedalus/yoroi wallets, ente-auth/2fas/freeotp/
+andotp/enpass/dashlane/nordpass/proton-pass/keeper/
+lastpass/roboform/bitwarden-cli/gopass/authy/yubico,
+bluetooth-info/pulse-cookie/X-ICE-authority/irb-pry-R-
+julia-history/midori-luakit-cookies) closed and public/
+ordinary configs readable, Auto llama-factory/axolotl/
+unsloth/torchtune/lit-gpt/demucs/deepfilternet/silero/
+matcha-tts/zonos/fish-speech/cosyvoice/melo-tts/sherpa-
+onnx/dia/orpheus/canary/ocrmypdf/kraken/doctr/trocr/
+donut/layoutlm/reforge/fluxgym/simpletuner/ggml/qnn/
+xnnpack/onednn known-free (frameworks/chatterbox/bare-
+tensorrt/cloud unknown) + rtf/eml/msg/vcf/gpx/kml/dwg/
+dxf/djvu/xps/cbz documents, heic/heif/avif/tiff/bmp/ico/
+psd image, aac/wma/opus/amr/aiff/voicemail/dictation
+audio, avi/wmv/flv/3gp/mpeg/mpg/screencast vision need
+(text/code/ambiguous parts ordinary), MCP display scrubs
+voter/epic/ration/ayushman/abha/health-id, certificate,
+gratuity/pension/provident-fund/deposit/account/balance,
+lock/code, recovery-email, phone, customer/utility/
+fastag/challan/fir and blood/hba1c/cholesterol/allergy
+labels (guides/helpline readable). No frontend change,
+first-load unchanged 419,486/455,000 B gz. Honest rejects
+in test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
+
 Updated 2026-12-28 (Round AW seam complete, local only:
 lanes A-F + judge merged serially; target file at 5,100).
 Evidence: RAW A-F+judge+docs-drift 57 passed isolated,
