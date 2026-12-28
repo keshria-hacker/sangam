@@ -1,5 +1,67 @@
 # Sangam changelog
 
+- Round AN independent judge (2026-12-28, local `ran/judge`
+  only, base `c9d778187` lanes A-F merged; no file/push/
+  merge; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched):
+  fresh variants fixed failing-first (15 judge tests, all
+  failed on base, plus the stale design-preview CSS pin
+  re-pinned to surfaces.css where the rule lives) — dynamic
+  tools evacuate/demolish/repossess/impound/layoff/tip/bet/
+  gamble/reset-branch/start-end-stream/mute-chat/reschedule-
+  flight/warranty-claim/file-complaint/sign-petition ask,
+  status views of two-token acts stay reads; shell helm/
+  vercel/netlify/vultr/hcloud deletes and gpg --delete-keys
+  ask; code write_text/write_bytes/fs.writeFile/appendFile/
+  open(...,'w'/'a').write and smtp.sendmail ask; browser/
+  computer labels demolish/evacuate/return-item/sign-
+  petition/agree-and-continue/lay-off/reschedule-flight/
+  mute-chat reviewed, views ordinary; ScreenConnect/
+  BeyondTrust/Bomgar/Kaseya/NinjaOne/Atera/Jump Desktop/
+  Remmina/VNC/TigerVNC/x11vnc/DWService/MeshCentral/
+  Moonlight/AirDroid/Scrcpy/Vysor/Spyrix/Hoverwatch/
+  KidsGuard/FamiSafe/Keylogger refused (family-safety apps
+  stay openable); approval preview names markdown-link and
+  chat <url|label> destinations; fill plan hides national-
+  insurance and UPI values; robots CrawlDelay camel spelling
+  honoured; tracker hosts drift/crisp/tawk/intercomcdn/
+  zdassets/heap/pinterest/pinimg/linkedin-ads/reddit-
+  analytics blocked; MCP dob/date_of_birth query keys and
+  VIRTUAL_ENV/JAVA_HOME/MAVEN_OPTS/GRADLE_OPTS/RUSTFLAGS/
+  CFLAGS/PERL5LIB/RUBYLIB env refused, dob/routing/sort/
+  swift/maiden/security-answer display values scrubbed;
+  identity/financial/medical/backup/database files secret
+  by name (resume/photo/notes/degree/contract readable);
+  a PAT no longer reads config-audit/archive-review/
+  abstention/improvement ledgers nor deletes an eval case,
+  paired phone refused the same case delete (memory/audit
+  read stays pinned ordinary); restore quarantines
+  autoWebSearchEnabled/pixelRagEnabled/voiceAutoSpeak/
+  voiceAutoSend (webSearchEnabled default-on stays);
+  beginner paste takes reset-code label and quote/arrow
+  markers, ID/My-username labels, My-API-key/Access-key
+  labels, API-endpoint/Host gateway labels, Location folder
+  label, PIN/Passcode/angle/comma/quote code shapes (page
+  mirrors updated; sentence mining still refused); settings
+  search answers focus/reading mode, eye comfort/blue
+  light, cursor/pointer size, transparency/blur, ringtone,
+  power/battery saver, storage/file permission, blocklist/
+  allowlist/blocked sites, dictionary/spell check and
+  stopwatch/world clock honestly; design-guide export names
+  edits made while fetching as the earlier saved guide;
+  email category case/spaces read like life kind (folder
+  stays server-exact); surfaces.css coarse 44px floors for
+  sheet tabs/outline/poster/slide/calendar/editor-bar/
+  formula targets. Rejected after probing: fix-verify wraps
+  and batch canonical spellings already correct; SSRF
+  anycast registries are public; PAT automation disabled-
+  draft and memory/audit pins stand; offset-timezone
+  schedules stay refused (DST-ambiguous); disabled-primary
+  AA at .75 stands. Judge 15 + lane A-F + lane-D basics +
+  RAM/RAL/RAK/RAJ judges 109 passed isolated; first-load
+  423,061/455,000 B gz (31,939 headroom, budget unchanged,
+  19 pins re-pinned). Windows/live provider/phone/screen-
+  reader untested; gate not passed, not perfect.
+
 - Round AN lane A (2026-12-28, local `ran/a` only; no
   file/push/merge): controller/agent/browser/MCP/model/file
   safety, fresh variants fixed failing-first — dynamic tools

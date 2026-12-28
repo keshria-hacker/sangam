@@ -1,5 +1,26 @@
 # Sangam — current state (single source of truth)
 
+Round AN independent judge complete (2026-12-28, local
+`ran/judge`, base `c9d778187` lanes A-F merged; no file/
+push/merge; blocked rai-d/raj-c/ral-a/ral-b/ram-c
+untouched): 15 fresh-variant judge tests failed-first then
+passed (dynamic/shell/code floors + status views, browser/
+computer labels, remote/spyware refusal, markdown/chat
+approval destinations, national-insurance/UPI fill, robots
+CrawlDelay, tracker hosts, MCP dob/env/display, secret
+identity/financial/medical files, PAT config-audit/archive-
+review/ledger + eval-case doors, paired case delete,
+restore opt-in switches, beginner paste shapes + page
+mirrors, settings beginner words, design-guide stale
+export, email category case, surfaces coarse 44px) plus
+the stale design-preview pin re-pinned to surfaces.css.
+Judge + lanes A-F + lane-D basics + RAM/RAL/RAK/RAJ judges
+109 passed isolated; first-load 423,061/455,000 B gz
+(31,939 headroom). Details in CHANGELOG. Residuals:
+Windows GUI/controller, live provider/mailbox/media/mic,
+real phone/screen-reader, owner laptop, CI green post-
+push; gate not passed, not perfect.
+
 Round AN lane A (2026-12-28, local `ran/a`, base RAM seam
 0c402bce9; no file/push/merge): controller/agent/browser/
 MCP/model/file safety fresh variants fixed failing-first
