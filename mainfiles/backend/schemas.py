@@ -609,6 +609,10 @@ def clean_username_paste(value: str) -> str:
     if len(text) >= 2 and (text[0], text[-1]) in (
             ("(", ")"), ("[", "]"), ("{", "}"), ("<", ">"),
             ("«", "»"), ("‹", "›"), ("\u201c", "\u201d"),
+            # RBA-B: CJK corner/angle whole labels too (the
+            # NFKC form of the small-corner wraps).
+            ("「", "」"), ("『", "』"), ("〈", "〉"),
+            ("《", "》"), ("【", "】"),
             # RAT-B: low-9 quotes from a European document.
             ("\u201e", "\u201c"), ("\u201a", "\u2018"),
             # RAU-B: closing quotes on both sides too.
@@ -621,7 +625,7 @@ def clean_username_paste(value: str) -> str:
             ("《", "》"),  # RAW judge double-angle wrap
             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"),  # RAZ judge
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"),  # RAZ judge, RBA-B
                         ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
@@ -710,7 +714,21 @@ def clean_username_paste(value: str) -> str:
         r"|(?:candidate|applicant)\s+id|seat\s+number"
         r"|(?:exam|student|class)\s+roll"
         r"|(?:member|customer)\s+number"
-        r"|(?:chosen|preferred)\s+name)\s*"
+        r"|(?:chosen|preferred)\s+name"
+        # RBA-B: teacher/staff/library/exam/application/
+        # registration/enrollment id, application number/no,
+        # employee/customer/owner/admin/school/college/
+        # chosen/preferred/new/candidate/applicant/student
+        # username, login/registered/member/account/user
+        # email, display/screen/chat id, handle name labels.
+        r"|(?:teacher|staff|library|exam|application"
+        r"|registration|enrollment)\s+id"
+        r"|application\s+(?:number|no)"
+        r"|(?:employee|customer|owner|admin|school|college"
+        r"|chosen|preferred|new|candidate|applicant|student)"
+        r"\s+username"
+        r"|(?:login|registered|member|account|user)\s+email"
+        r"|(?:display|screen|chat)\s+id|handle\s+name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
         # RAP judge: label|value, label>value and unicode
@@ -745,7 +763,7 @@ def clean_username_paste(value: str) -> str:
              "❮": "❯", "⟦": "⟧", "⟪": "⟫", "❰": "❱", "❴": "❵", "❲": "❳", "❬": "❭", "❨": "❩", "❪": "❫",
              "⦃": "⦄", "⦅": "⦆", "⁅": "⁆",
              "⸢": "⸣", "⸤": "⸥", "⸨": "⸩", "⟬": "⟭",
-             "❛": "❜", "（": "）", "［": "］", "｛": "｝", "﹙": "﹚", "﹛": "﹜", "﹝": "﹞", "｢": "｣"}  # RAZ judge  # RAZ-B  # RAY-B
+             "❛": "❜", "（": "）", "［": "］", "｛": "｝", "﹙": "﹚", "﹛": "﹜", "﹝": "﹞", "｢": "｣", "﹁": "﹂", "﹃": "﹄", "＂": "＂", "＇": "＇", "｀": "｀", "＜": "＞", "﹤": "﹥"}  # RAZ judge  # RAZ-B  # RAY-B
     while len(text) >= 2:
         if len(text) >= 4 and text[:2] in ("**", "~~", "==", "||") \
                 and text.endswith(text[:2]):

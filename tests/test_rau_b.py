@@ -120,7 +120,7 @@ def test_username_and_reset_closing_quotes_bullet_labels():
     # Page mirrors: closing quotes, bullet, labels.
     user_clean = AUTH_JS.split("function cleanUsernamePaste")[1] \
         .split("\n}\n")[0]
-    for marker in ("member", "account\\s+id", "sign-?in\\s+id"):
+    for marker in ("member", "account\\s+id", "sign[-\\s]?in\\s+id"):
         assert marker in user_clean, marker
     reset_clean = AUTH_JS.split("function cleanResetCode")[1] \
         .split("\n}\n")[0]
