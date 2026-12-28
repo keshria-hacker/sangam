@@ -1,5 +1,74 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AX judge, local `rax/judge` on
+seam `48faba6a7`; no file/push/merge): fresh stranger
+benign variants fixed failing-first (test_rax_judge 10
+failed-first then 11 passed; RAX A-F + RAW/RAV judge +
+fix11/fix14/fix18/p10/p39/p51b91 neighbours 100 passed
+isolated, scratch `/dev/shm/sangam-rax-judge`, 7 pin
+failures triaged: 3 first-load + fix18 skills-focus
+re-pinned truthfully, fix18 palette/menu + p10 gradient
+pre-existing on seam) — white-square/tortoise/heavy/
+math paste wraps + first/pen/client/teacher/parent/
+guardian/registration labels, fresh/account/login/
+sign-in/access/entry/auth/confirmation reset, app/
+service/provider/inference token, base/gateway/host/
+local/service endpoint, video/picture/root folder +
+storage path, message/chat/totp/verification/sign-in/
+access/entry/account/confirm one-time and mobile-otp
+pair labels with page mirrors; settings lane-F guides
+restored (seam merge had dropped them) + aadhaar/bus/
+gold/gas/courier/bank, hospital/pharmacy/doctor/blood/
+vaccination/dental/physio, yoga/dance/music/drawing/
+coding, admission/jobs/freelancing, cards/banner/
+thumbnail, pdf/barcode/calculators, holiday/house-
+warming/chalisa, rain/monsoon/aqi/traffic, prices/rent/
+used-car, loans/credit-score and stock/nifty/crypto
+guides; automation 9am-every-working-day/9am-mon-fri
+triggers (born off, 9am IST exact 03:30 UTC, run
+refused), bring/make/create/daily-please/send-morning/
+tell/read/open/start/run/do briefing, save backup,
+ping/alert me, wake/launch/open agent actions,
+remaining/unfinished/new-mail/inbox/events-today/new-
+files/documents/approvals/telling sections, calendar
+on-weekdays/weekends/every-mon-fri/once-weekly/every-
+calendar-day, life spent/bill/credited/debited/cash-
+paid/vegetable/sabzi/needs/medical-visit/medicine/
+address/favourite kinds; email draft slash/tilde name,
+dot/white/square/# bullets, curly/quoted-after-name,
+trailing bracket name and CJK/math-wrapped recipients
+stored plain (never auto-send); downloads +json/+xml
+suffix and text/json error pages refused everywhere
+(genuine .json/.xml/.svg kept), kept-link csrf/xsrf/
+oauth/saml/cookie/authorization/totp/mfa and security/
+confirmation/approval/entry/unlock/sms/email/whatsapp/
+recovery/backup-code parts stripped (benign author/
+country/postal kept); preview redirect-url/continue_to/
+success/cancel/error/webhook/notify/ping/postback/
+endpoint/api/base/image/avatar/photo/file/download/
+upload nested and wa-message/signal/slack/teams/
+youtube-channel/youtu.be/fb/pinterest/snapchat/threads/
+bsky/mastodon/substack/vimeo/soundcloud/bandcamp/
+behance/dribbble/dev/hashnode/producthunt/coffee/
+gofundme/change/etsy/notion destinations named, fill
+roll/admission/registration/hall/seat/application/
+candidate/order/booking/tracking/invoice/meter/
+consumer/vehicle/chassis/engine/medicine/balance/msme/
+ayushman/abha/claim/fir/case/property/plot/survey
+values hidden; robots slowest pipe/ampersand list,
+min/no-less-than/minimum, per-day rate, once-every/
+request-per/delay/wait-for/pause and rpm/rps/req-min
+spellings honoured (fraction/sum stay refused),
+fix-verify merged/deployed/live/prod/dev/staging/tested,
+pipe/hash, prefix and checkbox/check-mark annotations
+honest; coarse sidebar search field floored in lazy
+sheet (38px at 1280, lazy base overrode eager floor),
+active chat row inset line AA; skills/settings/library/
+poster/knowledge fragments deferred to lazy sheet,
+first-load 419,893 -> 419,884/455,000 B gz (35,116
+headroom, pins + AGENTS re-pinned truthfully). Rejects
+in test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AX lane A, local `rax/a`,
 base RAW seam `6ba0faec1`; no file/push/merge): fresh
 benign variants fixed failing-first (test_rax_a 6

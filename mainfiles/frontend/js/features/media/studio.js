@@ -845,7 +845,10 @@ export async function renderStudioSection(container) {
                 || blob.type.startsWith('application/problem+xml')
                 || blob.type.startsWith('application/xhtml+xml')
                 || blob.type.startsWith('application/xml')
-                || blob.type.startsWith('text/xml')) {
+                || blob.type.startsWith('text/xml')
+              || blob.type.startsWith('text/json')  // RAX judge +json/+xml suffix error pages
+              || /\+json(;|$)/.test(blob.type)
+              || /\+xml(;|$)/.test(blob.type)) {
               genResult.innerHTML = '<p class="settings-hint">That finished, but the file came back as an error page or could not be fetched from Sangam, so there is nothing to play or download yet. Try generating again.</p>';
               btn.disabled = false;
               container.removeAttribute('data-workspace-pending-action');

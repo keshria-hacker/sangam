@@ -315,6 +315,13 @@ def fix_verification_record(*, before_validated: int,
         # ", and" list name the same files; the marker
         # is list furniture, not part of the name.
         text = re.sub(r"^(?:[-*\u2022]|\d+[.)])\s+", "", text)
+        # RAX judge: a checkbox/check-mark checked list
+        # names the same file ("[x] …", "- [x] …", "✓ …",
+        # "… ✓"); "(test)" alone stays a different file.
+        text = re.sub(
+            r"^(?:[-*\u2022]\s*)?\[[xX]\]\s+|^[✓✔✅]\s*",
+            "", text)
+        text = re.sub(r"\s*[✓✔✅]$", "", text)
         text = re.sub(r"^and\s+", "", text, flags=re.IGNORECASE)
         # RAL-C: angle-bracketed, parenthesised and
         # markdown-linked pastes name the same file.
@@ -378,6 +385,14 @@ def fix_verification_record(*, before_validated: int,
         # (src%2Fapp.py) are spellings, not a different file.
         from urllib.parse import unquote
 
+        # RAX judge: "src/app.py # fixed" is an annotation,
+        # not an editor fragment — shed it before the split.
+        text = re.sub(
+            r"\s*#\s*(?:modified|fixed|updated|changed|"
+            r"edited|checked|verified|done|patched|"
+            r"resolved|reviewed|rechecked|merged|deployed|"
+            r"live|prod|production|dev|staging|tested)$",
+            "", text, flags=re.IGNORECASE)
         text = unquote(text.split("#", 1)[0].split("?", 1)[0])
         # RAQ-C: line words first, so a combined spelling
         # ("src/app.py:10-20 (line 10)") sheds both suffixes;
@@ -402,6 +417,10 @@ def fix_verification_record(*, before_validated: int,
             r"^lines?\s*:?\s*\d+"
             r"(?:\s*(?:-|–|—|,|to)\s*\d+)?\s+of\s+",
             "", text, flags=re.IGNORECASE)
+        # RAX judge: a fixed:/after:/checked:/verified:
+        # prefix is state, not which file.
+        text = re.sub(r"^(?:fixed|after|checked|verified)"
+                      r"\s*:\s+", "", text, flags=re.IGNORECASE)
         text = re.sub(r"^(?:file|path|filename)\s*:\s+",
                       "", text, flags=re.IGNORECASE)
         text = re.sub(r"@L\d+(?:-L?\d+)?$", "", text,
@@ -440,12 +459,17 @@ def fix_verification_record(*, before_validated: int,
             r"after\s+fix|ok|pass|passing|passed|clean|"
             r"green|approved|accepted|confirmed|complete|"
             r"completed|finished|ready|main|master|"
-            r"develop)\s*[\)\]]"  # RAW judge (after)
+            r"develop|"
+            # RAX judge: merged/deployed/live/prod/dev/
+            # staging/tested state likewise.
+            r"merged|deployed|live|prod|production|dev|"
+            r"staging|tested)\s*[\)\]]"  # RAW judge
             r"|[\(\[]\s*(?:commit\s+[0-9a-f]{7,40}"
             r"|branch\s*:\s*[^\]\)]+)\s*[\)\]]"
-            r"|[-–—:]\s*(?:modified|fixed|updated|changed|"
+            r"|[-–—:|#]\s*(?:modified|fixed|updated|changed|"
             r"edited|checked|verified|done|patched|"
-            r"resolved|reviewed|rechecked)"
+            r"resolved|reviewed|rechecked|merged|deployed|"
+            r"live|prod|production|dev|staging|tested)"
             r"|@\s*(?:head|main|master|develop"
             r"|[0-9a-f]{7,40}))$",
             "", text, flags=re.IGNORECASE)

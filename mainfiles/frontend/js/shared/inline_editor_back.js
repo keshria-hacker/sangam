@@ -196,14 +196,26 @@ function saveFormDraft(rec) {
             'sig', 'jwt', 'otp', 'private',
             // RAX-D: passcode/passphrase kept whole beside
             // password.
-            'passcode', 'passphrase'];
+            'passcode', 'passphrase',
+            // RAX judge: csrf/xsrf/oauth/saml/cookie/
+            // authorization/totp/mfa kept whole too (a
+            // benign author/country_code/postal_code part
+            // stays whole — parts, not substrings).
+            'csrf', 'xsrf', 'oauth', 'saml', 'cookie',
+            'authorization', 'totp', 'mfa'];
           // RAX-D: one-time-code spellings (verification_code,
           // reset/login/magic/pin_code, one_time_code) kept
           // whole — code stripped only as the whole name.
           // A benign country_code neighbour stays whole.
           const oneTimeCode = parts.includes('code')
             && (parts.some((part) => ['verification', 'reset',
-              'login', 'magic', 'pin', 'pass'].includes(part))
+              'login', 'magic', 'pin', 'pass',
+              // RAX judge: security/confirmation/approval/
+              // entry/unlock/sms/email/whatsapp/recovery/
+              // backup code spellings kept whole too.
+              'security', 'confirmation', 'approval',
+              'entry', 'unlock', 'sms', 'email', 'whatsapp',
+              'recovery', 'backup'].includes(part))
               || (parts.includes('one')
                 && parts.includes('time')));
           const pinPart = lower === 'pin'
@@ -225,8 +237,8 @@ function saveFormDraft(rec) {
         }
         // RAX-D: #password= / #otp= / #bearer= / #jwt= /
         // #private= / #passcode= / #pin= fragments kept too.
-        if (/token|key|secret|auth|session|credential|password|passwd|otp|bearer|jwt|private|passcode|passphrase/i.test(url.hash)
-            || /(?:^|[#&])(?:code|pin|verification[-_]?code|reset[-_]?code|login[-_]?code|one[-_]?time[-_]?code)=/i.test(url.hash)) {
+        if (/token|key|secret|auth|session|credential|password|passwd|otp|bearer|jwt|private|passcode|passphrase|csrf|xsrf|oauth|saml|cookie|authorization|totp|mfa/i.test(url.hash)
+            || /(?:^|[#&])(?:code|pin|verification[-_]?code|reset[-_]?code|login[-_]?code|one[-_]?time[-_]?code|security[-_]?code|confirmation[-_]?code|approval[-_]?code|entry[-_]?code|unlock[-_]?code|sms[-_]?code|email[-_]?code|whatsapp[-_]?code|recovery[-_]?code|backup[-_]?code)=/i.test(url.hash)) {
           url.hash = '';
           stripped = true;
         }

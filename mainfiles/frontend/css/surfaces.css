@@ -4418,3 +4418,39 @@ label:has(>input[data-channel-event]),
 .sheet-tab{min-width:44px}
 .model-provider-filters button{min-width:44px}
 .lang-picker-search{min-height:44px}}
+
+/* RAX judge: moved from eager style.css — skills-search
+   and settings quick-label fragments (skills/settings
+   cannot match first paint; this sheet flips before
+   either renders). */
+@media (max-width:900px){
+.skills-search-wrap{flex:1; min-width:160px;}}
+@media (max-width:760px){
+.sp-quick-label{display:block;width:100%;}}
+.skills-search-wrap input:focus-visible{outline:none;}
+.skills-search-wrap:focus-within{
+  box-shadow:inset 0 0 0 2px var(--focus-ring);}
+@media (max-width:760px){
+.sp-cat{width:100%;}
+.sp-cats-divider{align-self:stretch;}
+.library-tabs{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;
+  mask-image:linear-gradient(90deg,black calc(100% - 28px),transparent);}
+.library-tabs::-webkit-scrollbar{display:none;}
+.sp-setting-right{flex-wrap:wrap;}
+.sp-setting-right input[type="text"],.sp-setting-right select{min-width:0;width:100%;}}
+.lib-toolbar{min-height:2.8rem;align-items:center;}
+.lib-exact-name{font-family:var(--font-mono); font-size:var(--text-meta);
+  color:var(--text-tertiary); overflow-wrap:anywhere;}
+@media (max-width:760px){
+.poster-open-row{order:2;}
+.poster-layout{order:1;}}
+@media (max-width:900px){
+.kn-detail{width:100%; min-width:0;}}
+.sp-cat{min-height:40px;}
+@media (max-width:680px){
+.sp-subnav-chip{min-height:44px;}}
+/* RAX judge: sidebar search field 38px at 1280 coarse —
+   this sheet's 40px base overrode the eager coarse 44px
+   floor (container already 44). Last, coarse only. */
+@media (pointer:coarse){
+.sidebar-search input{min-height:44px}}
