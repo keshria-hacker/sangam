@@ -641,6 +641,18 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "miscarriage", "abortion", "vaccination", "dyslexia",
     "thalassemia", "esi", "folio", "brokerage", "pgp",
     "vault",
+    # RAY judge: loan/sugar/age/gst/llpin/iec/ppo/
+    # scholarship/premium/dp/sip/mutual/tax/tds/household/
+    # family/certificate/permit/vehicle/rc/chassis/model/
+    # crypto/bitcoin/ethereum fields showed their values
+    # (segment match keeps city/state/search/language/
+    # pin-code/phone/email/name readable; height/weight/
+    # insurance alone stay readable, prior pins).
+    "loan", "sugar", "age", "gst", "llpin", "iec", "ppo",
+    "scholarship", "premium", "dp", "sip", "mutual", "tax",
+    "tds", "household", "family", "certificate", "permit",
+    "vehicle", "rc", "chassis", "model", "crypto",
+    "bitcoin", "ethereum",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",

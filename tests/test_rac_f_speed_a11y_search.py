@@ -68,7 +68,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_under_pin_and_budget():
     total = _first_load_gz()
-    assert total == 419_963, total  # RAY-B re-pin (budget 455,000, headroom 35,037 B)
+    assert total == 419_958, total  # RAY judge re-pin (budget 455,000, headroom 35,042 B)
     # RAD-F reclaim (appearance lazy + poster CSS deferred);
     # budget unchanged.
     assert 455_000 - total >= 3_000  # 7,287 B headroom

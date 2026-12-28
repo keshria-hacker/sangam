@@ -103,7 +103,7 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                                             ("‚", "‚"), ("„", "„"), ("《", "》"),
                                             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
                                                         ("‹", "›")):
         ep = ep[1:-1].strip()
     # RAU-B: a bullet whose space was lost in a PDF copy;
@@ -223,7 +223,7 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 r"|server\s+endpoint"
                 # RAX judge: base/gateway/host/local/service
                 # endpoint, service/app address+url labels.
-                r"|(?:base|gateway|host|local|service)"
+                r"|(?:base|gateway|host|local|service|inference)"  # RAY judge
                 r"\s+endpoint|(?:service|app)"
                 r"\s+(?:address|url)"
                 # RAY-B: agent/bot/cloud/remote labels too.
@@ -275,7 +275,7 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 ("《", "》"),  # RAW judge double-angle
                 ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
                             # RAS judge: ~addr~ wrapping.
                 ("~", "~")):
             ep = ep[1:-1].strip()

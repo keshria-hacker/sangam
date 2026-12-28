@@ -257,7 +257,14 @@ export async function renderEverydaySection(container) {
     if (btn.disabled) return;
     btn.disabled = true;
     try {
-      const data = await (await apiFetch('/quick-notes/export')).json();
+      // RAY judge: an error reply ({detail}) was saved
+      // as the notes export; refuse it plainly instead.
+      const response = await apiFetch('/quick-notes/export');
+      const data = await response.json().catch(() => null);
+      if (!response.ok || !data || data.detail) {
+        throw new Error('Your notes could not be exported — '
+          + 'nothing was downloaded. Try again.');
+      }
       const url = URL.createObjectURL(new Blob(
         [JSON.stringify(data, null, 2)], { type: 'application/json' }));
       const a = document.createElement('a');

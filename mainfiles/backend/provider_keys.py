@@ -85,7 +85,7 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     # RAX-B: tortoise/lenticular/heavy/math/prime.
                     "〔": "〕", "〖": "〗", "❝": "❞",
                     "⟨": "⟩", "〝": "〞", "〚": "〛", "〘": "〙",
-             "❮": "❯", "⟦": "⟧", "⟪": "⟫", "❰": "❱", "❴": "❵",
+             "❮": "❯", "⟦": "⟧", "⟪": "⟫", "❰": "❱", "❴": "❵", "❲": "❳", "❬": "❭", "❨": "❩", "❪": "❫",
              "⦃": "⦄", "⦅": "⦆", "⁅": "⁆"}  # RAY-B
 # An env/JSON assignment a beginner copies from setup instructions:
 # OPENAI_API_KEY=…, export …="…", "api_key": "…". The name must
@@ -164,7 +164,7 @@ def clean_pasted_api_key(raw: Any) -> str:
     if len(text) >= 2 and (text[0], text[-1]) in (
             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"),
             ("⟨", "⟩"), ("〝", "〞"), ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆")):  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫")):  # RAY-B
         text = text[1:-1].strip()
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                   r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
@@ -199,7 +199,7 @@ def clean_pasted_api_key(raw: Any) -> str:
         r"|app\s+token|service\s+token|provider\s+token"
         r"|inference\s+token"
         # RAY-B: chat/bot/agent/llm/gateway/server/cloud token.
-        r"|(?:chat|bot|agent|llm|gateway|server|cloud)"
+        r"|(?:chat|bot|agent|llm|gateway|server|cloud|developer)"  # RAY judge
         r"\s+token"
         # RAQ-B: "OpenAI key:"/"provider key:"/"auth token is"
         # labels copied from a note are the same shape.

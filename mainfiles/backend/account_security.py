@@ -1143,7 +1143,7 @@ def clean_pasted_code(code: str) -> str:
             ("《", "》"),  # RAW judge double-angle
             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
                         # RAU judge: "(code: 123456)" bracketed label.
             ("(", ")"), ("[", "]")):
         normalised = normalised[1:-1].strip()
@@ -1208,7 +1208,13 @@ def clean_pasted_code(code: str) -> str:
         r"|access\s+otp|entry\s+otp|confirm\s+otp"
         # RAY-B: mobile/phone/access/entry/account pin
         # (bank/upi pin stays out — a money PIN label).
-        r"|(?:mobile|phone|access|entry|account)\s+pin)"
+        r"|(?:mobile|phone|access|entry|account)\s+pin"
+        # RAY judge: sms/email/whatsapp/phone/app/
+        # authenticator/security/bank/payment/transaction/
+        # delivery otp, otp number (bank/upi pin stays out).
+        r"|(?:sms|email|whatsapp|phone|app|authenticator"
+        r"|security|bank|payment|transaction|delivery)"
+        r"\s+otp|otp\s+number)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",
@@ -1260,7 +1266,7 @@ def clean_pasted_code(code: str) -> str:
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
                                            # RAT judge: TeX and
                                # low-open/high-close wraps.
                                ("``", "''"),

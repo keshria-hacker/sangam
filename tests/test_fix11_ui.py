@@ -63,7 +63,9 @@ def test_selected_rows_have_a_visible_line():
     # Segmented / palette / slash / model / settings-category selected
     # rows were a background tint only (~1.1:1).
     block = CSS.split("selected / keyboard-highlighted rows", 1)[1]
-    for sel in (".segmented button.active", ".sp-cat.active",
+    # RAY judge: .segmented is dead (live class sg-segmented);
+    # its selector was reclaimed from the eager sheet.
+    for sel in (".sp-cat.active",
                 ".palette-item.selected", ".model-option.selected",
                 ".trigger-menu .slash-item.active",
                 '.sg-segment[aria-pressed="true"]'):

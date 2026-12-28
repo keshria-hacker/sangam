@@ -509,7 +509,11 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "monday till friday", "mon till fri",
                 "on weekdays", "every mon-fri",  # RAX judge
                 # RAY-E: weekdays only / every mon to fri.
-                "weekdays only", "every mon to fri"):
+                "weekdays only", "every mon to fri",
+                # RAY judge: only weekdays, office/school
+                # days are the weekdays repeat.
+                "only weekdays", "office days",
+                "school days"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     # RAV-E: "sat-sun" beside "mon-fri" above.
@@ -526,7 +530,7 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "saturday to sunday", "sat to sun",
                 "every sat to sun",
                 "on weekends",  # RAX judge
-                "weekends only"):  # RAY-E
+                "weekends only", "only weekends"):  # RAY-E/judge
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [5, 6]}
     if text in ("fortnightly", "every fortnight",
@@ -544,7 +548,8 @@ def _natural_recurrence(raw: str) -> dict | None:
     # "fortnightly" worked — same stated repeat.
     if text in ("quarterly", "every quarter",
                 "four times a year",  # RAX-E
-                "once a quarter"):  # RAY-E
+                "once a quarter",  # RAY-E
+                "each quarter"):  # RAY judge
         return {"freq": "monthly", "interval": 3}
     if text in ("half yearly", "half-yearly", "biannual",
                 "semiannually", "every six months",

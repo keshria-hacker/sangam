@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 419_963, source_gz  # RAY-B re-pin (budget 455,000, headroom 35,037 B)
+    assert source_gz == 419_958, source_gz  # RAY judge re-pin (budget 455,000, headroom 35,042 B)
     assert source_gz <= 455_000
