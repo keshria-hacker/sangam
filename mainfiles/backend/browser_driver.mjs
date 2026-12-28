@@ -502,6 +502,17 @@ const TRACKER_HOST_SUFFIXES = [
   'browser.pipe.aria.microsoft.com', 'exacttarget.com',
   'whos.amung.us', 'clustrmaps.com', 'flagcounter.com',
   'histats.com', 'sitemeter.com',
+  // RAV-C: more well-known tracker/ad subresource hosts
+  // that still loaded (content CDNs stay loadable).
+  'monetag.com', 'hilltopads.net', 'adcash.com',
+  'evadav.com', 'push.house', 'richads.com',
+  'rollerads.com', 'zeydoo.com', 'datspush.com',
+  'onetag.com', 'adtarget.com', 'aniview.com',
+  'springserve.com', 'tremorhub.com',
+  'videologygroup.com', 'brightroll.com',
+  'tubemogul.com', 'rtbhouse.com', 'sociomantic.com',
+  'quantcast.com', 'adsafeprotected.com',
+  'brandmetrics.com', 'tinypass.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

@@ -31,6 +31,15 @@
   passed isolated; Chromium desktop+390px no overflow;
   first-load 420,989 -> 421,497/455,000 B gz (33,503
   headroom, budget unchanged). Gate not passed.
+- Round AV lane C (2026-12-28, local `rav/c`, no file/
+  push/merge; defensive only): fresh variants beyond
+  RAU-C fixed failing-first (test_rav_c 6 failed-first/
+  1 pin, then 7 passed; neighbours 76 passed isolated) —
+  reference/footnote/CSS/nested-redirect preview
+  destinations, query-secret redaction, credential fill
+  hiding, robots range delay, fix-verify annotation/
+  multi-file honesty, tracker hosts, batch dedupe pins.
+  Gate not passed.
 
 - Round AU seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + judge merged serially;

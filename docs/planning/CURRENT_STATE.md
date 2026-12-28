@@ -78,6 +78,25 @@ shared-helper tests); first-load 420,989 ->
 unchanged), 22 pins + AGENTS re-pinned truthfully. Gate
 not passed, not perfect; Windows/live-provider/phone/
 laptop owed.
+Updated 2026-12-28 (Round AV lane C, local `rav/c` on
+`48a5ad9d4`, no file/push/merge; defensive only): fresh
+variants beyond RAU-C fixed failing-first (test_rav_c
+6 failed-first/1 pin, then 7 passed; RAU-C + RAT/RAS/
+RAQ/RAR-C + RAU judge neighbours 76 passed isolated) —
+reference/footnote/CSS url()/@import and nested-redirect
+preview destinations named, data-url beside href,
+discord.gg/chat.whatsapp.com invite codes, family/
+health/legal/employment query secrets + offer_letter key
+redacted, netbanking/customer-id/bday/type=password fill
+values hidden, robots range Crawl-delay honours slowest
+end, fix-verify edit annotations + multi-file checked
+list honest, 22 tracker hosts blocked, batch canonical
+dedupe pinned. Rejects pinned: prose mentions stay
+ordinary, * robots delay inheritance is slower-only,
+fix-verify copy/backup stays different-file, batch
+userinfo/trailing-slash stay distinct, futurecdn is a
+content CDN. Gate not passed, not perfect; Windows/
+live-provider/phone proof still owed.
 Updated 2026-12-28 (Round AU seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner target: file at 5,100 commits, fixing
