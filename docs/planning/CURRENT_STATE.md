@@ -170,7 +170,7 @@ maker; no booking/filing/paying/live data, emergency
 goes to hospital/emergency services first), Show/Hide
 touch pointerdown keeps a real caret at 0 and Caps Lock
 note reads on click/tap into the box before typing.
-First-load 419,958 -> 420,591/455,000 B gz (34,409
+First-load 419,958 -> 420,123/455,000 B gz (34,409
 headroom), pins + AGENTS re-pinned truthfully, budget
 unchanged. Rejects in test docstring. Gate not passed,
 not perfect; Windows/live/phone/laptop/CI owed.

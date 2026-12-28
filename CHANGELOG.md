@@ -86,7 +86,7 @@
   cleaning/cobbler/key maker; honest, no live data),
   Show/Hide touch caret at 0 kept + Caps Lock note on
   click/tap before typing. First-load 419,958 ->
-  420,591/455,000 B gz (34,409 headroom), pins + AGENTS
+  420,123/455,000 B gz (34,409 headroom), pins + AGENTS
   re-pinned truthfully, budget unchanged. Rejects in
   test docstring. Gate not passed, not perfect.
 - Round AZ lane F (2026-12-28, local `raz/f`, base
