@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Round AX seam complete (2026-12-28, local only):
+  56 passed, browser 562 PASS, PoC PASS 74/2,
+  secret 0, first-load 419,884/455,000. Target 5,100.
+
 - Round AX judge (2026-12-28, local `rax/judge` on seam
   `48faba6a7`; no file/push/merge): fresh benign variants
   fixed failing-first (test_rax_judge 10 failed-first

@@ -1,5 +1,15 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AX seam complete, local only:
+lanes A-F + judge merged; target file at 5,100).
+Evidence: RAX A-F+judge+docs-drift 56 passed isolated,
+browser EXIT 0 562 PASS, PoC PASS no new HIGH (74
+files, 2 baseline), secret 0, first-load 419,884/
+455,000 B gz (35,116 headroom). Residuals: name-based
+dynamic judging; shell/code unconfined under Always
+stated; Windows/live/phone/laptop/CI owed; gate not
+passed, not perfect.
+
 Updated 2026-12-28 (Round AX judge, local `rax/judge` on
 seam `48faba6a7`; no file/push/merge): fresh stranger
 benign variants fixed failing-first (test_rax_judge 10
