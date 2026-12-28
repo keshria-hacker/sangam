@@ -209,8 +209,8 @@ def test_disabled_text_at_least_aa_on_grounds():
     assert "#847B6C" not in style
     grounds = {"light": ["#F3EDE0", "#F8F3E8", "#FCF9F1"],
                "dark": ["#1C1A17", "#23201B", "#2A2620"]}
-    for colour, mode in (("#6E6455", "light"),
-                         ("#968C7B", "dark")):
+    for colour, mode in (("#6A6051", "light"),
+                         ("#A29884", "dark")):
         assert colour in style, colour
         for bg in grounds[mode]:
             assert _ratio(_hex(colour), _hex(bg)) >= 4.5, \

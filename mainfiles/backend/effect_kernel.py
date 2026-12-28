@@ -607,7 +607,13 @@ _BASH_PUBLISH = re.compile(
     r"|\bflux\s+reconcile\b"
     r"|\bsupabase\s+db\s+push\b"
     r"|\bprisma\s+migrate\s+deploy\b"
-    r"|\b(?:rails|rake)\s+db:migrate\b",
+    r"|\b(?:rails|rake)\s+db:migrate\b"
+    # RAK-A: ending a login session, creating a Windows
+    # service (sc.exe spelling) and scaling/restarting a
+    # hosted app publish/spend like systemctl start.
+    r"|\bloginctl\s+(?:terminate|kill)-(?:session|user)\b"
+    r"|\bsc(?:\.exe)?\s+(?:create|start|config|delete)\b"
+    r"|\bheroku\s+ps:(?:scale|restart|kill|stop)\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -777,7 +783,17 @@ _CODE_DELETE = re.compile(
     r"|\bctypes\.(?:CDLL|WinDLL|PyDLL)\s*\("
     r"|\bindexedDB\.deleteDatabase\s*\("
     r"|\bnew\s+Function\s*\("
-    r"|\bimportScripts\s*\()",
+    r"|\bimportScripts\s*\("
+    # RAK-A: ORM session delete/commit and queryset update
+    # write like executescript; os.symlink plants a link like
+    # fs.symlinkSync; document.write/innerHTML inject markup
+    # and a service worker persists like importScripts.
+    r"|\bsession\.(?:delete|commit)\s*\("
+    r"|\bqs\.update\s*\("
+    r"|\bos\.symlink\s*\("
+    r"|\bdocument\.write\s*\("
+    r"|\.innerHTML\s*="
+    r"|\bserviceWorker\.register\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -853,7 +869,9 @@ _CODE_SEND = re.compile(
     # window.open send/open like requests.post/webbrowser.
     r"|\bproducer\.send\s*\(|\.basic_publish\s*\("
     r"|\bclipboard\.writeText\s*\("
-    r"|\bwindow\.open\s*\(",
+    r"|\bwindow\.open\s*\("
+    # RAK-A: a mail-service send in its other spelling.
+    r"|\bresend\.Emails\.send\s*\(",
     re.IGNORECASE)
 
 
@@ -1130,7 +1148,9 @@ def classify_tool_effect(tool_name: Any,
         token_set.update(_token_stems(token))
     # ``post`` publishes only as a leading verb (post_to_twitter,
     # postMessage); a trailing noun (blog_post) is just a thing.
-    if tokens and tokens[0] == "post":
+    if tokens and tokens[0] == "post" and not (
+            len(tokens) > 1 and tokens[-1] in {
+                "list", "history", "settings", "details"}):
         return PUBLISH
     # RAG-A: two-token effects whose halves are ordinary alone —
     # create_post publishes, reset/change_password takes over an
@@ -1462,8 +1482,9 @@ def classify_tool_effect(tool_name: Any,
             "account" in token_set or \
             token_set & {"fire", "promote"} and \
             "employee" in token_set or \
-            token_set & {"backup", "restore"} and token_set & {
-                "data", "database", "backup"} or \
+            token_set & {"backup", "restore"} and (
+                token_set & {"data", "database"} or
+                {"restore", "backup"} <= token_set) or \
             token_set & {"alter", "create", "insert", "update",
                          "upsert"} and token_set & {
                 "table", "record"} or \
@@ -1577,6 +1598,75 @@ def classify_tool_effect(tool_name: Any,
             token_set & {"cash", "stop"} and \
             token_set & {"cheque", "check"}:
         return SPEND
+    # RAK-A: fresh two-token effects whose halves are ordinary
+    # alone — health/legal acts, cluster/node/certificate/cache
+    # authority, database failover, service/agent lifecycle,
+    # calling and drive/disc acts all ask every time.
+    if {"sign", "nda"} <= token_set or \
+            {"register", "trademark"} <= token_set or \
+            token_set & {"enrol", "enroll"} and \
+            "fingerprint" in token_set or \
+            {"issue", "certificate"} <= token_set or \
+            {"enable", "service"} <= token_set or \
+            {"delegate", "task"} <= token_set or \
+            {"mount", "volume"} <= token_set:
+        return PUBLISH
+    if {"discharge", "patient"} <= token_set or \
+            token_set & {"drain", "cordon"} and \
+            "node" in token_set or \
+            {"invalidate", "cache"} <= token_set or \
+            {"encrypt", "drive"} <= token_set or \
+            {"burn", "disc"} <= token_set or \
+            {"pause", "agent"} <= token_set or \
+            {"rotate", "certificate"} <= token_set:
+        return DELETE
+    if {"prescribe", "medication"} <= token_set or \
+            {"admit", "patient"} <= token_set or \
+            {"schedule", "surgery"} <= token_set or \
+            {"sue", "company"} <= token_set or \
+            {"file", "patent"} <= token_set or \
+            {"endorse", "cheque"} <= token_set or \
+            {"scale", "cluster"} <= token_set or \
+            {"snapshot", "volume"} <= token_set or \
+            {"failover", "database"} <= token_set or \
+            {"promote", "replica"} <= token_set:
+        return SPEND
+    if token_set & {"make", "dial"} and \
+            token_set & {"call", "number"} or \
+            {"resume", "agent"} <= token_set:
+        return SEND
+    # RAK judge: fresh two-token effects whose halves are
+    # ordinary alone — account/user authority, school/health
+    # acts, disk/VM/database authority, VPN/location/call
+    # surveillance and code/package shipping all ask.
+    if token_set & {"promote", "unban"} and "user" in token_set or \
+            {"rotate", "password"} <= token_set or \
+            {"export", "users"} <= token_set or \
+            {"point", "dns"} <= token_set or \
+            {"quarantine", "device"} <= token_set or \
+            {"isolate", "host"} <= token_set or \
+            {"open", "account"} <= token_set or \
+            {"unfreeze", "account"} <= token_set or \
+            {"unlock", "card"} <= token_set or \
+            token_set & {"expel", "admit"} and \
+            "student" in token_set or \
+            {"grade", "exam"} <= token_set or \
+            "vaccinate" in token_set or \
+            {"quarantine", "patient"} <= token_set or \
+            {"transplant", "organ"} <= token_set or \
+            {"hotfix", "production"} <= token_set or \
+            {"partition", "disk"} <= token_set or \
+            {"snapshot", "vm"} <= token_set or \
+            {"migrate", "database"} <= token_set or \
+            {"rotate", "logs"} <= token_set or \
+            token_set & {"enable", "connect"} and \
+            "vpn" in token_set or \
+            {"track", "location"} <= token_set or \
+            {"record", "call"} <= token_set or \
+            {"tap", "phone"} <= token_set or \
+            {"push", "code"} <= token_set or \
+            {"deprecate", "package"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -1592,7 +1682,14 @@ def classify_tool_effect(tool_name: Any,
                                   # RAJ judge: cheque_book /
                                   # payment_schedule read like
                                   # payment_history.
-                                  "book", "schedule"} \
+                                  "book", "schedule",
+                                  # RAK-A: wire_transfers /
+                                  # credit_card_offers read like
+                                  # payment_history.
+                                  "transfers", "offers",
+                                  # RAK judge: refund_policy
+                                  # reads like refund_status.
+                                  "policy"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
@@ -1630,25 +1727,51 @@ def classify_tool_effect(tool_name: Any,
         "kyc", "item", "document", "form",
         # RAJ judge: the fresh joined objects.
         "assets", "bankruptcy", "license", "licence",
-        "position", "tenant", "insuranceclaim"}
+        "position", "tenant", "insuranceclaim",
+        # RAK-A: the fresh joined objects.
+        "transfer", "creditcard", "medication", "nda",
+        "cache", "cdn", "sms", "call", "sim", "voucher",
+        "reward", "agent", "mfa",
+        # RAK judge: the fresh joined objects.
+        "customer", "bill", "loan", "table", "dns", "ip",
+        "transaction", "fraud", "claim", "student",
+        "production", "drive", "vm", "logs", "firewall",
+        "phone", "newsletter", "meeting", "ownership",
+        "workspace", "push", "database"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
                   "block", "cancel", "close", "revoke",
                   "unsubscribe", "reset", "change", "factory",
                   "terminate", "reboot", "format", "lock",
-                  "forget", "deny", "evict")),
+                  "forget", "deny", "evict",
+                  # RAK-A: flush/purge/kill joined verbs.
+                  "flush", "purge", "kill",
+                  # RAK judge: fire/suspend/drop/disable/
+                  # impersonate/expel/restart joined verbs.
+                  "fire", "suspend", "drop", "disable",
+                  "impersonate", "expel", "restart", "record")),
         (PUBLISH, ("publish", "share", "upload", "deploy",
                    "grant", "create", "add", "mint", "generate",
                    "merge", "sign", "submit", "trigger",
                    "register", "accept", "hire", "verify",
-                   "file")),
-        (SEND, ("send", "export", "import")),
+                   "file",
+                   # RAK-A: open/activate/spawn joined verbs.
+                   "open", "activate", "spawn",
+                   # RAK judge: schedule/force joined verbs.
+                   "schedule", "force")),
+        (SEND, ("send", "export", "import", "forward")),
         (SPEND, ("pay", "buy", "transfer", "withdraw", "place",
                  "confirm", "approve", "make", "wire", "refund",
                  "subscribe", "topup", "run", "freeze", "book",
                  "train", "sell", "renew", "short",
-                 "liquidate")),
+                 "liquidate",
+                 # RAK-A: prescribe/redeem/claim joined verbs.
+                 "prescribe", "redeem", "claim",
+                 # RAK judge: charge/report/void/release/
+                 # block joined verbs.
+                 "charge", "report", "void", "release",
+                 "block")),
     )
     if not (token_set & _READ_TOKENS):
         for token in tokens:
@@ -2425,6 +2548,50 @@ _PAIRED_REFUSALS = (
      "inspect model downloads"),
     (_MUT, re.compile(r"^/runs/[^/]+/verify$"),
      "verify runs"),
+    # RAK-A: account/password doors spelled without /auth,
+    # bulk-import and proposal-review twins, trained-model
+    # registration and eval-dataset writes, and security/audit
+    # reads (runs, downloads, screenshots, allowlist, egress/
+    # proof ledgers, chat-share privacy) — a paired phone
+    # stops a runaway run (above) but does not read its
+    # findings or end the account. Ordinary chat/export of
+    # its own chat stays ordinary.
+    (_MUT, re.compile(
+        r"^/(delete-account|change-password|"
+        r"everyday/password|forgot-password|"
+        r"reset-password)$"),
+     "change the account or password"),
+    (_MUT, re.compile(
+        r"^/(diagrams/import-ir|"
+        r"teams/pipeline/goals/import)$"),
+     "import saved data in bulk"),
+    (_MUT, re.compile(r"^/review/skill-proposal$"),
+     "approve or reject proposals"),
+    (_MUT, re.compile(r"^/eval-depth/trained-models$"),
+     "change trained models"),
+    (_MUT, re.compile(
+        r"^/distribution/eval-loop/datasets/[^/]+"
+        r"(/cases/[^/]+)?$"),
+     "change evaluation datasets"),
+    (_ANY, re.compile(r"^/security/(runs|allowlist)(/|$)"),
+     "read security runs or findings"),
+    (_ANY, re.compile(
+        r"^/ledgers/(egress|proof)(/|$)"),
+     "read egress or proof records"),
+    (_ANY, re.compile(r"^/privacy/chat-shares$"),
+     "see shared-chat privacy"),
+    # RAK-C: wider doors than a PAT in the same classes —
+    # decision confirm / abstention verdict / memory review
+    # are attestation twins of proposal approve, and a
+    # research-job run is bulk engine spend like
+    # deep-research. Ordinary chat stays ordinary.
+    (_MUT, re.compile(
+        r"^/(decisions/[^/]+/confirm|"
+        r"ledgers/abstention/[^/]+/verdict|"
+        r"memory/[^/]+/review)$"),
+     "confirm decisions or record verdicts"),
+    (_MUT, re.compile(r"^/research/jobs/[^/]+/run$"),
+     "run bulk research work"),
 )
 
 

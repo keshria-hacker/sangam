@@ -94,5 +94,5 @@ def test_first_load_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 425_103, total  # RAJ seam re-pin (budget 455,000, headroom 29,897 B)
+    assert total == 424_615, total  # RAK judge re-pin (budget 455,000, headroom 30,385 B)
     assert total <= 455_000

@@ -1,6 +1,41 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AJ seam complete, local only, no
+Updated 2026-12-28 (Round AK seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially; sangam-rai-d/raj-c untouched, rak/c not flagged --
+A fresh health/legal/cluster verbs, shell/code spellings,
+label alignment, MCP junk/display/env, paired/PAT doors,
+restore LAN quarantine, secret files, Auto; B key sentence/
+snippet paste, username/pair labels, pair box length,
+gateway/folder paste, settings search; C recon redirects
+stay in scope (seam: req.full_url validated too, reviewed
+PoC baseline FP), public-IP/robots canonical, approval
+destinations, credential keys, fix-verify, paired
+attestation; D motion download, polish ask-before-leaving,
+cleaned-text Copy, data double-click guard; E unknown
+query/body keys refuse on mutators, totals honest; F coarse
+44px, disabled-text AA, settings search, CSS deferred;
+judge fresh verbs/paste/search/preview/MCP/secret/Auto/
+misspelt-key breaks + 3 stale pins fixed failing-first,
+reads ordinary. Seam evidence final tree: RAK A-F+judge
+52 passed isolated, browser release exact CI EXIT 0 562
+PASS (fixtures copied from RAJ seam after CDN 403), PoC
+changed-files PASS no new HIGH (66 files, 4 baseline),
+secret grep 0, first-load 424,615/455,000 B gz (30,385
+headroom, budget unchanged). Residuals: rai-d/raj-c blocked
+pending owner yes; dynamic-name judging name-based with
+per-call approval, shell/code unconfined under Always
+stated in UI, recon apex-to-www redirect refused by scope,
+Windows GUI/controller, live provider/mailbox/media/mic,
+real phone/screen-reader, owner laptop, CI green
+post-push; gate not passed, not perfect. Previously 2026-12-28 (Round AK lane D on `rak/d`, unmerged,
+local only, no file/push/merge: create journeys -- motion
+video guarded download (title filename), writing-polish
+words unstored but ask before leaving, cleaned text Copy,
+data downloads refuse second click; test_rak_d 4
+failed-first then passed, neighbours 129 passed + 4
+skipped isolated, first-load unchanged 425,103/455,000 B
+gz. Previously 2026-12-28 (Round AJ seam complete, local only, no
 file/push/merge: lanes A/B/D/E/F + independent judge merged
 serially; lane C BLOCKED by classifier, raj/c no commits, not
 retried -- A fresh consequential verbs, shell/code spellings,

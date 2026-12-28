@@ -20,7 +20,8 @@ def _read(rel):
 
 
 def test_approval_card_wraps_and_buttons_stay_whole():
-    css = _read("css/style.css")
+    # RAK-F: approval-gate CSS deferred to surfaces.css.
+    css = _read("css/surfaces.css")
     assert ".rl-approval{display:flex; align-items:center; gap:var(--space-5); flex-wrap:wrap;" in css
     assert ".rl-approval-main{flex:1 1 220px; min-width:0; overflow-wrap:anywhere;}" in css
     assert ".rl-approval .rl-args{white-space:normal;" in css

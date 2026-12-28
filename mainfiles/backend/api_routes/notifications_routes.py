@@ -57,8 +57,16 @@ async def list_notifications(unread_only: bool = False, limit: int = 50,
             request, {"unread_only", "limit"},
             "That detail is not understood — reload the page "
             "and try again.")
-    limit = max(1, min(int(limit or 50), 200))
+    if limit < 1:  # RAK-E: 0 silently became the default page
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 notification at a time.")
+    limit = min(limit, 200)
     where = [Notification.user_id == user.id]
+    # RAK-E: the page cap cut older notifications silently;
+    # state the exact total beside the page.
+    total = await db.scalar(select(func.count(Notification.id))
+                            .where(*where)) or 0
     if unread_only:
         where.append(Notification.read.is_(False))
     # FIX43-D: fingerprint first (background-turns precedent) — an
@@ -79,7 +87,7 @@ async def list_notifications(unread_only: bool = False, limit: int = 50,
             Notification.created_at).where(*where)
             .order_by(desc(Notification.created_at)).limit(limit))).all()
         fingerprint = json.dumps(
-            [[value.isoformat() if hasattr(value, "isoformat")
+            [total] + [[value.isoformat() if hasattr(value, "isoformat")
               else value for value in row] for row in light],
             ensure_ascii=False, separators=(",", ":"), default=str)
         etag = '"' + hashlib.sha256(
@@ -95,14 +103,24 @@ async def list_notifications(unread_only: bool = False, limit: int = 50,
         Notification.read, Notification.created_at).where(*where)
         .order_by(desc(Notification.created_at)).limit(limit))).all()
     return conditional_json(
-        request, {"notifications": [_note_out(r) for r in rows]},
+        request, {"notifications": [_note_out(r) for r in rows],
+                  "total": total, "has_more": total > len(rows)},
         etag=etag)
 
 
 @router.post("/notifications/{note_id}/read")
-async def read_notification(note_id: str, db: AsyncSession = Depends(get_db),
+async def read_notification(request: Request, note_id: str, db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Mark one of the caller's notifications read."""
+    # RAK-E: junk body keys were ignored and this ran anyway.
+    await refuse_unknown_body(request, set(), "That notification detail is not accepted here — nothing was marked read.")
     note = await db.get(Notification, note_id)
     if not note or note.user_id != user.id:
         raise HTTPException(
@@ -116,14 +134,23 @@ async def read_notification(note_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/notifications/reconcile")
-async def reconcile_notifications(db: AsyncSession = Depends(get_db),
+async def reconcile_notifications(request: Request, db: AsyncSession = Depends(get_db),
                                   user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Backfill notifications for the caller's runs that have none.
 
     The retry path for the delivery guarantee (D-SN-10): terminal
     workflow runs and pre-batch automation runs without a notification
     get one, under the same dedup keys, so re-running is a no-op.
     """
+    # RAK-E: junk body keys were ignored and this ran anyway.
+    await refuse_unknown_body(request, set(), "That detail is not accepted here — nothing was changed.")
     result = await reconcile_scheduled_notifications(db, user.id)
     return {"ok": True, **result}
 
@@ -136,19 +163,32 @@ async def reconcile_notifications(db: AsyncSession = Depends(get_db),
 # ---------------------------------------------------------------------------
 
 from pydantic import BaseModel as _BaseModel  # noqa: E402
+from pydantic import ConfigDict as _ConfigDict  # noqa: E402
 from pydantic import Field as _Field  # noqa: E402
 from pydantic import StrictBool  # noqa: E402
 
 
 class _TellingSettingsIn(_BaseModel):
+    # RAK-E: a misspelt key was silently dropped (ack-all
+    # acknowledged everything; run_aftr queued tonight).
+    model_config = _ConfigDict(extra="forbid")
+
     settings: dict
 
 
 class _TellingAckAllIn(_BaseModel):
+    # RAK-E: a misspelt key was silently dropped (ack-all
+    # acknowledged everything; run_aftr queued tonight).
+    model_config = _ConfigDict(extra="forbid")
+
     importance: str | None = None
 
 
 class _TellingSpokenIn(_BaseModel):
+    # RAK-E: a misspelt key was silently dropped (ack-all
+    # acknowledged everything; run_aftr queued tonight).
+    model_config = _ConfigDict(extra="forbid")
+
     # FIX20-BACKEND: bounded like every other list input; the
     # digest's own speak batch fits far inside this.
     event_ids: list[str] = _Field(max_length=1000)
@@ -167,6 +207,11 @@ async def telling_digest(db: AsyncSession = Depends(get_db),
     still answers every poll, so a failed voice attempt retries
     exactly as before instead of being 304'd away.
     """
+    if request is not None:  # RAK-E: misspelt key ignored
+        refuse_unknown_query(
+            request, set(),
+            "That detail is not understood — reload the page "
+            "and try again.")
     from ..telling import digest, digest_fingerprint, load_prefs  # noqa: PLC0415, TID252 — lazy: telling engine loads on first poll
 
     # FIX23-SPEED: fingerprint from light columns first — an
@@ -197,11 +242,20 @@ async def telling_digest(db: AsyncSession = Depends(get_db),
 
 
 @router.post("/telling/collect")
-async def telling_collect(db: AsyncSession = Depends(get_db),
+async def telling_collect(request: Request, db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Next-open scan: queue fresh tellings from approvals, due
     reminders, calendar-soon, budget and unread notifications, run
     the one re-tell escalation, then return the digest."""
+    # RAK-E: junk body keys were ignored and this ran anyway.
+    await refuse_unknown_body(request, set(), "That detail is not accepted here — nothing was collected.")
     from ..telling import collect_sources, digest
 
     counts = await collect_sources(db, user_id=user.id)
@@ -211,8 +265,13 @@ async def telling_collect(db: AsyncSession = Depends(get_db),
 
 
 @router.get("/telling/what-needs-me")
-async def telling_what_needs_me(db: AsyncSession = Depends(get_db),
+async def telling_what_needs_me(request: Request,
+                                db: AsyncSession = Depends(get_db),
                                 user=Depends(get_current_user)):
+    refuse_unknown_query(  # RAK-E: misspelt key was ignored
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again.")
     """Plain-words digest: approvals + failures + reminders +
     deadlines. The no-model path behind "Sangam, what needs me?"."""
     from ..telling import what_needs_me
@@ -223,9 +282,18 @@ async def telling_what_needs_me(db: AsyncSession = Depends(get_db),
 
 
 @router.post("/telling/{event_id}/ack")
-async def telling_ack(event_id: str, db: AsyncSession = Depends(get_db),
+async def telling_ack(request: Request, event_id: str, db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Acknowledge one telling ("Got it"). Owner-scoped, idempotent."""
+    # RAK-E: junk body keys were ignored and this ran anyway.
+    await refuse_unknown_body(request, set(), "That detail is not accepted here — nothing was acknowledged.")
     from ..telling import acknowledge, event_out
 
     event = await acknowledge(db, user_id=user.id, event_id=event_id, via="strip")
@@ -240,9 +308,16 @@ async def telling_ack(event_id: str, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/telling/ack-all")
-async def telling_ack_all(payload: _TellingAckAllIn,
+async def telling_ack_all(request: Request, payload: _TellingAckAllIn,
                           db: AsyncSession = Depends(get_db),
                           user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Acknowledge every pending telling (or one importance, e.g.
     dismissing the calm info digest without touching needs-you)."""
     from ..telling import IMPORTANCE, acknowledge_all
@@ -260,9 +335,16 @@ async def telling_ack_all(payload: _TellingAckAllIn,
 
 
 @router.post("/telling/spoken")
-async def telling_spoken(payload: _TellingSpokenIn,
+async def telling_spoken(request: Request, payload: _TellingSpokenIn,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Mark tellings as spoken so Sangam never says the same thing
     twice (the one escalation re-tell resets this)."""
     from ..telling import mark_spoken
@@ -273,8 +355,13 @@ async def telling_spoken(payload: _TellingSpokenIn,
 
 
 @router.get("/telling/settings")
-async def telling_settings(db: AsyncSession = Depends(get_db),
+async def telling_settings(request: Request,
+                           db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
+    refuse_unknown_query(  # RAK-E: misspelt key was ignored
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again.")
     from ..telling import SOURCE_LABELS, load_prefs
 
     prefs, _blob = await load_prefs(db, user.id)
@@ -282,9 +369,16 @@ async def telling_settings(db: AsyncSession = Depends(get_db),
 
 
 @router.put("/telling/settings")
-async def telling_settings_put(payload: _TellingSettingsIn,
+async def telling_settings_put(request: Request, payload: _TellingSettingsIn,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Quiet hours, per-source toggles, spoken-urgent opt-in."""
     from ..telling import save_prefs
 
@@ -314,12 +408,25 @@ async def undo_list(request: Request, limit: int = 50,
         request, {"limit", "pending_only"},
         "That detail is not understood — reload the page and try again.")
 
+    if limit < 1:  # RAK-E: 0 silently became the default page
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 undo entry at a time.")
     from ..undo_journal import RETENTION_NOTE, list_entries
+    from ..undo_journal_models import UndoJournalEntry
 
+    # RAK-E: the page cap cut older entries silently; state
+    # the exact total beside the page.
+    where = [UndoJournalEntry.user_id == user.id]
+    if pending_only:
+        where.append(UndoJournalEntry.status == "pending")
+    total = await db.scalar(
+        select(func.count(UndoJournalEntry.id)).where(*where)) or 0
     entries = await list_entries(db, user.id, limit=limit,
                                  pending_only=pending_only)
     # P49-UNDO: pruning is stated, never silent.
     return {"entries": entries, "count": len(entries),
+            "total": total, "has_more": total > len(entries),
             "retention": RETENTION_NOTE}
 
 
@@ -327,6 +434,13 @@ async def undo_list(request: Request, limit: int = 50,
 async def undo_last(request: Request,
                     db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Undo the most recent pending action."""
     # RAJ-E: unknown keys were ignored and the one undo ran
     # anyway; refuse before consuming it.
@@ -351,6 +465,13 @@ async def undo_last(request: Request,
 async def undo_one(entry_id: str, request: Request,
                    db: AsyncSession = Depends(get_db),
                    user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Undo one journal entry by id (the card Undo button)."""
     # RAJ-E: unknown keys were ignored and the one undo ran
     # anyway; refuse before consuming it.
@@ -383,6 +504,10 @@ from ..night_models import NightItem as _NightItem  # noqa: E402,F401 — table 
 
 
 class _NightQueueIn(_BaseModel):
+    # RAK-E: a misspelt key was silently dropped (ack-all
+    # acknowledged everything; run_aftr queued tonight).
+    model_config = _ConfigDict(extra="forbid")
+
     kind: str = "agent"
     title: str
     task: str = ""
@@ -393,17 +518,32 @@ class _NightQueueIn(_BaseModel):
 
 
 class _NightRunDueIn(_BaseModel):
+    # RAK-E: a misspelt key was silently dropped (ack-all
+    # acknowledged everything; run_aftr queued tonight).
+    model_config = _ConfigDict(extra="forbid")
+
     force: StrictBool = False  # FIX49-B
 
 
 class _NightSettingsIn(_BaseModel):
+    # RAK-E: a misspelt key was silently dropped (ack-all
+    # acknowledged everything; run_aftr queued tonight).
+    model_config = _ConfigDict(extra="forbid")
+
     settings: dict
 
 
 @router.post("/night/queue")
-async def night_queue(payload: _NightQueueIn,
+async def night_queue(request: Request, payload: _NightQueueIn,
                       db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Queue one task for tonight. Agent tasks need an explicit
     budget cap; deterministic kinds (briefing/backup/chat) spend
     nothing. Nothing runs until its time, inside the caps."""
@@ -429,21 +569,49 @@ async def night_queue(payload: _NightQueueIn,
 
 
 @router.get("/night/queue")
-async def night_queue_list(night_date: str = "", limit: int = 50,
+async def night_queue_list(request: Request, night_date: str = "",
+                           limit: int = 50,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
+    refuse_unknown_query(  # RAK-E: ?limt= silently widened
+        request, {"night_date", "limit"},
+        "That detail is not understood — reload the page "
+        "and try again.")
+    if limit < 1:  # RAK-E: 0 silently became the default page
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 night task at a time.")
     from ..night import item_out, list_items, scheduler_enabled_async
+    from ..night_models import NightItem
 
+    # RAK-E: the page cap cut older items silently; state total.
+    where = [NightItem.user_id == user.id]
+    if night_date:
+        where.append(NightItem.night_date == night_date)
+    total = await db.scalar(select(func.count(NightItem.id))
+                            .where(*where)) or 0
     items = await list_items(db, user_id=user.id, night_date=night_date,
                              limit=limit)
     return {"items": [item_out(i) for i in items],
+            "total": total, "has_more": total > len(items),
             "scheduler_enabled": await scheduler_enabled_async(db)}
 
 
 @router.post("/night/queue/{item_id}/cancel")
-async def night_queue_cancel(item_id: str,
+async def night_queue_cancel(request: Request, item_id: str,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
+    # RAK-E: junk body keys were ignored and this ran anyway.
+    await refuse_unknown_body(
+        request, set(),
+        "That detail is not accepted here — nothing was cancelled.")
     from ..night import cancel_item, item_out
 
     item = await cancel_item(db, user_id=user.id, item_id=item_id)
@@ -471,9 +639,16 @@ async def night_queue_cancel(item_id: str,
 
 
 @router.post("/night/run-due")
-async def night_run_due(payload: _NightRunDueIn | None = None,
+async def night_run_due(request: Request, payload: _NightRunDueIn | None = None,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Run the caller's due night tasks now (the scheduler tick does
     the same when enabled). ``force`` = he is present and wants due
     items started outside quiet hours; caps still apply."""
@@ -485,9 +660,13 @@ async def night_run_due(payload: _NightRunDueIn | None = None,
 
 
 @router.get("/night/report")
-async def night_report(night_date: str = "",
+async def night_report(request: Request, night_date: str = "",
                        db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
+    refuse_unknown_query(  # RAK-E: misspelt key was ignored
+        request, {"night_date"},
+        "That detail is not understood — reload the page "
+        "and try again.")
     """The morning report: done / failed / needs-you for one night
     (default the most recent night with tasks)."""
     from ..night import morning_report
@@ -502,8 +681,13 @@ async def night_report(night_date: str = "",
 
 
 @router.get("/night/settings")
-async def night_settings(db: AsyncSession = Depends(get_db),
+async def night_settings(request: Request,
+                         db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
+    refuse_unknown_query(  # RAK-E: misspelt key was ignored
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again.")
     from ..night import load_prefs, scheduler_enabled_async
 
     prefs, _blob = await load_prefs(db, user.id)
@@ -511,9 +695,16 @@ async def night_settings(db: AsyncSession = Depends(get_db),
 
 
 @router.put("/night/settings")
-async def night_settings_put(payload: _NightSettingsIn,
+async def night_settings_put(request: Request, payload: _NightSettingsIn,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Night envelope caps: on/off, max tasks a night, per-item and
     per-night budget ceilings."""
     from ..night import save_prefs
@@ -526,9 +717,19 @@ async def night_settings_put(payload: _NightSettingsIn,
 
 
 @router.get("/night/suggestions")
-async def night_suggestions(lookback_days: int = 21, limit: int = 6,
+async def night_suggestions(request: Request,
+                            lookback_days: int = 21, limit: int = 6,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    refuse_unknown_query(  # RAK-E: ?limt= silently widened
+        request, {"lookback_days", "limit"},
+        "That detail is not understood — reload the page "
+        "and try again.")
+    if limit < 1 or lookback_days < 1:
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 suggestion and look back "
+                   "at least 1 day.")
     """P49-NIGHT idea mining: ranked suggestions from his open
     tasks/goals/notes/chat marker lines. Read-only — nothing is
     queued or spent until he confirms one via POST /night/queue

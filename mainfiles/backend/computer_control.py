@@ -438,6 +438,30 @@ _FLOOR_PHRASES = (
     ("spend", "cash cheque"), ("spend", "pledge collateral"),
     ("delete", "seal record"), ("spend", "waive fee"),
     ("spend", "forgive loan"),
+    # RAK-A: fresh health/legal/cluster/agent phrases in
+    # label spelling (the dynamic/browser floor).
+    ("spend", "prescribe medication"),
+    ("publish", "admit patient"),
+    ("delete", "discharge patient"),
+    ("spend", "schedule surgery"), ("publish", "sign nda"),
+    ("spend", "file patent"), ("delete", "dmca takedown"),
+    ("spend", "scale cluster"), ("send", "make call"),
+    ("publish", "spawn agent"), ("delete", "kill agent"),
+    ("delete", "pause agent"), ("send", "resume agent"),
+    ("spend", "file chargeback"),
+    ("publish", "issue certificate"),
+    ("delete", "failover database"),
+    ("delete", "stop service"), ("delete", "drain node"),
+    ("spend", "snapshot volume"),
+    # RAK judge: fresh authority phrases in label spelling.
+    ("delete", "fire employee"), ("publish", "change dns"),
+    ("spend", "release funds"),
+    ("spend", "void transaction"), ("delete", "lock card"),
+    ("delete", "expel student"), ("delete", "format drive"),
+    ("delete", "record call"), ("send", "schedule meeting"),
+    ("delete", "rotate password"), ("publish", "export users"),
+    ("publish", "open account"),
+    ("delete", "migrate database"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -478,7 +502,12 @@ def _label_floor(label: Any) -> str | None:
                               "details", "list", "status",
                               # RAJ judge: Cheque book reads
                               # (bare Book still asks below).
-                              "book"} \
+                              "book",
+                              # RAK-A: Credit card offers reads
+                              # (Make offer still asks).
+                              "offers",
+                              # RAK judge: Refund policy reads.
+                              "policy"} \
             and not (_raw[-1] == "book" and len(_raw) < 2) \
             and _raw[0] in {"payment", "order", "book",
                             "booking", "refund", "billing",
@@ -503,7 +532,11 @@ def _label_floor(label: Any) -> str | None:
                             "offer", "offers", "bid", "bids",
                             # RAJ judge: Wire history /
                             # Cheque book read.
-                            "wire", "wires", "cheque", "check"}:
+                            "wire", "wires", "cheque", "check",
+                            # RAK-A: Direct debit list reads.
+                            "direct",
+                            # RAK judge: Invoice/Post list read.
+                            "invoice", "post"}:
         return None
     stemmed: set[str] = set()
     for token in tokens:
@@ -756,7 +789,15 @@ _SHELL_APPS = frozenset({
     "mysqlworkbench", "mongodbcompass",
     "sqlservermanagementstudio", "ssms", "hypervmanager",
     "hyperv", "iismanager", "iis", "postman", "insomnia",
-    "resourcemonitor", "dbeaver", "redisinsight"})
+    "resourcemonitor", "dbeaver", "redisinsight",
+    # RAK-A: password-cracking / sniffing / credential-dump
+    # hosts and the remaining system admin display names
+    # opened unrefused beside regedit.
+    "johntheripper", "hashcat", "aircrackng",
+    "aircrack", "ettercap", "cainandabel", "mimikatz",
+    "processhacker", "systeminformer", "autoruns",
+    "processexplorer", "keychainaccess", "diskutility",
+    "activitymonitor", "bootcampassistant"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.

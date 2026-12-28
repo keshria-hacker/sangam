@@ -21,6 +21,7 @@ import {
   wireFormDraft,
 } from '../../shared/inline_editor_back.js';
 import { setWorkspaceDraftStatus } from '../../shared/utils.js';
+import { wireGuardedDownloadLinks } from '../../shared/downloads.js';
 
 // P25-UI18: validation marks and focuses the blamed field (the
 // toast/status words stay); typing or picking clears it.
@@ -135,7 +136,7 @@ function readSteps(container) {
   return steps;
 }
 
-function renderResult(container, result) {
+function renderResult(container, result, sceneTitle = '') {
   container.innerHTML = '';
   const video = result.video;
   if (!video) {
@@ -155,6 +156,27 @@ function renderResult(container, result) {
   meta.textContent = `Engine: ${result.engine || 'unknown'} · ${video.duration_s ?? '?'}s · `
     + `${video.width || '?'}×${video.height || '?'} · ${video.codec || ''}`;
   container.appendChild(meta);
+  // RAK-D: the rendered video could be played and sent to
+  // chat but never downloaded from here — the player's own
+  // right-click menu was the only way out, and it saves an
+  // error reply as the file. Offer the same guarded download
+  // media results have: an error/empty reply is plain words
+  // and nothing is downloaded; the href stays for right-click.
+  if (video.url) {
+    const base = String(sceneTitle || '').trim()
+      .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+      .replace(/^-+|-+$/g, '').toLowerCase() || 'motion-video';
+    const link = document.createElement('a');
+    link.className = 'media-download-link';
+    link.href = video.url;
+    link.download = `${base}.mp4`;
+    link.textContent = 'Download video';
+    link.setAttribute('aria-label',
+      `Download video: ${sceneTitle || 'motion explainer'}`);
+    container.appendChild(link);
+    wireGuardedDownloadLinks(container, (message) => showToast(
+      { type: 'error', title: 'Download failed', message }));
+  }
   container.appendChild(el('<h4>Storyboard — review each step</h4>'));
   const grid = el('<div data-motion-storyboard></div>');
   (result.storyboard || []).forEach((frame) => {
@@ -382,7 +404,7 @@ export async function renderMotionSection(bodyEl) {
       if (data.status === 'succeeded' && result.video) {
         currentResult = result;
         statusLine.textContent = `Render succeeded (${result.engine || 'unknown engine'}).`;
-        renderResult(resultBox, result);
+        renderResult(resultBox, result, job.title || titleInput.value);
         const alreadySent = sentForJobId === job.id && sentChatId;
         sendChatBtn.textContent = alreadySent ? 'Sent to chat' : 'Send video to chat';
         setSendChatDisabled(Boolean(alreadySent));

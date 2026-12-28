@@ -689,7 +689,7 @@ const SEARCH_SYNONYMS = {
   translate: ['language'], translation: ['language'],
   engine: ['provider'],
   suggestion: ['follow', 'autocomplete'],
-  attachment: ['attach', 'upload'],
+  attachment: ['attach', 'attached', 'upload'],
   animation: ['motion', 'animations'],
   // P51B104-C: 'encryption'/'secure' were dead ends; the rows say
   // encrypted (TLS) and the section says Security.
@@ -710,6 +710,14 @@ const SEARCH_SYNONYMS = {
   generation: ['image', 'model'],
   start: ['landing'], home: ['landing'],
   typeface: ['font'], magnify: ['font', 'size', 'scale'],
+  // RAK-F: plain words measured dead beside existing rows —
+  // clipboard is Copy formatted text, image quality/resolution
+  // is image compression/max width, attachment size is the
+  // image size cap, browsing is Web search, context window
+  // is the context rows.
+  clipboard: ['copy'],
+  quality: ['compress', 'image'], resolution: ['image', 'width'],
+  browsing: ['web'], window: ['context'],
 };
 
 export function searchSettings(query) {

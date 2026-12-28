@@ -590,6 +590,17 @@ def _is_credential_field(*labels: str) -> bool:
             return True
         if {"sort", "code"} <= set(segments):
             return True
+        # RAK-C: *-key credential fields (#encryption-key,
+        # #master-key, #license-key, #activation-key,
+        # #product-key, #serial-key) showed their values.
+        # Segment matching keeps #keyboard/#keynote/#hotkey
+        # and #key-title readable.
+        if "key" in segments and set(segments) & {
+                "encryption", "master", "license", "licence",
+                "activation", "product", "serial", "private",
+                "secret", "api", "access", "signing", "ssh",
+                "webhook", "jwt", "session", "auth"}:
+            return True
         # RAI judge: pair-shaped credential fields whose halves
         # are ordinary alone.
         if ({"credit", "card"} <= set(segments)
@@ -724,7 +735,13 @@ def consequential_action(action: dict) -> dict | None:
                        # RAJ judge: Cheque book / Order book
                        # read (a bare Book button still asks —
                        # guarded by the two-word check below).
-                       "book"}
+                       "book",
+                       # RAK-A: Credit card offers reads like
+                       # Order history (Make offer still asks).
+                       "offers",
+                       # RAK judge: Refund policy reads like
+                       # Order history.
+                       "policy"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -747,10 +764,17 @@ def consequential_action(action: dict) -> dict | None:
                                        # RAJ judge: Wire history
                                        # / Cheque book read.
                                        "wire", "wires", "cheque",
-                                       "check"):
+                                       "check",
+                                       # RAK-A: Direct debit list
+                                       # reads like Order history.
+                                       "direct",
+                                       # RAK judge: Refund policy
+                                       # / Invoice list read.
+                                       "refund", "invoice"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
-                       "offer", "bid", "wire"}
+                       "offer", "bid", "wire", "refund",
+                       "invoice"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -813,7 +837,9 @@ def consequential_action(action: dict) -> dict | None:
                   "drop", "shutdown", "logoff", "reset",
                   "restart", "overwrite", "unfollow",
                   # RAI judge: hiding ends a public act.
-                  "hide"}, "form"),
+                  # RAK-C: a bare Revert replaces state like
+                  # Revert changes.
+                  "hide", "revert"}, "form"),
                 ({"pay", "buy", "subscribe", "order", "book",
                   "donate", "transfer", "withdraw", "checkout",
                   "bid", "rent", "payment", "upgrade", "renew",
@@ -923,6 +949,8 @@ def consequential_action(action: dict) -> dict | None:
                 ({"discard", "changes"}, "form"),
                 ({"revert", "changes"}, "form"),
                 ({"connect", "account"}, "form"),
+                # RAK-C: Link account grants like Connect.
+                ({"link", "account"}, "form"),
                 ({"disconnect", "account"}, "form"),
                 ({"connect", "bank"}, "purchase"),
                 ({"disconnect", "bank"}, "purchase"),
@@ -973,6 +1001,8 @@ def consequential_action(action: dict) -> dict | None:
                 ({"stop", "automation"}, "form"),
                 ({"trigger", "workflow"}, "form"),
                 ({"run", "automation"}, "form"),
+                # RAK-C: Run workflow arms like Run automation.
+                ({"run", "workflow"}, "form"),
                 ({"reboot", "device"}, "form"),
                 ({"shut", "down"}, "form"),
                 ({"reset", "device"}, "form"),
@@ -1174,7 +1204,43 @@ def consequential_action(action: dict) -> dict | None:
                 ({"pledge", "collateral"}, "purchase"),
                 ({"seal", "record"}, "form"),
                 ({"waive", "fee"}, "purchase"),
-                ({"forgive", "loan"}, "purchase")):
+                ({"forgive", "loan"}, "purchase"),
+                # RAK-A: fresh health/legal/cluster/agent pairs
+                # in button spelling (the dynamic floor).
+                ({"prescribe", "medication"}, "purchase"),
+                ({"admit", "patient"}, "form"),
+                ({"discharge", "patient"}, "form"),
+                ({"schedule", "surgery"}, "purchase"),
+                ({"sign", "nda"}, "form"),
+                ({"file", "patent"}, "purchase"),
+                ({"dmca", "takedown"}, "form"),
+                ({"scale", "cluster"}, "purchase"),
+                ({"make", "call"}, "message"),
+                ({"spawn", "agent"}, "form"),
+                ({"kill", "agent"}, "form"),
+                ({"pause", "agent"}, "form"),
+                ({"resume", "agent"}, "form"),
+                ({"file", "chargeback"}, "purchase"),
+                ({"issue", "certificate"}, "form"),
+                ({"failover", "database"}, "form"),
+                ({"stop", "service"}, "form"),
+                ({"drain", "node"}, "form"),
+                ({"snapshot", "volume"}, "purchase"),
+                # RAK judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"fire", "employee"}, "form"),
+                ({"change", "dns"}, "form"),
+                ({"release", "funds"}, "purchase"),
+                ({"void", "transaction"}, "purchase"),
+                ({"lock", "card"}, "form"),
+                ({"expel", "student"}, "form"),
+                ({"format", "drive"}, "form"),
+                ({"record", "call"}, "form"),
+                ({"schedule", "meeting"}, "message"),
+                ({"rotate", "password"}, "form"),
+                ({"export", "users"}, "form"),
+                ({"open", "account"}, "form"),
+                ({"migrate", "database"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

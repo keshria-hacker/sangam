@@ -537,6 +537,14 @@ def clean_username_paste(value: str) -> str:
     text = re.sub("[\u200b-\u200d\ufeff\u2060\u00ad"
                   "\u200e\u200f\u202a-\u202e\u2066-\u2069]",
                   "", value or "").strip()
+    # RAK-B: the label copied with the name from a note
+    # ("Username: beginner" / "username=beginner" / "Your
+    # username is beginner") refused with a format message.
+    # Only the known label shapes come off.
+    text = re.sub(
+        r"^(?:your\s+)?(?:username|user\s+name|user|login\s+id"
+        r"|login|account|handle)\s*"
+        r"(?:is\s+|[:=]\s*)", "", text, flags=re.IGNORECASE)
     pairs = {'"': '"', "'": "'", "`": "`",
              "\u201c": "\u201d", "\u2018": "\u2019",
              # RAI judge: bracket/bold wrapping from a chat

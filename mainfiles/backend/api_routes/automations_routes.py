@@ -274,9 +274,16 @@ async def get_scheduled_runs(request: Request,
 
 
 @router.put("/scheduled-runs")
-async def put_scheduled_runs(payload: ScheduledRunsIn,
+async def put_scheduled_runs(request: Request, payload: ScheduledRunsIn,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Owner switch for scheduled runs. Session-only: PAT and
     paired-phone mutations are refused by the account-security /
     effect-kernel guards (execution authority). This alone runs
@@ -294,6 +301,13 @@ async def put_scheduled_runs(payload: ScheduledRunsIn,
 async def create_automation(payload: AutomationIn, request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     # P40-AUTO-AGENT: validation first (a refusal burns no intent),
     # then one claim per create intent — a double-click or lost
     # response used to create a second enabled automation that
@@ -406,7 +420,9 @@ async def list_automations(request: Request,
             "total_runs": row.total_runs or 0,
             "model_runs": row.model_runs or 0,
         })
-    return {"automations": out}
+    # RAK-E: state the exact total beside the whole list.
+    return {"automations": out, "total": len(out),
+            "has_more": False}
 
 
 @router.get("/automations/{automation_id}")
@@ -434,6 +450,13 @@ async def update_automation(automation_id: str, payload: AutomationIn,
                             request: Request,
                             db: AsyncSession = Depends(get_db),
                             user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="That automation could not be found. "
@@ -653,10 +676,17 @@ def _deduplicated_run_now(claim: dict, row: AutomationRun | None) -> dict:
 
 
 @router.post("/automations/{automation_id}/run")
-async def run_automation_now(automation_id: str,
+async def run_automation_now(request: Request, automation_id: str,
                              payload: RunNowIn | None = None,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user)):
+    # RAK-E: an unknown query key (?confirm=false) was
+    # ignored and this still acted; refuse before any effect.
+    refuse_unknown_query(
+        request, set(),
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+
     """Trigger an automation immediately.
 
     P32-AUTO-AGENT: with an idempotency key the intent is claimed

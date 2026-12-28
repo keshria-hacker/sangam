@@ -86,7 +86,7 @@ const CUSTOM_SECTIONS = [
   // P47-TELLING: quiet hours + per-source toggles for proactive telling.
   { id: 'telling', category: 'general', label: 'Telling you things', render: renderTellingSection,
     description: 'What Sangam proactively tells you, quiet hours, and spoken urgent things.',
-    terms: 'telling proactive quiet hours timezone time zone reminders approvals budget urgent speak digest needs you stop off disable silence notifications alerts disturb dnd mute' },
+    terms: 'telling proactive quiet hours timezone time zone reminders approvals budget urgent speak digest daily summary morning briefing needs you stop off disable silence notifications alerts disturb dnd mute' },
   { id: 'gotify', category: 'general', label: 'Push notifications', render: renderGotifySection,
     description: 'Send run alerts to your phone via your own Gotify server (opt-in).',
     terms: 'gotify push notifications phone alerts server token run finished failed stop off disable' },
@@ -99,13 +99,13 @@ const CUSTOM_SECTIONS = [
     terms: 'backup restore snapshot retention schedule scheduled automatic automatically auto daily day database chroma folder copy' },
   { id: 'theme-tokens', category: 'appearance', label: 'Design your Sangam', render: renderThemeTokensSection,
     description: 'The one place for how Sangam looks: ready looks, saved themes, colours, text, spacing, message box, bars and panels.',
-    terms: 'design appearance theme dark mode light paper ink colors colours accent font text size zoom density spacing corners radius buttons motion reduce accessibility colour blind color blind deuteranopia protanopia tritanopia contrast night mode screen reader big text larger text saved themes presets look preview reset customize customise personalize personalise' },
+    terms: 'design appearance theme dark mode light paper ink colors colours accent font text size zoom density spacing corners radius buttons motion reduce accessibility colour blind color blind deuteranopia protanopia tritanopia contrast night mode screen reader big text larger text saved themes presets look preview reset customize customise personalize personalise grayscale monochrome color filter brightness' },
   { id: 'background-artwork', category: 'appearance', label: 'Background artwork', render: renderArtworkSection,
     description: 'Hand-drawn chalk scenes (the main theme) and devotional images for the chat background.',
     terms: 'background artwork chalk scene lotus diya temple tulsi sandhya devotional hanuman kali saraswati ram krishna vishnu shiv ganesh durga lakshmi wallpaper gradient dots grid image none' },
   { id: 'model-catalog', category: 'models', label: 'Model catalogue', render: renderModelCatalogSection,
     description: 'Browse connected providers and model capabilities.',
-    terms: 'models catalog browse capabilities search available' },
+    terms: 'models catalog browse capabilities search available context length window tokens' },
   { id: 'default-models', category: 'models', label: 'Default & pinned models', render: renderDefaultModelsSection,
     description: 'The model new chats start with, and models pinned to the top of the picker.',
     terms: 'default model pinned models new chats picker favourite favorite favourites favorites bookmarks bookmark' },
@@ -113,7 +113,7 @@ const CUSTOM_SECTIONS = [
     description: 'Connect a model provider, test its key or remove it.',
     terms: 'Anthropic OpenAI Gemini NVIDIA Together Groq OpenRouter DeepSeek Mistral credentials api key apikey' },
   { id: 'connectors', category: 'models', label: 'Connected services', render: renderConnectorsSection,
-    description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization gmail outlook whatsapp google microsoft connect account' },
+    description: 'Connect or disconnect accounts that Sangam can use.', terms: 'connectors OAuth authorization gmail outlook whatsapp google microsoft connect account integrations plugins extensions addons third party drive email address contacts' },
   { id: 'gateway', category: 'models', label: 'Model gateway (optional)', render: renderGatewaySection,
     description: 'One gateway account that reaches many providers’ models. Different from your Sangam key in Security, which other tools use to reach Sangam.', terms: 'smart gateway endpoint sync models one key' },
   { id: 'routes', category: 'models', label: 'Automatic model choice', render: renderRoutesSection,
@@ -126,16 +126,16 @@ const CUSTOM_SECTIONS = [
   { id: 'doctor', category: 'models', label: 'Connection check', render: renderDoctorSection,
     description: 'Check which model providers can connect, with a fix for each failure.', terms: 'doctor diagnostics health troubleshoot connection check slow lag lagging timeout not responding' },
   { id: 'model-fit', category: 'models', label: 'Models for this computer', render: renderModelFitSection,
-    description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU graphics card VRAM ram memory usage benchmark Ollama pull delete offline address server' },
+    description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU graphics card VRAM ram memory usage benchmark Ollama pull delete offline address server cpu processor' },
   { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
     description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
   { id: 'voice', category: 'voice_output', label: 'Voice', render: renderVoiceSection,
-    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings hands free microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word speaker speakers sound volume video call calling' },
+    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings hands free microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing read aloud wake word speaker speakers sound volume video call calling transcription captions subtitles' },
   { id: 'quality-preview', category: 'writing', label: 'Writing cleanup', render: renderQualityPreview,
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
   { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
     description: 'Your own reply buttons and privacy filters that hide text before it reaches a model.',
-    terms: 'actions filters buttons redact privacy hide pattern regex prompt template valves custom safety' },
+    terms: 'actions filters buttons redact privacy hide pattern regex prompt template valves custom safety spam phishing content filter' },
   // Round Z Lane B: chosen computer folders (lazy module; the
   // section itself never widens access from a paired phone).
   { id: 'folder-grants', category: 'agents', label: 'Folders on this computer',
@@ -153,9 +153,9 @@ const CUSTOM_SECTIONS = [
       await renderComputerControlSection(host);
     },
     description: 'Let Sangam see this screen and use the mouse and keyboard with your approval, with an instant stop.',
-    terms: 'computer control mouse keyboard screen screenshot click type pilot desktop windows apps stop approval session' },
+    terms: 'computer control mouse keyboard screen screenshot click type pilot desktop windows apps stop approval session cursor terminal shell ssh' },
   { id: 'features', category: 'agents', label: 'Features', render: renderFeatureTogglesSection,
-    description: 'Enable or disable optional capabilities.', terms: 'feature flags toggles enable disable' },
+    description: 'Enable or disable optional capabilities.', terms: 'feature flags toggles enable disable beta experimental optional capabilities cron automation automations' },
   // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.
   { id: 'usage', category: 'usage', label: 'Usage', render: renderInsightsSection,
     description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency', flag: 'analytics' },
@@ -163,27 +163,27 @@ const CUSTOM_SECTIONS = [
   // are enforcement and must work with telemetry off.
   { id: 'budgets', category: 'usage', label: 'Budgets', render: renderBudgetsSection,
     description: 'Set daily and monthly spending limits and see the full usage ledger.',
-    terms: 'budget cap spend limit cost daily monthly hard soft ledger p95 cache csv' },
+    terms: 'budget cap spend limit cost daily monthly hard soft ledger p95 cache csv quota billing wallet payment invoice subscription plan' },
   { id: 'web-test', category: 'research', label: 'Test web search', render: renderWebSearchSection,
-    description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity internet online' },
+    description: 'Check the live web search connection with a sample query.', terms: 'web research search provider connectivity internet online browsing browse' },
   { id: 'presets', category: 'general', label: 'Settings presets', render: renderPresetsSection,
     description: 'Apply a group of settings for a particular way of working.', terms: 'bundle defaults workspace configuration' },
   { id: 'setup-presets', category: 'general', label: 'Setup presets', render: renderSetupPresetsSection,
     description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
     terms: 'setup preset researcher coder writer reversible undo apply' },
   { id: 'devices', category: 'devices', label: 'Devices & LAN access', render: renderDevicesSection,
-    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code camera scan TLS encrypted encryption secure certificate pairing revoke connect link pair offline install app application pwa home screen shortcut icon wifi wi-fi proxy port bluetooth network router' },
+    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code camera scan TLS encrypted encryption secure certificate pairing revoke connect link pair offline install app application pwa home screen shortcut icon wifi wi-fi proxy port bluetooth network router vpn remote access nearby' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
-    terms: 'privacy data overview storage space disk cache browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry' },
+    terms: 'privacy data overview storage space disk cache browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry trash recycle bin crash reports export data import data' },
   // P7-2: personal API tokens + TOTP two-factor authentication.
   { id: 'security', category: 'privacy', label: 'Security', render: renderSecuritySection,
     description: 'Create scoped API tokens for scripts and turn on two-factor authentication.',
-    terms: 'security secure encryption your sangam key base url compatible api tokens personal access token pat totp otp one time code one time password two factor two step verification 2fa authenticator app recovery codes fingerprint biometric face unlock screen lock pin code model aliases permissions permission access control' },
+    terms: 'security secure encryption your sangam key base url compatible api tokens personal access token pat totp otp one time code one time password two factor two step verification 2fa mfa authenticator app recovery codes fingerprint biometric face unlock screen lock pin code model aliases permissions permission access control passkey auto lock active sessions signed in devices login history firewall' },
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
-    terms: 'share publish page public link embed widget website agent prompt package annotation eval dataset thumbs correction' },
+    terms: 'share publish page public link embed widget website agent prompt package annotation eval dataset thumbs correction collaborate invite team' },
 ];
 
 // P7-UI-2 settings decomposition: the two worst categories split into
@@ -474,6 +474,9 @@ const CUSTOM_CONTROLS = {
     // review; the private mode a beginner means is temporary chat.
     ['Private mode (temporary chat)', 'Private mode in Sangam is a temporary (no-save) chat — start one from the Temporary button in chat, or make new chats temporary by default in Chat settings. This guide is in Data overview.',
       '[data-camera-guide]', 'private mode temporary incognito no save'],
+    // RAK-B: "battery" dead-ended; honest guide, no fake switch.
+    ['Battery', 'There is no battery switch in Sangam — a local model uses this computer like any app, and your device battery settings own power saving. What Sangam tells you is in Telling you things; this guide is in Data overview.',
+      '[data-camera-guide]', 'battery power saving saver drain charge data saver'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -512,7 +515,7 @@ const CUSTOM_CONTROLS = {
   // dead-ended; honest guide, no fake biometric switch.
   security: [
     ['Fingerprint, face unlock & screen lock', 'There is no fingerprint, face-unlock or screen-lock switch in Sangam — your device lock and your Sangam password protect it, and two-factor authentication here adds a code at sign-in, in Security.',
-      '[data-totp-area]', 'fingerprint biometric face unlock screen lock pin code touch id face id'],
+      '[data-totp-area]', 'fingerprint biometric face unlock screen lock app lock lock app pin code touch id face id'],
   ],
   devices: [
     // RAJ-B: "qr code" led to the Camera guide; the QR a beginner
@@ -536,7 +539,7 @@ const HEADER_ACTIONS = [
   ['Import settings', 'Bring back settings from a copy you exported.', '#spImportBtn',
     'import settings restore copy json upload load settings'],
   ['Reset all settings', 'Reset all settings to their defaults. Asks first.', '#spResetAll',
-    'reset settings reset all defaults default clear settings factory everything'],
+    'reset settings reset all defaults default clear settings factory reset factory everything'],
 ];
 
 function isChanged(def) {

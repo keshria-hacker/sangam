@@ -118,7 +118,7 @@ _URI_CREDENTIAL_PARAM_RE = re.compile(
 _LABELLED_SECRET_RE = re.compile(
     r"\b(passwd|pwd|password|token|apikey|api[_-]?key|secret|"
     r"client[_-]?secret|access[_-]?token|refresh[_-]?token|"
-    r"private[_-]?key|cookie|set-cookie|authorization|"
+    r"private[ _-]?key|cookie|set-cookie|authorization|"
     # RAJ-A: session/otp/pin/cvv and the auth/bearer token
     # labels rode whole beside password/token.
     r"session[_-]?id|auth[_-]?token|bearer[_-]?token|"
@@ -145,7 +145,33 @@ _TOKEN_SHAPE_RE = re.compile(
     r"|hf_[A-Za-z0-9]{20,}|npm_[A-Za-z0-9]{20,}"
     r"|pypi-[A-Za-z0-9_-]{20,}|glpat-[A-Za-z0-9_-]{15,}"
     r"|dop_v1_[a-f0-9]{32,}"
-    r"|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,})\b")
+    r"|SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}"
+    # RAK-A: payment-secret and chat-bot token shapes rode
+    # whole beside the provider shapes above.
+    r"|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}"
+    r"|\d{8,10}:AA[A-Za-z0-9_-]{30,}"
+    # RAK judge: a Google OAuth access token rode whole.
+    r"|ya29\.[A-Za-z0-9_-]{20,})\b")
+# RAK-A: an SSN, a seed/mnemonic phrase (multi-word value) and
+# a Digest response= value are credential material too; a
+# seed-planting guide with no label colon stays readable.
+_SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+_SEED_PHRASE_RE = re.compile(
+    r"\b(seed phrase|mnemonic|recovery phrase)"
+    r"(\s*[:=]\s*)[^\n.;]+", re.IGNORECASE)
+# RAK judge: Aadhaar/PAN and recovery/backup codes are
+# credential material with their label; the guides beside
+# them (no label colon/value shape) stay readable.
+_ID_LABEL_RE = re.compile(
+    r"\b(?:(aadhaar|aadhar)(\s*[:=]\s*|\s+)"
+    r"\d{4}[ -]\d{4}[ -]\d{4}"
+    r"|(pan)(\s*[:=]\s*|\s+)[A-Za-z]{5}\d{4}[A-Za-z]"
+    r"|(recovery code|backup code)(\s*[:=]\s*)"
+    r"[^\s\"'<>]+)",
+    re.IGNORECASE)
+_DIGEST_RESPONSE_RE = re.compile(
+    r"(Authorization:\s*Digest\b[^\n]*?\bresponse\s*=\s*)"
+    r"[^\s\",']+", re.IGNORECASE)
 _PRIVATE_KEY_BLOCK_RE = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?"
     r"(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
@@ -177,6 +203,15 @@ def _iban_ok(candidate: str) -> bool:
 
 
 def _scrub_uri_credentials(text: str) -> str:
+    # RAK-A: Digest response= first — the labelled pass would
+    # eat "Digest username=x," and leave the response behind.
+    text = _DIGEST_RESPONSE_RE.sub(r"\1[REDACTED]", text)
+    text = _SEED_PHRASE_RE.sub(r"\1\2[REDACTED]", text)
+    text = _ID_LABEL_RE.sub(
+        lambda m: (m.group(1) or m.group(3) or m.group(5))
+        + (m.group(2) or m.group(4) or m.group(6))
+        + "[REDACTED]", text)
+    text = _SSN_RE.sub("[REDACTED]", text)
     text = _URI_USERINFO_RE.sub(r"\1[REDACTED]@", text)
     text = _URI_CREDENTIAL_PARAM_RE.sub(r"\1[REDACTED]", text)
     text = _LABELLED_SECRET_RE.sub(r"\1\2[REDACTED]", text)
@@ -368,8 +403,28 @@ class MCPClient:
                         "PERL5OPT", "JAVA_TOOL_OPTIONS",
                         "_JAVA_OPTIONS", "BASH_ENV", "ENV",
                         "ZDOTDIR", "GIT_SSH_COMMAND",
-                        "GIT_EXTERNAL_DIFF"}
-                    or k.upper().startswith("DYLD_"))
+                        "GIT_EXTERNAL_DIFF",
+                        # RAK-A: module-path/electron/openssl/
+                        # interpreter/Windows-shell and CA-bundle
+                        # hijacks run planted code or weaken TLS
+                        # inside the server like LD_PRELOAD.
+                        "NODE_PATH", "ELECTRON_RUN_AS_NODE",
+                        "OPENSSL_CONF", "PYTHONEXECUTABLE",
+                        "COMSPEC", "PATHEXT", "SYSTEMROOT",
+                        "WINDIR", "SSL_CERT_FILE",
+                        "SSL_CERT_DIR", "REQUESTS_CA_BUNDLE",
+                        "NODE_EXTRA_CA_CERTS", "CURL_CA_BUNDLE",
+                        # RAK judge: PowerShell module path,
+                        # Docker/Kubernetes endpoints, package
+                        # registries and the Java classpath
+                        # redirect code/credentials the same way.
+                        "PSMODULEPATH", "DOCKER_HOST",
+                        "KUBECONFIG", "NPM_CONFIG_REGISTRY",
+                        "PIP_INDEX_URL", "CLASSPATH"}
+                    or k.upper().startswith("DYLD_")
+                    # RAK-A: GIT_CONFIG_* plants sshCommand/
+                    # pager/fsmonitor in the server's git.
+                    or k.upper().startswith("GIT_CONFIG"))
                     for k in env)
                 or not all(isinstance(k, str) and k
                            and "=" not in k
@@ -454,8 +509,11 @@ class MCPClient:
             from urllib.parse import unquote as _unquote  # noqa: PLC0415
 
             _path_params = _parsed.params or ""
+            # RAK-A: hyphen spellings (access-token,
+            # client-secret) are the same credential keys.
             _query_keys = {
                 _unquote(part.split("=", 1)[0]).lower()
+                .replace("-", "_")
                 for part in re.split(
                     r"[&;]", _parsed.query + "&" + _parsed.fragment
                     + "&" + _path_params)
@@ -465,15 +523,27 @@ class MCPClient:
                     or len(url) > 8192 \
                     or any(ch.isspace() for ch in url) \
                     or _query_keys & {
-                        "api_key", "apikey", "api-key", "token",
+                        "api_key", "apikey", "token",
                         "access_token", "auth_token", "secret",
                         "password", "auth", "authorization",
-                        "x-api-key", "key", "client_secret",
+                        "x_api_key", "key", "client_secret",
                         "refresh_token", "id_token",
                         "private_key", "bearer", "session_id",
                         "cookie", "passwd", "sig", "signature",
-                        "credential", "x-auth-token", "otp",
-                        "pin", "cvv", "code", "jwt"}:
+                        "credential", "x_auth_token", "otp",
+                        "pin", "cvv", "code", "jwt",
+                        # RAK-A: totp/ssn/assertion, session
+                        # tokens and signed-URL signatures leak
+                        # like the token spellings. A bare
+                        # session/version/token_type stays
+                        # ordinary config.
+                        "totp", "ssn", "assertion",
+                        "session_token", "x_amz_signature",
+                        "x_goog_signature",
+                        # RAK judge: card/seed/mnemonic/
+                        # recovery-code query keys leak too.
+                        "card_number", "seed", "mnemonic",
+                        "recovery_code"}:
                 raise ValueError(
                     "MCP url must be an http or https address")
         if forward_identity is not None and (
@@ -846,13 +916,37 @@ class MCPClient:
         if not isinstance(name, str) or not name.strip() \
                 or len(name) > 256 or any(
                     ch.isspace() or ord(ch) < 32 or ord(ch) == 127
+                    # RAK-A: zero-width/invisible characters
+                    # split a name the server reads whole.
+                    or ch in "\u200b\u200c\u200d\ufeff\u00ad"
                     for ch in name):
             raise MCPError("MCP tool name is not a plain name")
         if arguments is not None and not isinstance(arguments, dict):
             raise MCPError("MCP tool arguments must be an object")
         if arguments:
+            # RAK-A: non-JSON values (set/bytes/object), NaN/Inf
+            # and a 10k-key object rode into the transport —
+            # strict JSON only, bounded like list_tools.
+            def _key_count(value: Any, depth: int = 0) -> int:
+                if depth > 32:
+                    raise MCPError(
+                        "MCP tool arguments could not be read")
+                if isinstance(value, dict):
+                    if not all(isinstance(k, str) for k in value):
+                        raise MCPError(
+                            "MCP tool arguments must be an object")
+                    return len(value) + sum(
+                        _key_count(v, depth + 1)
+                        for v in value.values())
+                if isinstance(value, (list, tuple)):
+                    return sum(_key_count(v, depth + 1)
+                               for v in value)
+                return 0
+
+            if _key_count(arguments) > 1000:
+                raise MCPError("MCP tool arguments are too large")
             try:
-                size = len(json.dumps(arguments, default=str))
+                size = len(json.dumps(arguments, allow_nan=False))
             except (TypeError, ValueError, RecursionError) as exc:
                 raise MCPError(
                     "MCP tool arguments could not be read") from exc

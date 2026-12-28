@@ -1,5 +1,95 @@
 # Sangam changelog
 
+- Round AK seam (2026-12-28, local only; no file/push/merge):
+  lanes A-F + judge merged serially, evidence RAK 52 passed
+  isolated, browser 562 PASS, PoC PASS no new HIGH (66
+  files, 4 baseline; one reviewed recon false positive),
+  secret 0, first-load 424,615/455,000 B gz. Details in
+  CURRENT_STATE.md.
+
+- Round AK judge (2026-12-28, local `rak/judge` only; no
+  file/push/merge): three stale pins re-based truthfully
+  (settings sections 35 -> 37 for the legit folder-grants/
+  computer-control sections, sign-out search terms now
+  include login, given links 1..122 -> 125 entries); fresh
+  stranger variants fixed failing-first — dynamic/browser/
+  computer consequential verbs (promote/unban user, rotate
+  password, export users, open/unfreeze account, unlock
+  card, expel/admit student, vaccinate, transplant,
+  partition disk, snapshot VM, migrate database, record
+  call, track location, tap phone, push code, deprecate
+  package, joined refundcustomer/chargecard/paybill/
+  fireemployee/...) with noun views (refund_policy,
+  post_list, backup_list, Refund policy, Invoice list)
+  reading again; paste traps (list-line/Your-key/bracket
+  API keys, login/account/handle usernames, gateway
+  audio/speech/assistants/threads/vector_stores/
+  fine_tuning/uploads/realtime endpoints); settings search
+  dead ends (mfa, ssh, wallet/payment/invoice/subscription,
+  data saver, contacts, cron/automation, export/import
+  data, firewall, factory reset); approval preview ip/
+  script/sql/user and semicolon-joined urls; MCP
+  card_number/seed/mnemonic/recovery_code query keys,
+  PSModulePath/DOCKER_HOST/KUBECONFIG/registry/CLASSPATH
+  env, Aadhaar/PAN/private-key/recovery/backup-code/ya29.
+  display scrub; secret files (.config/hub, consul/nomad
+  tokens, recovery/backup codes, totp, NuGet.Config,
+  ethereum keystore, cert9.db); Auto local engines
+  (sglang/tgi/exllamav2/aphrodite-engine/coreml/onnx/
+  openvino/local/localhost known-free, cloud twins not);
+  chats/files/projects lists refuse misspelt query keys
+  and files/projects state totals. Rejected after probing:
+  paired/PAT approval doors (intended phone use), restore
+  telling/night spellings (bool-only reader), create
+  downloads/drafts (already guarded), SSRF/robots beyond
+  lane C, firebase/google-services public config.
+  Evidence: test_rak_judge 9 failed-first then passed;
+  judge+RAK lanes+RAJ/RAI judge+pins+first-load 104 passed
+  isolated (/dev/shm/rak-judge2), first-load 424,615/
+  455,000 B gz (30,385 B headroom; settings terms +88 B,
+  pins re-based). Windows/live provider/phone/owner retest
+  owed; gate not passed, not perfect.
+
+- Round AK lane D (2026-12-28, local `rak/d` only; no
+  file/push/merge): create journeys — a rendered motion
+  video now downloads from Motion through the guarded
+  in-page fetch (error/empty refused plainly, scene title
+  as filename; was: player right-click only, saving an
+  error reply as the file); writing-polish words stay
+  unstored as promised but now mark the tab dirty and ask
+  before leaving (was: reload/close lost them silently),
+  panel says so; clean-pasted-text result offers Copy
+  cleaned text like its neighbours; data report/dataset
+  downloads refuse a second click while one runs (was:
+  double-click saved the file twice). Evidence: test_rak_d
+  4 failed-first then passed; lane+RAJ/RAH/RAG/RAF/RAE/RAC/
+  RAB-D+motion/writing/polish/data neighbours 129 passed,
+  4 skipped isolated (/dev/shm/rak-d), roundx/raj-judge
+  download pins 3 passed, first-load pin passed (changed
+  surfaces lazy, 425,103/455,000 B gz unchanged). Windows/
+  live render/phone/owner retest owed; gate not passed,
+  not perfect.
+- Round AK lane E (2026-12-28, local `rak/e` only; no
+  file/push/merge): life/email/calendar/automations —
+  a mutating POST/PUT/PATCH with an unknown query key
+  (`?confirm=false`) now refuses plainly before any effect
+  on all 46 lane mutators (was: still created, switched on,
+  sent with a confirming body, ran, acknowledged, queued
+  and undid); remaining telling/night reads refuse misspelt
+  keys; no-body notification/telling/night actions refuse
+  junk body keys; telling/night body models forbid misspelt
+  keys (`importnce` acknowledged everything, `run_aftr`
+  queued tonight); notification/undo/night-queue and
+  calendar-window lists state exact total/has_more and
+  `limit=0` refuses plainly; unbounded automation/
+  integration/account/subscription lists state their total.
+  Born-off, IST 9am = 9am, never-auto-send and
+  undo-restores-off pinned. Evidence: test_rak_e 5
+  failed-first then passed; lane+RAJ/RAI-E 15 passed and
+  telling/night/undo/notifications/calendar/email/
+  automation/life neighbours 83 passed isolated
+  (/dev/shm/rak-e). Windows/live mailbox/phone/owner
+  retest owed; gate not passed, not perfect.
 - Round AJ seam (2026-12-28, local `raj/seam` only; no
   file/push/merge): lanes A/B/D/E/F + independent judge
   merged serially (lane C blocked by classifier, raj/c no

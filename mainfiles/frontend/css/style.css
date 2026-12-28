@@ -152,7 +152,7 @@ html,body{overscroll-behavior-x:none;}
   --text-primary:#262019;     /* ink brown */
   --text-secondary:#5C5344;
   --text-tertiary:#5C5344;
-  --text-disabled:#6E6455;
+  --text-disabled:#6A6051;
   --input-bg:#FCF9F1;
   --user-bubble:#EDE3CF;
   --focus-ring:rgba(var(--accent-rgb),.9);
@@ -223,7 +223,7 @@ html,body{overscroll-behavior-x:none;}
   --text-primary:#EFE7D8; /* warm chalk white */
   --text-secondary:#B4AA97;
   --text-tertiary:#B0A58F;
-  --text-disabled:#968C7B;
+  --text-disabled:#A29884;
   --input-bg:#2A2620;
   --user-bubble:#363026;
   --focus-ring:rgba(var(--accent-rgb),.75);
@@ -2932,27 +2932,8 @@ body[data-font-size="lg"]{--font-scale:1.1;}
 /* Disable animations */
 body[data-animations="off"] *{animation:none !important; transition:none !important;}
 
-/* ---------- Sidebar context menu ---------- */
-.chat-context-menu{
-  position:fixed; z-index:var(--z-context); min-width:160px; max-width:calc(100vw - 16px);
-  max-height:calc(100dvh - 16px); overflow-y:auto;
-  background:var(--bg-elevated); border:1px solid var(--border);
-  border-radius:var(--radius-md); padding:var(--space-2);
-  box-shadow:var(--shadow-3); display:none;
-}
-.chat-context-menu.show{display:block;}
-.chat-context-menu button{
-  display:flex; align-items:center; gap:var(--space-4); width:100%;
-  padding:var(--space-4) var(--space-6); border:none; background:transparent;
-  color:var(--text-primary); font-size:var(--text-meta); cursor:pointer;
-  border-radius:var(--radius-xs); transition:background 150ms ease; text-align:left;
-}
-.chat-context-menu button:hover{background:var(--bg-hover);}
-.chat-context-menu button i{width:16px; text-align:center; font-size:var(--text-meta); color:var(--text-tertiary);}
-.chat-context-menu .ctx-menu-danger{color:var(--danger);}
-.chat-context-menu .ctx-menu-danger i{color:var(--danger);}
-.chat-context-menu .ctx-menu-divider{height:1px; background:var(--border); margin:var(--space-2) 0;}
 
+/* RAK-F: context-menu base in surfaces.css (interaction-only). */
 .chat-item .chat-rename-input{
   flex:1; min-width:0;
   background:var(--input-bg); border:1px solid var(--accent);
@@ -3306,38 +3287,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .tune-presets label{width:100%;}
 .tune-presets input,.tune-presets select{min-width:0; flex:1;}
 
-/* ---------- Inspector ---------- */
-.inspector-panel{position:relative; width:var(--inspector-width,300px); flex:none; border-left:1px solid var(--border);
-  background:var(--surface-raised); display:flex; flex-direction:column; min-height:0;}
-.inspector-panel.hidden{display:none;}
-.inspector-header{display:flex; align-items:center; justify-content:space-between;
-  padding:var(--space-6) var(--space-7); border-bottom:1px solid var(--border-soft);}
-.inspector-header h3{margin:0; font-size:var(--text-input-mobile);}
-.inspector-body{flex:1; overflow-y:auto; padding:var(--space-6) var(--space-7);}
-.insp-section{margin-bottom:var(--space-9);}
-.insp-section h4{margin:0 0 var(--space-4); font-size:var(--text-xs); text-transform:uppercase; letter-spacing:.05em; color:var(--text-tertiary);}
-.insp-row{display:flex; justify-content:space-between; gap:var(--space-4); padding:var(--space-2) 0; font-size:var(--text-meta);}
-.insp-row span,.insp-row dt{color:var(--text-tertiary);}
-.insp-details{margin:0;}
-.insp-details dt,.insp-details dd{min-width:0; overflow-wrap:anywhere;}
-.insp-details dd{margin:0; text-align:end;}
-.insp-job{background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5); margin-bottom:var(--space-4);}
-.insp-job-title{font-weight:600; font-size:var(--text-sm); margin-bottom:var(--space-3);}
-.insp-msg-preview{font-size:var(--text-meta); color:var(--text-secondary); background:transparent;
-  padding:var(--space-2) 0; margin-top:var(--space-4); white-space:pre-wrap; overflow-wrap:anywhere;
-  max-height:200px; overflow-y:auto;}
-
-/* ---------- Approval gate ---------- */
-/* REQ-LAWS: wrap card text, keep Approve/Deny whole. */
-.rl-approval{display:flex; align-items:center; gap:var(--space-5); flex-wrap:wrap; background:var(--bg-elevated);
-  border:1px solid var(--warning); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6);}
-.rl-approval i{color:var(--warning); flex:none;}
-.rl-approval-main{flex:1 1 220px; min-width:0; overflow-wrap:anywhere;}
-.rl-approval .rl-args{white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere;}
-.rl-approval code{background:var(--surface-raised); padding:var(--space-1) var(--space-3); border-radius:var(--radius-4); font-size:var(--text-meta);}
-.rl-approval-btns{margin-left:auto; display:flex; gap:var(--space-4); flex:none;}
-.rl-undo{margin-top:var(--space-3);}
-
+/* RAK-F: inspector + approval-gate CSS moved to surfaces.css
+   (on-demand panels, never first paint). */
 /* Knowledge view styles live in css/surfaces.css (async, FIX13 seam). */
 /* RAJ-F: voice-studio CSS moved to surfaces.css. */
 .settings-label{display:block; font-size:var(--text-meta); font-weight:600; color:var(--text-secondary); margin:var(--space-6) 0 var(--space-3);}
@@ -3351,7 +3302,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 @media (max-width:900px){
   /* Side panels stack full-width on mobile instead of crushing content */
   .workspace-content{flex-direction:column;}
-  .inspector-panel{width:100%; max-height:38dvh; border-left:none; border-top:1px solid var(--border);}
   .kn-detail{width:100%; min-width:0;}
   /* Composer popovers become bottom sheets that can't overflow the viewport */
   .composer-popover{position:fixed; left:12px; right:12px; bottom:90px; min-width:0; max-width:none;}
@@ -3474,11 +3424,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .slash-item-label { font-size: var(--text-meta); color: var(--text-tertiary); flex-shrink: 0; }
 .slash-item[aria-disabled="true"]{cursor:default; color:var(--text-secondary);}
 .slash-hint { font-size: var(--text-xs); color: var(--text-tertiary); padding: var(--space-3) var(--space-5) var(--space-1); }
-.insp-evidence { margin-top: var(--space-5); }
-.insp-evidence h5 { margin: 0 0 var(--space-3); font-size: var(--text-meta); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-tertiary); }
-.insp-ev-item { padding: var(--space-3) 0; border-top: 1px solid var(--border); font-size: var(--text-sm); }
-.insp-ev-item pre { white-space: pre-wrap; word-break: break-word; font-size: var(--text-meta); margin: var(--space-2) 0 0; max-height: 160px; overflow-y: auto; }
-.insp-ev-item span { color: var(--text-tertiary); margin-left: var(--space-3); }
 
 /* ---------- UI-simplify Batch A ---------- */
 
@@ -5073,7 +5018,7 @@ body[data-code-theme="github-dark"]{
   --success:#176324;--danger:#A02C2C;--warning:#7F4F12;--border:#DFD3BC;--border-strong:#C4B28F;--focus-ring:var(--text-primary); /* P51B26-C */
   --accent-soft:color-mix(in srgb,var(--accent)40%,#262019);
   --scrollbar:rgba(32,29,23,.22); /* P51B27-C */
-  --text-disabled:#6E6455;--border-soft:#EAE0CC;--border-control:#7D6E52; /* P51B28-C */
+  --text-disabled:#6A6051;--border-soft:#EAE0CC;--border-control:#7D6E52; /* P51B28-C */
   --accent:#8A4B12;--accent-rgb:138,75,18;--on-accent:#FFF9F0; /* P51B29-C */
   --info:#235A90;--danger-strong:#A63636;--reasoning:#6240B0; /* P51B30-C */
   --on-danger:#FFF9F8;--danger-rgb:160,44,44; /* P51B31-C */
@@ -5094,7 +5039,7 @@ body[data-code-theme="github-dark"]{
   --success:#54C07E;--danger:#F07F7F;--warning:#E2A13E;--border:#3D382E;--border-strong:#554E3E;--focus-ring:var(--text-primary);
   --accent-soft:color-mix(in srgb,var(--accent)40%,#EFE7D8);
   --scrollbar:rgba(255,255,255,.16);
-  --text-disabled:#968C7B;--border-soft:#2E2A22;--border-control:#978A72;
+  --text-disabled:#A29884;--border-soft:#2E2A22;--border-control:#978A72;
   --accent:#DFA66B;--accent-rgb:223,166,107;--on-accent:#241A12;
   --info:#6EA8E6;--danger-strong:#F28A8A;--reasoning:#B094FC;
   --on-danger:#3A1515;--danger-rgb:240,127,127;
@@ -5475,13 +5420,10 @@ input[type="range"]{accent-color:var(--accent);}
 .profile-popup{width:min(260px,calc(100vw - 20px));}
 .profile-popup-card{width:100%;}
 
-.chat-context-menu{border-radius:var(--radius-12);}
-.chat-context-menu button{min-height:36px;font-size:var(--text-sm);
-  border-radius:var(--radius-sm);}
 .tool-picker-menu button{min-height:36px;border-radius:var(--radius-sm);}
 /* P51B100-C: menu rows keep the 44px coarse floor (this block's
    36px rhythm above otherwise wins over the earlier coarse rule). */
-@media (pointer:coarse){.chat-context-menu button,.tab-context-menu button{min-height:44px;}}
+@media (pointer:coarse){.tab-context-menu button{min-height:44px;}}
 /* Artifact panel close: quiet chip on the panel's inset axis. */
 .tool-split-close{top:var(--space-5);right:auto;inset-inline-end:var(--space-5);z-index:var(--z-sticky);
   min-height:36px;border-radius:var(--radius-10);box-shadow:var(--shadow-1);}
@@ -6819,3 +6761,17 @@ body .composer-controls>[data-format-toggle].pill-control{min-height:36px}}
 .tool-picker-menu button{min-height:44px}
 .lib-form input,.lib-form select,.lib-form textarea{min-height:44px}
 input[type="color"]{min-width:44px;min-height:44px}}
+
+/* RAK-F: coarse 44px floors measured sub-44 at 390/768/1024px
+   (New chat, chat dialog fields and find rows, compare select,
+   slash rows and notebook search 39-40; rename input 24/32;
+   switch label 40 wide). Last, coarse only. */
+@media (pointer:coarse){
+.new-chat-btn,.chat-find-dialog li button,
+.chat-compare-controls select,.slash-item,
+.nb-source-picker [data-note-picker-search]{min-height:44px}
+.chat-instructions-dialog :is(textarea,select,input[type="number"]),
+.chat-find-dialog :is(input[type="search"],select),
+.chat-history-filter-dialog :is(input:not([type="checkbox"]),select){min-height:44px}
+.chat-item .chat-rename-input{min-height:44px}
+.switch{min-width:44px;justify-content:center}}

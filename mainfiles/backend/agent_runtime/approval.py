@@ -568,6 +568,9 @@ _DESTINATION_KEYS = frozenset({
     # cdn destinations hid behind a long sibling.
     "src", "postback", "pingback", "referrer", "referer",
     "proxy", "mirror", "cdn",
+    # RAK-C: a bare host (also nested: {"destination":
+    # {"host": ...}}, a Host header) hid behind a long sibling.
+    "host",
 })
 
 
@@ -594,6 +597,9 @@ _AMBIGUOUS_DESTINATION_KEYS = frozenset({
     # under "next" stays ordinary text).
     "redirect", "redirect_to", "return_to", "next", "goto",
     "server",
+    # RAK-C: notify/ping/receiver/sink destinations, same
+    # address-shaped rule (notify: "yes" stays ordinary).
+    "notify", "ping", "receiver", "sink",
 })
 
 
@@ -648,6 +654,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             text))
 
     def _note(value: str) -> None:
+        # RAK-C: one string carrying several addresses
+        # ("https://a.example https://b.example") counted as
+        # one and hid every host after the first.
+        # RAK judge: semicolon-joined addresses likewise.
+        tokens = [t for t in re.split(r"[\s,;]+", value.strip()) if t]
+        if len(tokens) > 1 and all(
+                _address_shaped(t) for t in tokens):
+            for token in tokens:
+                _note(token)
+            return
         total_seen[0] += 1
         if len(urls) < 200:
             urls.append(value)
@@ -781,7 +797,13 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     import ipaddress
 
                     try:
-                        host = ipaddress.IPv6Address(host).compressed
+                        address = ipaddress.IPv6Address(host)
+                        # RAK-C: a mapped address reads as the
+                        # IPv4 it embeds ([::ffff:127.0.0.1]
+                        # is this computer, not a stranger).
+                        host = (str(address.ipv4_mapped)
+                                if address.ipv4_mapped is not None
+                                else address.compressed)
                     except ValueError:
                         pass
                 elif host and re.fullmatch(
@@ -810,13 +832,23 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                         pass
                 scheme = (parsed.scheme or "").lower()
                 if host:
+                    invalid_port = ""
                     try:
                         port = parsed.port
                     except ValueError:
                         port = None
+                        # RAK-C: an out-of-range port vanished,
+                        # reading as the default service.
+                        match = re.search(
+                            r":(\d+)$", parsed.netloc.rsplit(
+                                "@", 1)[-1])
+                        invalid_port = match.group(1) if match else ""
                     default = {"https": 443, "http": 80}.get(scheme)
                     shown_host = f"[{host}]" if ":" in host else host
-                    if port and port != default:
+                    if invalid_port:
+                        shown_host = (f"{shown_host}:{invalid_port}"
+                                      " (invalid port)")
+                    elif port and port != default:
                         shown_host = f"{shown_host}:{port}"
                     # RAF-C: name every scheme — ftp:// read as a
                     # bare host and file:/data: as unreadable, so
@@ -824,6 +856,13 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     # address they were approving.
                     host = (f"{scheme}://{shown_host}"
                             if scheme else shown_host)
+                elif scheme == "file" and parsed.path:
+                    # RAK-C: file:///etc/passwd read "(no site
+                    # named)" — it is a local file, and the
+                    # owner should judge it as one. The path
+                    # itself stays unshown (hosts-only rule:
+                    # a path can carry secret data).
+                    host = "file: (a local file on this computer)"
                 elif scheme:
                     host = f"{scheme}: (no site named)"
                 # RAD-C: hosts-only hid that an address carries
@@ -958,7 +997,11 @@ class AsyncApprovalChannel:
                      # or a send without its sender, is blind.
                      "src", "postback", "pingback", "referrer",
                      "referer", "proxy", "mirror", "cdn",
-                     "reply_to", "from", "sender", "currency")
+                     "reply_to", "from", "sender", "currency",
+                     # RAK judge: a bare ip destination, the
+                     # script/sql being run and the user acted
+                     # on hid behind a long body the same way.
+                     "ip", "script", "sql", "user")
             # RAH-C judge: the same argument under a capitalised
             # spelling (TO/Chat_Id) hid the same way.
             first_keys = [k for k in args

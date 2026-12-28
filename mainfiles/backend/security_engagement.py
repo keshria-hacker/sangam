@@ -320,9 +320,15 @@ def fix_verification_record(*, before_validated: int,
                 text = text[len("localhost"):]
             # file:///src/app.py names src/app.py here.
             text = text.lstrip("/")
+        # RAK-C: an editor-link fragment (src/app.py#L42) is
+        # where, not which — like the :42 suffix.
+        text = text.split("#", 1)[0]
         text = re.sub(r":\d+(?::\d+)?$", "", text)
         cleaned = posixpath.normpath(unicodedata.normalize(
             "NFC", text).replace("\\", "/"))
+        # RAK-C: /src/app.py names the same file the file://
+        # spelling above already maps to src/app.py.
+        cleaned = cleaned.lstrip("/")
         # RAH-C: the owner's Windows spelling src/App.py is the
         # same file as src/app.py — case alone read as a
         # different file and refused an honest re-check.

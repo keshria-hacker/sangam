@@ -118,6 +118,17 @@ def clean_folder_path_input(raw: Any) -> str:
     # existing folder "not found". ZWJ/ZWNJ stay: they are
     # part of real emoji/script folder names.
     text = re.sub("[\ufeff\u200b\u2060\u00ad]", "", raw).strip()
+    # RAK-B: a terminal line copied from instructions
+    # ("cd /path" / 'cd "C:\\my docs"') was "not found" — the
+    # folder is what follows, only when a full path follows, so
+    # a relative name is never widened.
+    cd_line = re.match(r"^cd\s+(.+)$", text,
+                       re.IGNORECASE | re.DOTALL)
+    if cd_line:
+        inner = cd_line.group(1).strip().strip("\"'")
+        if inner[:1] in ("/", "\\", "~", "%", "$") \
+                or _WINDOWS_DRIVE.match(inner):
+            text = cd_line.group(1).strip()
     # RAI judge: a label copied with the path from a chat/note
     # (path: /… / folder: C:\…) — only when a full path
     # follows, so a relative name is never widened.

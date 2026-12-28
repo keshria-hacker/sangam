@@ -109,6 +109,7 @@ export async function renderWritingStudio(bodyEl) {
           placeholder="Paste text here…" aria-label="Text to clean"></textarea>
         <div class="writing-actions">
           <button class="btn-primary btn-sm" type="button" data-ws-purge-run>Clean text</button>
+          <button class="btn-secondary btn-sm" type="button" data-ws-purge-copy hidden>Copy cleaned text</button>
         </div>
         <p class="settings-hint" data-ws-purge-count role="status"></p>
         <pre class="writing-output" data-ws-purge-out hidden></pre>
@@ -172,7 +173,9 @@ export async function renderWritingStudio(bodyEl) {
         <p class="settings-hint">Runs a fast, offline grammar check over a draft — English
           only — and shows underlines with a suggestion for each issue. Nothing
           leaves this machine and nothing runs until you press "Check writing".
-          Accept a suggestion to apply its fix; reject it to dismiss it. This is
+          Accept a suggestion to apply its fix; reject it to dismiss it. This
+          draft is not kept on this device, so Sangam will ask before you leave
+          with words here. This is
           a small rule-based check, not a full grammar engine: it catches
           repeated words, common typos, spacing and punctuation slips, and a
           few agreement errors, and flags confusion candidates for you to judge.</p>
@@ -230,13 +233,22 @@ export async function renderWritingStudio(bodyEl) {
     + '[data-ws-comments-persona], '
     + '[data-ws-reader-audience], [data-ws-reader-input], '
     + '[data-ws-word-target]';
-  const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
-    [...bodyEl.querySelectorAll(draftFields)]
+  // RAK-D: the polish draft stays unstored (above), but it
+  // never marked the tab dirty or asked before leaving, so a
+  // reload/close lost those words silently. Words there now
+  // warn on unload; the kept drafts need no such warning
+  // because reload brings them back.
+  const syncDraft = () => {
+    const polishWords = bodyEl
+      .querySelector('[data-ws-polish-input]').value.trim() !== '';
+    const keptDirty = [...bodyEl.querySelectorAll(draftFields)]
       .some((el) => (el.tagName === 'SELECT'
         ? el.value !== (el.querySelector('option[selected]')?.value
           ?? el.options[0]?.value ?? '')
-        : el.value.trim() !== '')),
-    { warnOnUnload: false });
+        : el.value.trim() !== ''));
+    setWorkspaceDraftStatus(bodyEl, keptDirty || polishWords,
+      { warnOnUnload: polishWords });
+  };
   bodyEl.addEventListener('input', syncDraft);
   bodyEl.addEventListener('change', syncDraft);
   wireFormDraft(bodyEl, 'writing', {
@@ -273,6 +285,9 @@ export async function renderWritingStudio(bodyEl) {
 
   // ---- 1. Clean pasted text
   let purgeBusy = false;
+  $('[data-ws-purge-copy]').addEventListener('click', (ev) => {
+    copyText($('[data-ws-purge-out]').textContent, ev.currentTarget);
+  });
   $('[data-ws-purge-run]').addEventListener('click', async (ev) => {
     if (purgeBusy) return;
     const btn = ev.currentTarget;
@@ -282,6 +297,7 @@ export async function renderWritingStudio(bodyEl) {
     if (!input.trim()) {
       countEl.textContent = 'Paste some text first.';
       out.hidden = true;
+      $('[data-ws-purge-copy]').hidden = true;
       markInvalid($('[data-ws-purge-input]'));
       return;
     }
@@ -296,8 +312,14 @@ export async function renderWritingStudio(bodyEl) {
           ? ' That is for the earlier words — clean again for your newer edits.' : '');
       out.hidden = false;
       out.textContent = data.cleaned_text;
+      // RAK-D: every other result here offers Copy; the
+      // cleaned words had to be selected by hand. Copy exactly
+      // what is shown (the count above names stale words), and
+      // offer nothing when cleaning left no words at all.
+      $('[data-ws-purge-copy]').hidden = !data.cleaned_text;
     } catch (err) {
       out.hidden = true;
+      $('[data-ws-purge-copy]').hidden = true;
       countEl.textContent = `Could not clean the text: ${err?.message || err} Your words are unchanged — try again.`;
     } finally { purgeBusy = false; btn.disabled = false; if (document.activeElement === document.body) btn.focus(); }
   });
@@ -471,6 +493,7 @@ export async function renderWritingStudio(bodyEl) {
   const polishVisible = () => polishSuggestions.filter((s) => !polishDismissed.has(polishKey(s)));
 
   function polishRender() {
+    syncDraft();
     const activeId = document.activeElement?.dataset?.polishAccept
       || document.activeElement?.dataset?.polishReject || null;
     const activeKind = document.activeElement?.dataset?.polishAccept ? 'accept' : 'reject';

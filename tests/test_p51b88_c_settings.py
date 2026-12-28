@@ -22,7 +22,7 @@ def test_sign_out_lives_in_profile_and_search():
     assert 'data-profile-signout>Sign out</button>' in PROFILE
     assert "title: 'Sign out?'" in PROFILE
     assert "import('../auth/auth.js')" in PROFILE
-    assert "'[data-profile-signout]', 'sign out logout log out'" in PAGE
+    assert "'[data-profile-signout]', 'sign out logout log out login'" in PAGE
 
 
 def test_help_and_delete_account_find_their_home():

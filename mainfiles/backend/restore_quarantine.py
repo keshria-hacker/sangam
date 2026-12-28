@@ -511,6 +511,18 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 blob[key] = {**section, "enabled": False}
                 counts[count_key] = counts.get(count_key, 0) + 1
                 changed = True
+        # RAK-A: LAN/phone access is inbound authority in the
+        # same blob — a restored backup must not revive it
+        # (the reader judges truthiness, so any truthy
+        # spelling is on). LAN_REQUIRE_TLS is kept: turning
+        # the stricter requirement off would weaken, not
+        # quarantine.
+        if blob.get("LAN_ENABLED") or blob.get("LAN_ALLOW_HTTP"):
+            blob["LAN_ENABLED"] = False
+            blob["LAN_ALLOW_HTTP"] = False
+            counts["lan_access_off"] = \
+                counts.get("lan_access_off", 0) + 1
+            changed = True
         if changed:
             conn.execute(
                 "UPDATE user_preferences SET settings_json=? "
