@@ -4571,3 +4571,35 @@ label:has(>input[data-channel-event]),
   box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
 @media (pointer:coarse){
 .sp-cat{min-height:44px}}
+
+/* RBA-F: moved from eager style.css — the composer format
+   bar stays hidden until its toggle is clicked/keyed and
+   the artifact navigation-blocked notice only renders
+   inside an opened artifact; both flip this sheet first
+   and neither can match welcome/login/chat/home first
+   paint. Later padding/size overrides re-asserted after
+   the bases so sheet order cannot clobber them. Coarse
+   chat-panel model tab measured 34.7px wide with a short
+   model name (height already floored). Forced colours
+   strip the filled/tint colour and inset shadow that
+   name aria-current places (settings sub-nav, slide,
+   workflow, knowledge, create versions, section More),
+   so a Highlight outline names the current place. Last,
+   coarse/forced only for those floors. */
+.format-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);margin-inline:var(--space-2);padding:var(--space-1) var(--space-2) var(--space-2);border-bottom:1px solid var(--border-soft);}
+.format-bar[hidden]{display:none;}
+.format-bar-btn{display:inline-flex;align-items:center;justify-content:center;background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:var(--space-2);border-radius:var(--radius-sm);font-size:var(--text-sm);min-width:32px;min-height:32px;}
+.format-bar-btn:hover{background:var(--bg-hover);color:var(--text-primary);}
+.format-bar-btn:focus-visible{outline:2px solid var(--focus-ring,var(--accent));outline-offset:1px;}
+.artifact-nav-blocked{border:1px dashed currentColor;border-radius:var(--radius-sm);padding:var(--space-4);display:grid;gap:var(--space-3);justify-items:start}
+@media (min-width:641px){
+.format-bar{padding-inline:var(--space-4);}
+.format-bar{padding-block:var(--space-1);}}
+@media (min-width:641px) and (pointer:fine){
+.format-bar-btn{min-width:32px;min-height:32px;padding:var(--space-2);}}
+@media (pointer:coarse){
+.format-bar-btn{min-width:44px;min-height:44px;}
+.chat-panel-tabs [role="tab"]{min-width:44px}}
+@media (forced-colors:active){
+[aria-current]:not([aria-current="false"]){
+  outline:2px solid Highlight;outline-offset:-2px}}

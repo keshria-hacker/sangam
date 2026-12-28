@@ -2157,7 +2157,7 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 .md-link-host,.citation-host{font-size:.85em;opacity:.75;white-space:nowrap}
 .md-link-warn{text-decoration:underline wavy}
 .md-form-removed{font-size:.9em;opacity:.8;border:1px dashed currentColor;border-radius:var(--radius-sm);padding:0 var(--space-2)}
-.artifact-nav-blocked{border:1px dashed currentColor;border-radius:var(--radius-sm);padding:var(--space-4);display:grid;gap:var(--space-3);justify-items:start}
+/* RBA-F: artifact-nav-blocked in surfaces.css. */
 
 /* ---------- Skeleton loaders ---------- */
 .skeleton-wrap{display:flex; flex-direction:column; gap:var(--space-11); padding:var(--space-3) 0 var(--space-10);}
@@ -3010,11 +3010,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
    logical properties so RTL mirrors cleanly. */
 /* RAW-F: settings-field/note/check + artwork CSS in surfaces.css. */
 /* P8-CHAT-1 chat perfection */
-.format-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);margin-inline:var(--space-2);padding:var(--space-1) var(--space-2) var(--space-2);border-bottom:1px solid var(--border-soft);}
-.format-bar[hidden]{display:none;}
-.format-bar-btn{display:inline-flex;align-items:center;justify-content:center;background:none;border:none;color:var(--text-secondary);cursor:pointer;padding:var(--space-2);border-radius:var(--radius-sm);font-size:var(--text-sm);min-width:32px;min-height:32px;}
-.format-bar-btn:hover{background:var(--bg-hover);color:var(--text-primary);}
-.format-bar-btn:focus-visible{outline:2px solid var(--focus-ring,var(--accent));outline-offset:1px;}
+/* RBA-F: format-bar in surfaces.css (toggle-opened). */
 .msg-version-pager{display:inline-flex;align-items:center;gap:var(--space-1);}
 .msg-version-label{font-size:var(--text-meta);color:var(--text-tertiary);}
 .msg-edited{font-size:var(--text-meta);color:var(--text-tertiary);}
@@ -4014,7 +4010,6 @@ select,textarea{
   .composer-controls>[data-format-toggle].pill-control{position:relative;}
   .composer-controls>[data-format-toggle].pill-control::after{
     content:"";position:absolute;inset:-8px 0;}
-  .format-bar-btn{min-width:44px;min-height:44px;}
 }
 /* Skip link slid from top:-100% (a whole page-height travel);
    it now rests just above the viewport and settles in place. */
@@ -4668,7 +4663,6 @@ input[type="range"]{accent-color:var(--accent);}
   .chat-followups,.composer-offline-line{
     padding-inline:var(--space-4);}
   .file-chips{padding-inline:var(--space-4);}
-  .format-bar{padding-inline:var(--space-4);}
   /* Token estimate was a 24px pill floating 6px off the 36px
      control row, 4px from Send. Same height, deliberate gap. */
   .composer-meta{margin-right:var(--space-2);}
@@ -4898,7 +4892,6 @@ input[type="range"]{accent-color:var(--accent);}
   .model-option{padding-inline-end:var(--space-7);}
   .model-group-label{padding-top:var(--space-4);}
   /* 5. Format bar a slim strip (44px coarse floor kept). */
-  .format-bar{padding-block:var(--space-1);}
   /* 6. Quiet focus: AA border stays, 2px ring names focus. */
   .composer:focus-within{box-shadow:var(--shadow-2),
     0 0 0 2px rgba(var(--accent-rgb),.12);}
@@ -4906,9 +4899,6 @@ input[type="range"]{accent-color:var(--accent);}
   .composer-meta .token-counter{font-variant-numeric:tabular-nums;}
   /* Chip name: chosen type, full-height lane. */
   .file-chip-name{font:inherit;min-height:32px;line-height:var(--space-16);}
-}
-@media (min-width:641px) and (pointer:fine){
-  .format-bar-btn{min-width:32px;min-height:32px;padding:var(--space-2);}
 }
 
 @media (min-width:641px){

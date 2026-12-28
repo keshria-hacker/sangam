@@ -165,7 +165,7 @@ def test_first_load_real_headroom():
     # pre-paint (+eager) offset by dropping teams/learn boot
     # imports and deferring print/analytics CSS — 454,374 merged.
     # Budget unchanged.
-    assert total == 420_317, total  # RAZ-B re-pin (budget 455,000, headroom 34,877 B)
+    assert total == 420_190, total  # RBA-F re-pin (budget 455,000, headroom 34,810 B)
     assert 455_000 - total >= 600  # 626 B headroom, budget unchanged
 
 

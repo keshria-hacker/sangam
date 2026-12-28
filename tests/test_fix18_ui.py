@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
 BLOCK = CSS[CSS.index("FIX18-UI: search-row focus"):]
+SURFACES = (FE / "css" / "surfaces.css").read_text(encoding="utf-8")  # RBA-F
 
 
 def test_block_brace_balanced_and_phone_safe():
@@ -87,8 +88,8 @@ def test_sidebar_empty_left_and_filter_not_box_in_box():
 
 
 def test_format_bar_chosen_type_and_radius():
-    assert ".format-bar-btn{display:inline-flex;align-items:center;justify-content:center;background:none;border:none;" in CSS
-    btn = CSS[CSS.index(".format-bar-btn{display:inline-flex;"):][:340]
+    assert ".format-bar-btn{display:inline-flex;align-items:center;justify-content:center;background:none;border:none;" in SURFACES
+    btn = SURFACES[SURFACES.index(".format-bar-btn{display:inline-flex;"):][:340]
     assert "border-radius:var(--radius-sm);" in btn
     assert "font-size:var(--text-sm);" in btn
 
