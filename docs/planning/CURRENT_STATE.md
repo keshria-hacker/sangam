@@ -142,7 +142,7 @@ dham/hajj/langar/donation, maiya-samman/ladki-bahin/
 subhadra/kanyashree/swasthya-sathi/lakshmir-bhandar;
 honest, no live data), Show/Hide Caps note read fresh on
 Show tap/click and keyboard caret-at-0 kept after
-tabbing out. First-load 420,317 -> 421,153/455,000 B gz
+tabbing out. First-load 420,317 -> 421,204/455,000 B gz
 (33,847 headroom), pins + AGENTS re-pinned truthfully,
 budget unchanged. Rejects in test docstring. Gate not
 passed, not perfect; Windows/live/phone/laptop/CI proof

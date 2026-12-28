@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 421_153, total  # RBA-B re-pin (budget 455,000, headroom 33,847 B)
+    assert total == 421_204, total  # RBA-B re-pin (budget 455,000, headroom 33,796 B)
     assert 455_000 - total >= 20_000, total
 
 

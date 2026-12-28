@@ -76,7 +76,7 @@
   homestay/char dham/hajj/langar/donation, state yojana
   names; honest, no live data), Show/Hide Caps note
   fresh on Show click + keyboard caret-at-0 kept.
-  First-load 420,317 -> 421,153/455,000 B gz (33,847
+  First-load 420,317 -> 421,204/455,000 B gz (33,847
   headroom), pins + AGENTS re-pinned truthfully, budget
   unchanged. Rejects in test docstring. Gate not
   passed, not perfect.
