@@ -15,7 +15,7 @@ export function downloadBlob(blob, filename) {
 // or empty reply is plain words and nothing is downloaded; the
 // href stays for right-click / open-in-new-tab. Blob links are
 // already checked where they are made, so they pass through.
-export function wireGuardedDownloadLinks(root, onError) {
+export function wireGuardedDownloadLinks(root, onError, onSuccess) {
   root.querySelectorAll(
     'a.media-download-link[href]:not([data-guarded-download])',
   ).forEach((link) => {
@@ -52,6 +52,9 @@ export function wireGuardedDownloadLinks(root, onError) {
           name += `.${blob.type.split('/')[1].split(';')[0]}`;
         }
         downloadBlob(blob, name);
+        // RAN-D: guarded downloads landed in silence, unlike
+        // the neighbouring downloads that name the file.
+        onSuccess?.(name);
       } catch (error) {
         onError?.(`Could not download. ${error?.message || error}`
           + ' Nothing was downloaded.');

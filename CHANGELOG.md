@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Round AN lane D (2026-12-28, local `ran/d` only; no
+  file/push/merge): create journeys — studio subtitles edited
+  while building keep downloads off and are named earlier
+  words (diagram check likewise), subtitle downloads say what
+  landed; motion history picks snapshot the scene as picked
+  so later edits are named earlier-scene, editing back clears
+  the stale word, and guarded motion/media/studio downloads
+  name the file; data report/CSV downloads and
+  insert-into-document name the earlier run when data or
+  operations changed (including during the run); document
+  exports name a stale title/language pick beside stale
+  words; a document draft that cannot be kept on this device
+  (storage full/unavailable, too many drafts) now says so
+  plainly instead of vanishing on reload in silence.
+  test_ran_d 7 failed-first then passed; neighbours
+  RAM/RAL/RAK/RAJ-D + RAM judge + data analysis + lane-D
+  basics 63 passed, 1 pre-existing stale pin failed
+  (design-preview padding rule moved to surfaces.css in
+  RAM-F, pin still reads style.css) isolated. Gate not
+  passed, not perfect.
+
 - Round AM judge (2026-12-28, local `ram/judge` only; no
   file/push/merge): independent stranger pass over merged
   lanes D/E/F (lane C blocked, no commits). Fresh variants

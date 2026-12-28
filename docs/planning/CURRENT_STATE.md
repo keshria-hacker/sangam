@@ -1,5 +1,16 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AN lane D, local `ran/d`,
+unmerged, no file/push/merge: create journeys — studio
+subtitle/diagram stale-while-building named, motion history
+pick + revert stale words, guarded media downloads named,
+data download/insert name earlier run, document export
+stale title/language named, draft keep-failure said
+plainly; test_ran_d 7 failed-first then passed, neighbours
+63 passed + 1 pre-existing stale CSS pin isolated.
+Blocked folders rai-d/raj-c/ral-a/ral-b/ram-c untouched.
+Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AM seam complete, local only, no
 file/push/merge: lanes D/E/F + independent judge merged
 serially; lane C BLOCKED by system flag on sangam-ram-c

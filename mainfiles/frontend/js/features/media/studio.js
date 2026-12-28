@@ -330,7 +330,11 @@ export async function renderStudioSection(container) {
           ...problems.map((d) => `- ${d?.message || 'A problem with no words given.'}${d?.supportedFixes ? ` ${d.supportedFixes}` : ''}`),
           ...(problems.length ? [] : ['- Sangam could not say why — check the example shape in the box, then validate again.']),
         ].join('\n');
-      validation.textContent = builtDiagramOutput;
+      // RAN-D: words edited while validating left this result
+      // standing as current; name it the earlier diagram.
+      validation.textContent = diagramInput.value !== source
+        ? `This result is for the earlier diagram — validate again for the words above.\n${builtDiagramOutput}`
+        : builtDiagramOutput;
       return result.valid;
     },
   });
@@ -364,6 +368,8 @@ export async function renderStudioSection(container) {
       const link = document.createElement('a');
       link.href = url; link.download = `subtitles.${kind}`; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      // RAN-D: subtitle downloads landed in silence.
+      showToast({ type: 'success', title: `Downloaded subtitles.${kind}` });
     });
   }
   bindDraft({
@@ -379,11 +385,16 @@ export async function renderStudioSection(container) {
       const res = await apiPost('/voice/dub', payload);
       const data = await res.json();
       subtitleFiles = { srt: data.srt || '', vtt: data.vtt || '', ass: data.ass || '' };
-      for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
-        btn.disabled = !subtitleFiles[btn.dataset.subtitleDownload];
-        btn.title = btn.disabled ? 'This subtitle format was not produced' : '';
-      }
       builtSubtitleSource = source;
+      // RAN-D: words edited while building left downloads live
+      // for the earlier words; keep them off until rebuilt.
+      const current = dubInput.value === source;
+      for (const btn of container.querySelectorAll('[data-subtitle-download]')) {
+        btn.disabled = !current || !subtitleFiles[btn.dataset.subtitleDownload];
+        btn.title = !current
+          ? 'Build subtitles again for the current words first'
+          : (btn.disabled ? 'This subtitle format was not produced' : '');
+      }
       // Round W-C: a format the builder did not produce printed
       // as the word "undefined", and the hint still promised a
       // download. Name only what exists.
@@ -391,12 +402,16 @@ export async function renderStudioSection(container) {
         ['ASS', data.ass]].filter(([, text]) => text)
         .map(([name, text]) => `${name}:\n${text}`).join('\n')
         || 'No subtitle file was produced for those words.';
-      subtitles.textContent = builtSubtitleOutput;
+      subtitles.textContent = dubInput.value !== source
+        ? `These subtitles are for the earlier words — build again before downloading.\n${builtSubtitleOutput}`
+        : builtSubtitleOutput;
       const hint = select('#studioDubHint');
       const ready = Object.values(subtitleFiles).filter(Boolean).length;
-      if (hint) hint.textContent = ready
-        ? 'Subtitles are built — pick a format to download.'
-        : 'No subtitle format was produced, so there is nothing to download. Check the segments and script, then build again.';
+      if (hint) hint.textContent = dubInput.value !== source
+        ? 'These subtitles are for the earlier words — build again to turn downloads back on.'
+        : ready
+          ? 'Subtitles are built — pick a format to download.'
+          : 'No subtitle format was produced, so there is nothing to download. Check the segments and script, then build again.';
     },
   });
 
@@ -525,7 +540,9 @@ export async function renderStudioSection(container) {
       // RAJ-D: result/picture downloads refuse an error/empty
       // reply in plain words instead of saving it as the file.
       wireGuardedDownloadLinks(jobs, (message) => showToast(
-        { type: 'error', title: 'Download failed', message }));
+        { type: 'error', title: 'Download failed', message }),
+        (name) => showToast(
+          { type: 'success', title: `Downloaded ${name}` }));
       jobs.querySelectorAll('.studio-full-text-btn:not([data-wired])')
         .forEach((btn) => {
           btn.dataset.wired = '1';

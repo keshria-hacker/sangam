@@ -747,7 +747,9 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
     // RAJ-D: result/picture downloads refuse an error/empty
     // reply in plain words instead of saving it as the file.
     wireGuardedDownloadLinks(box, (message) => showToast(
-      { type: 'error', title: 'Download failed', message }));
+      { type: 'error', title: 'Download failed', message }),
+      (name) => showToast(
+        { type: 'success', title: `Downloaded ${name}` }));
     box.querySelectorAll('.mj-refresh-btn:not([data-wired])').forEach((btn) => {
       btn.dataset.wired = '1';
       btn.addEventListener('click', () => loadJobs(bodyEl));
