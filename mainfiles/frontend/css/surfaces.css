@@ -4501,3 +4501,63 @@ label:has(>input[data-channel-event]),
    line names the pressed toggle in every theme. */
 .btn-secondary[aria-pressed="true"]{
   box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
+
+/* RAZ-F: moved from eager style.css — field-stack,
+   setting-row, advanced-section, search-overlay,
+   project-plan, sg-skeleton/sg-empty and the flex/w-full/
+   font-mono utilities only render in tool/settings
+   surfaces after sign-in + interaction, which flips this
+   sheet first; none can match welcome/login/chat/home
+   first paint. The advanced-section panel override is
+   re-asserted after its base so sheet order cannot
+   clobber it. Pressed Speak and the selected poster
+   layer row were colour-only; the FIX11 inset line names
+   both. Coarse tweaks-panel floor measured sub-44 at
+   every coarse width (select 38, checkbox row text
+   height). Last, coarse only for the floor. */
+.flex-row-gap-wrap{display:flex; gap:var(--space-4); flex-wrap:wrap;}
+.w-full{width:100%; box-sizing:border-box;}
+.font-mono{font-family:var(--font-mono);}
+.field-stack label{display:block; margin-bottom:var(--space-6);}
+.field-stack label>input,.field-stack label>select,.field-stack label>textarea{
+  display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
+}
+.field-stack label>input[type="checkbox"],.field-stack label>input[type="radio"]{display:inline-block; width:16px; height:16px; margin-top:0;}
+.setting-row{display:flex; align-items:center; justify-content:space-between; gap:var(--space-8); padding:var(--space-6) 0; flex-wrap:wrap;}
+.setting-row > *{min-width:0;}
+.advanced-section{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-5) var(--space-7); margin-top:var(--space-6); background:var(--surface-raised);}
+.advanced-section > summary{cursor:pointer; font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); list-style-position:inside;}
+.advanced-section[open] > summary{margin-bottom:var(--space-5); color:var(--text-primary);}
+.advanced-section{border-radius:var(--panel-radius);box-shadow:var(--panel-shadow);margin-top:0;}
+.search-overlay-row{display:flex;gap:var(--space-4);align-items:center;}
+.search-overlay-row .provider-key-input{flex:1;}
+.search-overlay-foci{margin:var(--space-5) 0;}
+.search-media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:var(--space-4);}
+.search-media-grid img{width:100%;height:90px;object-fit:cover;border-radius:var(--radius-xs);}
+.search-overlay-card{max-width:var(--chat-max-w);width:94vw;max-height:88vh;overflow:auto;text-align:left;}
+[data-project-plan]{margin-block:var(--space-8); padding:var(--space-6); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
+[data-project-plan] [hidden]{display:none;}
+.project-plan-actions{display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-4); margin-block:var(--space-4);}
+.project-plan-lists{display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap:var(--space-6);}
+.project-plan-lists li{margin-block:var(--space-3); overflow-wrap:anywhere;}
+.project-plan-lists li span{margin-inline-start:var(--space-4); color:var(--text-secondary);}
+.sg-skeleton{display:flex; flex-direction:column; gap:var(--space-5); padding:var(--panel-pad);}
+.sg-skeleton-line{
+  height:var(--space-7); border-radius:var(--radius-4) var(--radius-xs) var(--radius-4) var(--radius-sm);
+  background:var(--surface-sunken); animation:sg-skeleton-pulse 2.2s var(--ease) infinite alternate;
+}
+.sg-skeleton-line:nth-child(2){width:72%; animation-delay:.18s;}
+.sg-skeleton-line:nth-child(3){width:54%; animation-delay:.36s;}
+.sg-skeleton-line:nth-child(4){width:64%; animation-delay:.54s;}
+.sg-empty{
+  display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-5);
+  padding:var(--space-6) 0;
+}
+.sg-empty p{margin:0; color:var(--text-secondary); font-size:var(--text-sm);}
+.sg-empty-actions{display:flex; gap:var(--space-4); flex-wrap:wrap;}
+.speak-msg-btn[aria-pressed="true"],
+.poster-layer-row.is-selected{
+  box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
+@media (pointer:coarse){
+.tweaks-row select{min-height:44px}
+.tweaks-row{min-height:44px}}
