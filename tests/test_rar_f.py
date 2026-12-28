@@ -205,13 +205,13 @@ def test_interaction_css_deferred_chat_home_stay_eager():
                      ".chat-history-filter-dialog form",
                      ".file-preview-dialog{width:",
                      ".tool-picker-menu{",
-                     ".badge.cat-design{"):
+                     ".badge.cat-design{",
+                     ".clarification-card{"):
         assert selector not in style, selector
         assert selector in surfaces, selector
     for selector in (".home-view", ".composer{", ".msg-action-btn{",
                      ".auth-submit", ".pair-card-page",
-                     ".mermaid-diagram .diagrams-preview",
-                     ".clarification-card{"):
+                     ".mermaid-diagram .diagrams-preview"):
         assert selector in style, selector
     # Moved bases must not clobber the eager coarse floors:
     # dialog fields and tool-picker rows re-asserted after.
@@ -245,7 +245,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_and_pins_truthful():
     total = _first_load_gz()
-    assert total == 421_262, total  # RAS judge re-pin (budget 455,000, headroom 33,738 B)
+    assert total == 421_463, total  # RAT seam re-pin B+F merged (budget 455,000, headroom 33,537 B)
     assert total <= 455_000  # budget unchanged, never raised
     headroom = 455_000 - total
     agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")

@@ -534,23 +534,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.85; 
 /* ---------- Agent mode ---------- */
 .msg-agent-badge{display:inline-flex; align-items:center; gap:var(--space-2); font-size:var(--text-label); font-weight:600; color:var(--accent-text); background:color-mix(in srgb, var(--accent) 12%, transparent); padding:var(--space-1) var(--space-4); border-radius:var(--radius-pill); margin-left:var(--space-4);}
 .think-elapsed{font-weight:400; color:var(--text-tertiary); font-size:var(--text-xs);}
-/* Voice */
-.speak-msg-btn.speaking{color:var(--danger);}
-.dict-timer{font-size:var(--text-meta); font-weight:600; color:var(--danger); min-width:28px; text-align:center;}
-.dict-cancel{color:var(--danger);}
-/* P47-VOICE caption bar: calm paper strip, plain words, one row. */
-.voice-caption{display:flex; gap:var(--space-4); align-items:center; justify-content:space-between; flex-wrap:wrap; padding:var(--space-3) var(--space-4); margin:var(--space-2) 0; background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
-.voice-caption[hidden]{display:none;}
-.voice-caption-text{flex:1; min-width:min(100%, 220px); font-size:var(--text-sm); color:var(--text-primary); overflow-wrap:anywhere;}
-.voice-caption-actions{display:flex; gap:var(--space-2); flex-wrap:wrap;}
-/* P51B109-C: dictation hearing line, same quiet surface as the
-   voice caption; capped so a long take never grows the composer. */
-.dict-caption{margin:var(--space-2) 0;padding:var(--space-3) var(--space-4);
-  background:var(--bg-surface);border:1px solid var(--border-soft);
-  border-radius:var(--radius-sm);font-size:var(--text-sm);
-  color:var(--text-secondary);overflow-wrap:anywhere;
-  max-height:4.5em;overflow-y:auto;}
-.dict-caption[hidden]{display:none;}
+/* RAT-F: voice/dictation caption CSS moved to surfaces.css. */
 .toggle-pill.toggle-on{border-color:var(--accent); color:var(--text-primary);}
 .agent-steps{display:flex; flex-direction:column; gap:var(--space-4); margin:var(--space-4) 0;}
 /* FIX41-D: run output sits transparent on the background (owner
@@ -6165,3 +6149,8 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 .msg-truncated-notice .continue-reply-btn,
 .file-chip-name{min-height:44px}
 .sidebar-search{min-height:44px}}
+
+/* RAT-F: coarse checkbox label rows outside the tool body
+   (source-picker rows 26.6 at every coarse width). Last. */
+@media (pointer:coarse){
+.nb-source-picker label.settings-hint:has(>input[type="checkbox"]){min-height:44px}}

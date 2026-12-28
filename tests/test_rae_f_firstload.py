@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 421_262, total  # RAS judge re-pin (budget 455,000, headroom 33,738 B)
+    assert total == 421_463, total  # RAT seam re-pin B+F merged (budget 455,000, headroom 33,537 B)
     assert 455_000 - total >= 20_000, total
 
 

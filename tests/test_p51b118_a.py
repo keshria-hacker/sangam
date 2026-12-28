@@ -54,7 +54,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/features/chat/continuation_join.js" not in names
-    assert total == 421_262, total  # RAS judge re-pin (budget 455,000, headroom 33,738 B)
+    assert total == 421_463, total  # RAT seam re-pin B+F merged (budget 455,000, headroom 33,537 B)
     assert total <= 455_000
 
 

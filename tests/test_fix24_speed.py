@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 421_262, source_gz  # RAS judge re-pin (budget 455,000, headroom 33,738 B)
+    assert source_gz == 421_463, source_gz  # RAT seam re-pin B+F merged (budget 455,000, headroom 33,537 B)
     assert source_gz <= 455_000             # budget unchanged
 
 

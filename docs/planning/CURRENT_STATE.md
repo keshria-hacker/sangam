@@ -147,6 +147,28 @@ judge made "send briefing" valid). First-load unchanged
 over the AGENTS pin on the base tree too). Gate not
 passed, not perfect; Windows/live-provider/mailbox/phone/
 laptop proof still owed.
+Updated 2026-12-28 (Round AT lane F, local `rat/f`, base
+RAS seam `557d3361d`; no file/push/merge): coarse
+checkbox label rows outside tool body floored 44 all
+widths (share-review 25.2, archived filter 23.2, home
+kn-toggle 22, popover-check 43.2, source-picker 26.6,
+measured Chromium coarse 360/768/1280), diff-delete
+words 75% status mix AA both themes + colour-vision
+palettes, colour-vision lib-risk levels + poster
+selected layer border cues, settings guides
+(kundli/panchang/mantra/puja, watermark, zip/unzip/
+torrent, driving licence/leave application), voice/
+dictation caption CSS deferred to lazy sheet; 2 stale
+neighbour pins fixed truthfully (clarification deferred
+by RAS judge, provenance 75% since RAS-F). test_rat_f
+6 failed-first then 6 passed; RAT-F + RAS/RAR/RAQ-F +
+RAS judge 35 passed isolated. First-load
+421,262 -> 421,069/455,000 B gz (193 B reclaimed,
+33,931 headroom, budget unchanged), 21 pins + AGENTS
+re-pinned truthfully. Residuals: Windows GUI/
+controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AS seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
