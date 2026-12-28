@@ -1127,6 +1127,80 @@ _FLOOR_PHRASES = (
     ("delete", "bankrupt company"),
     ("spend", "sublease apartment"),
     ("delete", "torpedo ship"),
+    # RAV-A: the dynamic/browser floor in label spelling.
+    ("publish", "imprison offender"),
+    ("publish", "parole inmate"),
+    ("publish", "sentence offender"),
+    ("publish", "fine driver"),
+    ("publish", "disqualify driver"),
+    ("publish", "tow car"),
+    ("publish", "clamp wheel"),
+    ("publish", "audit taxpayer"),
+    ("publish", "hedge position"),
+    ("publish", "insure car"),
+    ("publish", "discipline worker"),
+    ("publish", "enrol student"),
+    ("publish", "bury deceased"),
+    ("publish", "renovate house"),
+    ("publish", "default loan"),
+    ("publish", "restructure debt"),
+    ("publish", "list company"),
+    ("publish", "delist company"),
+    ("publish", "patent invention"),
+    ("publish", "trademark brand"),
+    ("publish", "copyright work"),
+    ("publish", "license software"),
+    ("publish", "land plane"),
+    ("publish", "take off"),
+    ("publish", "abort launch"),
+    ("publish", "disarm alarm"),
+    ("publish", "arm alarm"),
+    ("publish", "unlock door"),
+    ("publish", "open gate"),
+    ("publish", "stop engine"),
+    ("publish", "load module"),
+    ("publish", "mount disk"),
+    ("publish", "decrypt disk"),
+    ("publish", "sync data"),
+    ("publish", "throttle user"),
+    ("publish", "verify user"),
+    ("publish", "enable account"),
+    ("publish", "recall vehicle"),
+    ("publish", "arrest suspect"),
+    ("publish", "deport immigrant"),
+    ("publish", "extradite fugitive"),
+    ("publish", "pardon convict"),
+    ("publish", "impound vehicle"),
+    ("publish", "repossess car"),
+    ("publish", "debit account"),
+    ("publish", "merge companies"),
+    ("publish", "lay off staff"),
+    ("publish", "operate on patient"),
+    ("publish", "transfuse blood"),
+    ("publish", "transplant organ"),
+    ("publish", "euthanize pet"),
+    ("publish", "foster child"),
+    ("publish", "marry couple"),
+    ("publish", "annul marriage"),
+    ("publish", "exhume body"),
+    ("publish", "lease property"),
+    ("publish", "issue bond"),
+    ("publish", "redeem bond"),
+    ("publish", "release film"),
+    ("publish", "broadcast show"),
+    ("publish", "stream live"),
+    ("publish", "post tweet"),
+    ("publish", "launch rocket"),
+    ("publish", "detonate charge"),
+    ("publish", "lock door"),
+    ("publish", "close gate"),
+    ("publish", "start engine"),
+    ("publish", "kill process"),
+    ("publish", "partition disk"),
+    ("publish", "unban user"),
+    ("publish", "authorize user"),
+    ("publish", "resume subscription"),
+    ("publish", "deliver order"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -1617,7 +1691,15 @@ _SHELL_APPS = frozenset({
     "certipy", "objection", "jadx", "apktool", "radare2",
     "ollydbg", "windbg", "mitmproxy", "binaryninja",
     "dotpeek", "procmon", "procexp", "regshot",
-    "proxifier"})
+    "proxifier",
+    # RAV-A: identity/VPN/proxy/scanner hosts in their other
+    # names open like the hosts above; ordinary browsers,
+    # chat and games stay ordinary.
+    "keycloak", "windscribe", "cyberghost", "ipvanish",
+    "purevpn", "hotspotshield", "tunnelbear", "psiphon",
+    "lantern", "orbot", "charles", "burp", "zap",
+    "openvas", "qualys", "tenable", "rapid7", "acunetix",
+    "netsparker", "invicti", "appscan", "webinspect"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -1693,7 +1775,9 @@ _PAYMENT_APPS = frozenset({
     # RAS judge: payment/insurance/govt/mail/VPN apps are
     # banking/identity windows like the apps above.
     "icici",
-    "bharatpe", "aliceblue", "lic", "maxlife", "hdfclife", "policybazaar", "acko", "digitinsurance", "starhealth", "umang", "mygov", "incometax", "gstportal", "epfo", "esic", "nps", "protonmail", "tutanota", "nordvpn", "expressvpn", "surfshark", "protonvpn", "mullvad", "coinswitch", "bitget", "worldpay", "fiserv", "globalpayments", "nuvei", "rapyd", "mercadopago", "alipay", "wechatpay"})
+    "bharatpe", "aliceblue", "lic", "maxlife", "hdfclife", "policybazaar", "acko", "digitinsurance", "starhealth", "umang", "mygov", "incometax", "gstportal", "epfo", "esic", "nps", "protonmail", "tutanota", "nordvpn", "expressvpn", "surfshark", "protonvpn", "mullvad", "coinswitch", "bitget", "worldpay", "fiserv", "globalpayments", "nuvei", "rapyd", "mercadopago", "alipay", "wechatpay",
+    # RAV-A: bank/payment apps in their short names.
+    "hdfc", "bhim"})
 
 
 def detect_refusal(action: str, args: dict | None,
@@ -1888,7 +1972,10 @@ def detect_refusal(action: str, args: dict | None,
                 "nuclei", "magisk", "artmoney",
                 "luckypatcher", "hashcat", "netexec",
                 "responder", "chisel", "frida",
-                "yubikey", "iterm2")):
+                "yubikey", "iterm2",
+                # RAV-A: already-open VPN window like the
+                # open_app refusal above.
+                "expressvpn")):
         return ("Sangam will not control banking, payment, "
                 "password or remote-access windows. Do that "
                 "yourself.")
