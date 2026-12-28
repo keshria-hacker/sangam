@@ -250,15 +250,27 @@ export function renderDesignTab(bodyEl) {
   wireAllDetailsBack(bodyEl); // RX-B: Back closes the design guide
   const briefEl = bodyEl.querySelector('#dsBrief');
   const exampleBtns = [...bodyEl.querySelectorAll('[data-ds-example]')];
+  let exampleConfirmOpen = false;
   exampleBtns.forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (exampleConfirmOpen) return;
       const typed = briefEl.value;
       if (typed.trim() && typed !== btn.dataset.dsExample) {
-        const ok = await showConfirmDialog({
-          title: 'Replace the brief you typed?',
-          message: 'The example will replace your brief. Your typed words will be removed.',
-          confirmLabel: 'Replace brief',
-        });
+        // RAW-D: guard before the confirm — a double press
+        // opened two replace confirms (document RAV-D twin).
+        exampleConfirmOpen = true;
+        exampleBtns.forEach((b) => { b.disabled = true; });
+        let ok;
+        try {
+          ok = await showConfirmDialog({
+            title: 'Replace the brief you typed?',
+            message: 'The example will replace your brief. Your typed words will be removed.',
+            confirmLabel: 'Replace brief',
+          });
+        } finally {
+          exampleConfirmOpen = false;
+          exampleBtns.forEach((b) => { b.disabled = false; });
+        }
         if (!ok) return;
         if (briefEl.value !== typed) {
           showToast({ type: 'info', message: 'Your brief changed while you were deciding, so the example was not used. Your newer words are kept.' });
@@ -594,11 +606,19 @@ export function renderDesignTab(bodyEl) {
       return;
     }
     if (typed.trim() && typed !== text) {
-      const ok = await showConfirmDialog({
-        title: 'Replace the design guide you typed?',
-        message: `“${file.name}” will replace your typed guide. Your typed words will be removed.`,
-        confirmLabel: 'Replace guide',
-      });
+      // RAW-D: guard before the confirm — a second file pick
+      // opened a second confirm, and Check/Save stayed live
+      // while deciding.
+      guideBusy = true;
+      syncGuideBusy();
+      let ok;
+      try {
+        ok = await showConfirmDialog({
+          title: 'Replace the design guide you typed?',
+          message: `“${file.name}” will replace your typed guide. Your typed words will be removed.`,
+          confirmLabel: 'Replace guide',
+        });
+      } finally { guideBusy = false; syncGuideBusy(); }
       if (!ok) { showGuideStatus('Kept your typed guide. The file was not loaded.'); return; }
     }
     if (guideEl.value !== typed) {
@@ -630,7 +650,11 @@ export function renderDesignTab(bodyEl) {
         if (!blob.size) throw new Error('The download came back empty.');
         // RAV judge: a 200 HTML error page saved as the
         // tokens/DESIGN.md file; refuse it plainly instead.
-        if (blob.type.startsWith('text/html')) {
+        // RAW-D: a JSON error page did the same — JSON is
+        // the real file only for the Colours pick.
+        if (blob.type.startsWith('text/html')
+            || (blob.type.startsWith('application/json')
+              && format !== 'json')) {
           throw new Error('That file came back as an error page, '
             + 'so nothing was downloaded. Sign in again, then retry.');
         }
@@ -1041,6 +1065,12 @@ export function renderDesignTab(bodyEl) {
         return;
       }
       if (!html.size) throw new Error('empty download');
+      // RAW-D: a 200 JSON error page saved as index.html;
+      // HTML is the real file here, JSON never is.
+      if (html.type.startsWith('application/json')) {
+        downloadStatus.textContent = 'That file came back as an error page, so nothing was downloaded. Sign in again, then retry.';
+        return;
+      }
       downloadBlob(html, 'index.html');
       downloadStatus.textContent = 'HTML downloaded.';
     } catch (error) {

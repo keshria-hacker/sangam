@@ -789,6 +789,7 @@ export async function renderStudioSection(container) {
     btn.disabled = true;
     genResultDraft = null;
     const submittedGenDraft = readGenDraft();
+    const submittedPrompt = prompt;
     container.setAttribute('data-workspace-pending-action', '');
     genResult.innerHTML = '<p class="settings-hint">Sending to your provider…</p>';
     try {
@@ -851,14 +852,23 @@ export async function renderStudioSection(container) {
             // current, and its download landed in silence.
             const genStale = () => readGenDraft() !== submittedGenDraft;
             genResultDraft = submittedGenDraft;
+            // RAW-D: every generation downloaded under the
+            // same generated-video/music name, so two files
+            // landed indistinguishable. Carry the submitted
+            // prompt's own letters, like poster/podcast.
+            const genBase = submittedPrompt
+              .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+              .replace(/^-+|-+$/g, '').slice(0, 60)
+              .replace(/-+$/, '') || `generated-${kind}`;
+            const genName = `${genBase}.${kind === 'video' ? 'mp4' : 'mp3'}`;
             genResult.innerHTML = (kind === 'video'
                 ? `<video class="media-result-video" controls src="${url}" aria-label="Your generated video"></video>`
                 : `<audio class="media-result-audio" controls src="${url}" aria-label="Your generated music"></audio>`)
-              + `<br><a class="media-download-link" href="${url}" download="generated-${kind === 'video' ? 'video.mp4' : 'music.mp3'}">Download ${kind === 'video' ? 'video' : 'music'}</a>`;
+              + `<br><a class="media-download-link" href="${url}" download="${genName}">Download ${kind === 'video' ? 'video' : 'music'}</a>`;
             genResult.querySelector('.media-download-link')
               ?.addEventListener('click', () => showToast({
                 type: 'success',
-                title: `Downloaded generated-${kind === 'video' ? 'video.mp4' : 'music.mp3'}`,
+                title: `Downloaded ${genName}`,
                 message: genStale()
                   ? 'It holds the earlier words or picks — generate again '
                     + 'for the words now on screen.'

@@ -127,7 +127,9 @@ def test_studio_generation_names_earlier_words_and_download():
     gen = studio.split("select('#genCreate').addEventListener")[1]
     assert "earlier words" in gen
     assert "readGenDraft() !== submittedGenDraft" in gen
-    assert "Downloaded generated-" in gen
+    # RAW-D: the download name carries the submitted prompt
+    # now, not one generic generated-video/music name.
+    assert "Downloaded ${genName}" in gen
 
 
 def test_slide_picture_on_another_slide_is_named():
