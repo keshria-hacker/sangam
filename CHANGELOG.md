@@ -1,5 +1,16 @@
 # Sangam changelog
 
+- Round AX lane F (2026-12-28, local `rax/f`, base RAW
+  seam `6ba0faec1`; no file/push/merge): coarse width
+  floors (query-mode/provider-filter/sheet-tab) + language
+  search 44, sheet selected/head words AA on-accent,
+  code-more pressed inset line, settings visa/cibil/
+  repair/tailor guides, language-picker CSS deferred;
+  test_rax_f 5 failed-first then 6 passed, neighbours 82
+  passed isolated (2 pre-existing rav_f/rau_f guards);
+  first-load 419,486 -> 419,252/455,000 B gz, pins
+  re-pinned truthfully. Gate not passed, not perfect.
+
 - Round AW seam complete (2026-12-28, local only):
   57 passed, browser 562 PASS, PoC PASS 75/2,
   secret 0, first-load 419,486/455,000. Target 5,100.
