@@ -101,7 +101,13 @@ function validDrafts(drafts, meta = null, protect = null) {
   const valid = drafts.filter((entry) => Array.isArray(entry) && (entry.length === 2 || entry.length === 3)
     && (entry[0] === null || (typeof entry[0] === 'string' && entry[0].length <= 128))
     && typeof entry[1] === 'string' && entry[1].length > 0);
-  const mapped = valid.map(([id, text, policy]) => {
+  // RBA-B: duplicate rows for one draft (two tabs wrote
+  // the same scope) ate the 32 cap and evicted a unique
+  // draft — collapse to one row per draft, last text wins
+  // (the merge below already reads duplicates that way).
+  const unique = [...new Map(valid.map(
+    (entry) => [idKey(entry[0]), entry])).values()];
+  const mapped = unique.map(([id, text, policy]) => {
     const skipModelTools = policy?.skipModelTools === true;
     const toolNames = readModelToolSelection(policy?.toolNames);
     const webSearch = typeof policy?.webSearch === 'boolean' ? policy.webSearch : undefined;
@@ -163,7 +169,10 @@ function validPending(entries) {
     if (originTab !== 'main' && !(typeof originTab === 'string' && WORKSPACE_ID.test(originTab))) continue;
     valid.push([chatId, id, text, validPolicy(policy) || {}, originTab]);
   }
-  return valid.slice(-64);
+  // RBA-B: duplicate rows for one submission ate the 64
+  // cap and pushed a unique submitted prompt out.
+  return [...new Map(valid.map(
+    (entry) => [entry[1], entry])).values()].slice(-64);
 }
 
 function parseSnapshot(raw) {
@@ -189,7 +198,18 @@ function parseSnapshot(raw) {
           // FIX6-CHAT: keyed by workspace AND chat — two browser tabs
           // can hold the same workspace id on different chats, and
           // keying by workspace alone let one erase the other's.
-          workspaces.set(workspaceScope(tabId, chatId), { tabId, chatId, drafts: valid });
+          // RBA-B: a duplicate row for the same scope (two
+          // tabs wrote it) overwrote the first row whole,
+          // losing drafts only that row held — merge by
+          // draft, last text wins, caps re-applied.
+          const scope = workspaceScope(tabId, chatId);
+          const prior = workspaces.get(scope);
+          const drafts = prior
+            ? validDrafts([...prior.drafts, ...valid],
+              metaFor(draftVersions, scope)) : valid;
+          if (drafts?.length) {
+            workspaces.set(scope, { tabId, chatId, drafts });
+          }
         }
       }
       // RAO-B: cap after filtering, keeping the newest scopes.
@@ -517,7 +537,12 @@ function validInterrupted(entries) {
     valid.push([chatId, { prompt: snapshot.prompt, partial: snapshot.partial,
       modelId: snapshot.modelId, baseLength: snapshot.baseLength, recovery, tabId }]);
   }
-  return valid.slice(-MAX_DRAFTS);
+  // RBA-B: duplicate rows for one interrupted reply ate
+  // the 32 cap and pushed a unique reply out. A saved chat
+  // is keyed by chat id alone, a no-chat reply by its tab.
+  return [...new Map(valid.map((entry) => [
+    entry[0] ?? `tab:${entry[1].tabId}`, entry])).values()]
+    .slice(-MAX_DRAFTS);
 }
 
 // Entries are keyed by chat id; a no-chat entry is additionally keyed by

@@ -329,6 +329,20 @@ def _clean_reset_code(raw: str) -> str:
             # message/text/verify/activation/invite/join code.
             r"|(?:current|valid|given|sent|received|message"
             r"|text|verify|activation|invite|join)\s+code"
+            # RBA-B: temporary/temp/one-time/security/
+            # verification/confirm/email/sms/mobile/phone/
+            # whatsapp/app/device/authenticator/2fa/mfa/
+            # backup/login/sign-in/access/entry/auth otp,
+            # current/valid/given/sent/received/message/
+            # text/verify/activation/invite/join pin labels
+            # (bank pin stays out — the money PIN).
+            r"|(?:temporary|temp|one[-\s]time|security"
+            r"|verification|confirm|email|sms|mobile|phone"
+            r"|whatsapp|app|device|authenticator|2fa|mfa"
+            r"|backup|login|sign[-\s]?in|access|entry|auth)"
+            r"\s+otp"
+            r"|(?:current|valid|given|sent|received|message"
+            r"|text|verify|activation|invite|join)\s+pin"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -367,7 +381,7 @@ def _clean_reset_code(raw: str) -> str:
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"),  # RAZ judge
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"),  # RAZ judge, RBA-B
                                            # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \
