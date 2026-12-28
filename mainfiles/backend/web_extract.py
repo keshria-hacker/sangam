@@ -7674,6 +7674,12 @@ def _canonical_host_key(url: str) -> str:
 def _canonical_host_port(url: str) -> tuple[str, int | None]:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower().rstrip(".")
+    # RAN-C: a percent-spelt host (%6fne.example) keyed a
+    # different gate/robots cache from its plain spelling.
+    if "%" in host:
+        from urllib.parse import unquote as _unquote
+
+        host = _unquote(host).lower().rstrip(".")
     # RAD-C: münchen.example and xn--mnchen-3ya.example are the
     # same site — the unicode spelling keyed a different gate
     # and robots cache, reading in parallel past Crawl-delay.
@@ -8080,6 +8086,9 @@ async def extract_urls(urls: list[str], *,
         import posixpath as _posixpath
 
         path = parsed.path or "/"
+        # RAN-C: encoded dot segments (/a/%2e%2e/b) resolve
+        # like /a/../b in a browser — fetched beside /b.
+        path = re.sub(r"(?i)%2e", ".", path)
         trailing = path.endswith(("/", "/.", "/.."))
         path = _posixpath.normpath(path)
         if trailing and not path.endswith("/"):

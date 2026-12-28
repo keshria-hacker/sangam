@@ -551,6 +551,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "passkey", "mpin", "tpin", "yubikey", "sortcode",
     # RAL judge: joined giftcard spelling showed its value.
     "giftcard",
+    # RAN-C: csc/psk/secretkey/valid-thru halves showed values.
+    "csc", "psk", "secretkey", "thru",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -605,7 +607,9 @@ def _is_credential_field(*labels: str) -> bool:
                 "secret", "api", "access", "signing", "ssh",
                 "webhook", "jwt", "session", "auth",
                 # RAL-C: gpg/pgp/security/hardware keys.
-                "gpg", "pgp", "security", "hardware"}:
+                "gpg", "pgp", "security", "hardware",
+                # RAN-C: network/wpa/pre-shared keys.
+                "network", "wpa", "shared"}:
             return True
         # RAL-C: one-time/access code twins (login/sms/email/
         # access/door/lock/alarm code) and money cards showed
@@ -615,7 +619,13 @@ def _is_credential_field(*labels: str) -> bool:
                 "login", "sms", "email", "access", "door",
                 "lock", "alarm", "entry", "safe", "voucher",
                 # RAL judge: confirm/reset codes likewise.
-                "confirm", "reset"}:
+                "confirm", "reset",
+                # RAN-C: device/pairing/puk/branch codes.
+                "device", "pairing", "puk", "branch"}:
+            return True
+        # RAN-C: backup/key phrase twins of seed/recovery phrase.
+        if "phrase" in segments and set(segments) & {
+                "backup", "key", "seed", "recovery", "secret"}:
             return True
         if ({"gift", "card"} <= set(segments)
                 or {"prepaid", "card"} <= set(segments)

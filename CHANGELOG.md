@@ -69,6 +69,32 @@
   files, first-load 423,717/455,000 B gz (31,283 headroom,
   budget unchanged). Windows/live provider/phone/
   screen-reader untested; gate not passed, not perfect.
+- Round AN lane C (2026-12-28, local `ran/c` only, base
+  `0c402bce9`; no file/push/merge; defensive only, no
+  anti-detect/offensive): approval preview now names every
+  host of pipe/newline/tab-joined addresses under an unlisted
+  key, angle/quoted and **/__/~~ wrapped addresses, a bare
+  IPv4, tel:/data: spellings, a url used as a dict key and a
+  set member, and the inner host of blob:/view-source:
+  (prose/version/filename stay ordinary); browser fill plan
+  hides device/pairing/puk/branch codes, secretkey, csc,
+  valid-thru, backup/key phrase, network/wpa/pre-shared keys
+  and psk; robots Crawl-delay exponent/quoted/equals
+  spellings honoured, batch dedupes encoded dot segments and
+  percent-spelt hosts; fix-verify trailing-! and [ ]/{ }/**
+  filename wraps match; paired phone refused PATCH/DELETE of
+  an eval suite (read/create ordinary); more tracker
+  subresource hosts blocked (nr-data, datadog intake,
+  app-insights, sc-static, yahoo ads/analytics, flurry,
+  kochava, applovin, vungle, inmobi, mopub, bidswitch,
+  media.net); SSRF guard refuses fec0::/10 site-local and
+  192.88.99.0/24 like the browser driver. test_ran_c 9
+  failed-first then passed; neighbours 164 passed isolated
+  (RAN/RAL/RAK/RAJ/RAI/RAH/RAG lane-C+judge, browser
+  security, extract). First-load unchanged (no frontend
+  change). Windows/live provider/phone/screen-reader
+  untested; gate not passed, not perfect.
+
 - Round AM judge (2026-12-28, local `ram/judge` only; no
   file/push/merge): independent stranger pass over merged
   lanes D/E/F (lane C blocked, no commits). Fresh variants

@@ -319,6 +319,14 @@ def fix_verification_record(*, before_validated: int,
         if len(text) > 2 and text[0] in "<(" \
                 and text[-1] in ">)":
             text = text[1:-1].strip()
+        # RAN-C: [ ]/{ } and ** wraps name the same file too.
+        for wrap in ("**", "__"):
+            if len(text) > 2 * len(wrap) and text.startswith(wrap) \
+                    and text.endswith(wrap):
+                text = text[len(wrap):-len(wrap)].strip()
+        if len(text) > 2 and text[0] in "[{" \
+                and text[-1] in "]}":
+            text = text[1:-1].strip()
         # RAI judge: file:///src/app.py and the editor spelling
         # src/app.py:42[:7] are the same file, not a different
         # one — the line suffix is where, not which.
@@ -337,7 +345,7 @@ def fix_verification_record(*, before_validated: int,
         text = unquote(text.split("#", 1)[0].split("?", 1)[0])
         text = re.sub(r":\d+(?::\d+)?$", "", text)
         # RAL judge: trailing colon / unmatched paren too.
-        text = text.rstrip(".,;:)")
+        text = text.rstrip(".,;:!)]}")
         cleaned = posixpath.normpath(unicodedata.normalize(
             "NFC", text).replace("\\", "/"))
         # RAK-C: /src/app.py names the same file the file://

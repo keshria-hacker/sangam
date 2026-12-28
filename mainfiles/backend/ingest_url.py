@@ -108,7 +108,11 @@ async def get_capped(url: str, *, max_bytes: int,
 # meant to mirror): PCP anycast 192.0.0.9/10, ORCHIDv2
 # 2001:20::/28 and documentation 3fff::/20. One judgement.
 _NON_PUBLIC_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
-    "192.0.0.0/24", "2001:20::/28", "3fff::/20"))
+    "192.0.0.0/24", "2001:20::/28", "3fff::/20",
+    # RAN-C: site-local fec0::/10 and the deprecated 6to4 relay
+    # anycast 192.88.99.0/24 read public here while the browser
+    # driver's isPublicIp refused both — one judgement.
+    "fec0::/10", "192.88.99.0/24"))
 
 
 def _is_public_ip(ip_str: str) -> bool:
