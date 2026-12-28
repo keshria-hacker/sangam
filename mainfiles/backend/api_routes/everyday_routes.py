@@ -133,7 +133,9 @@ class HabitIn(BaseModel):
 class CheckIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    day: str | None = Field(default=None, max_length=10)
+    # RAO-E: room for surrounding spaces on a real date
+    # (" 2026-12-28 "), read as that date below.
+    day: str | None = Field(default=None, max_length=20)
 
 
 async def _habit_guards(request: Request, allowed_query: set) -> None:
@@ -245,7 +247,8 @@ def _local_today(raw: str | None) -> date:
     if not raw:
         return utc_today
     try:
-        day = date.fromisoformat(raw)
+        # RAO-E: surrounding spaces on a real date are that date.
+        day = date.fromisoformat(raw.strip())
     except ValueError:
         raise HTTPException(
             status_code=422,
@@ -319,7 +322,8 @@ async def check_habit(request: Request, habit_id: str, payload: CheckIn,
                    "Use a date like 2026-12-26.")
     if payload.day:
         try:
-            day = date.fromisoformat(payload.day)
+            # RAO-E: surrounding spaces on a real date are that date.
+            day = date.fromisoformat(payload.day.strip())
         except ValueError as exc:
             raise HTTPException(
                 status_code=422,

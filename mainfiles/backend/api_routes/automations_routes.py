@@ -941,11 +941,23 @@ async def daily_brief_today(request: Request,
         request, {"timezone"},
         "That briefing detail is not understood — reload the "
         "page and try again.")
-    from ..automations import automation_zone, compose_daily_brief
+    from ..automations import (
+        canonical_automation_timezone,
+        compose_daily_brief,
+    )
 
-    if timezone is not None and automation_zone(timezone) is None:
-        raise HTTPException(
-            status_code=422,
-            detail="Choose a real time zone, like "
-                   "Asia/Kolkata or Europe/London.")
+    # RAO-E: spellings the calendar/automations already read
+    # ("India Standard Time", "asia/kolkata") refused here, and
+    # an empty filter refused instead of meaning the default
+    # day like every other empty filter. A real unknown zone
+    # still refuses plainly.
+    if timezone is not None and not timezone.strip():
+        timezone = None
+    if timezone is not None:
+        timezone = canonical_automation_timezone(timezone)
+        if timezone is None:
+            raise HTTPException(
+                status_code=422,
+                detail="Choose a real time zone, like "
+                       "Asia/Kolkata or Europe/London.")
     return await compose_daily_brief(db, user.id, tz_name=timezone)

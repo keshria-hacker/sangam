@@ -1,5 +1,31 @@
 # Sangam changelog
 
+- Round AO lane E (2026-12-28, local `rao/e`, base
+  `4c31cbe0d`; no file/push/merge; blocked sangam-rai-d/
+  raj-c/ral-a/ral-b/ram-c untouched): life/email/calendar/
+  automations/goals/habits fresh variants fixed
+  failing-first — briefing sections written plainly
+  (" Calendar ", "TASKS") read as those sections and stored
+  plainly (wrong shapes still refuse plainly, repeats after
+  cleaning refuse); the on-demand brief reads the timezone
+  spellings calendar/automations already read ("India
+  Standard Time", "asia/kolkata", IST) and an empty
+  `?timezone=` means the default day; life summary "this
+  month" money now stops at the local month end, so next
+  month's money (00:30 IST on the 1st) no longer counts in
+  this month; goal/task edits journal their undo like every
+  neighbouring edit (fingerprint-guarded, no change = no
+  entry, links never moved); surrounding spaces on a habit
+  day / `?today=` / calendar repeat `freq` read as that
+  choice. Invariants re-checked: briefing automation born
+  off and refuses to run, undoing an automation delete
+  restores it OFF, drafts never auto-send. Evidence:
+  test_rao_e 5 failed-first then 6 passed isolated
+  (/dev/shm/rao-e); neighbours 45 passed + 1 pre-existing
+  stale docs pin (ALL_GIVEN_LINKS 125 entries vs the pin's
+  122, untouched by this lane). No frontend change, so
+  first-load unchanged. Gate not passed, not perfect.
+
 - Round AN seam (2026-12-28, local only, no file/push/merge):
   lanes A-F + independent judge merged serially into
   ran/seam; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched.

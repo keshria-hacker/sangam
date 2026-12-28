@@ -494,7 +494,9 @@ def validate_recurrence(raw: Any, tz_name: str = "UTC") -> dict | None:  # noqa:
         raise CalendarError(
             "That repeat was not understood — try daily, weekly, "
             "every Monday, monthly or every 2 weeks.")
-    freq = str(raw.get("freq") or "").lower()
+    # RAO-E: " Daily " is the daily choice, like every
+    # neighbouring picker's surrounding spaces/case.
+    freq = str(raw.get("freq") or "").strip().lower()
     if freq not in FREQS:
         raise CalendarError("Choose how often it repeats: daily, weekly, monthly or yearly.")
     # FIX16: interval 0 was silently coerced to 1 (`or 1`) while

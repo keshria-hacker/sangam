@@ -149,7 +149,8 @@ def validate_entry(kind: object, title: object, amount: object,
 
 def summarise(entries: list[LifeEntry], now: datetime | None = None,
               month_start: datetime | None = None,
-              month_label: str | None = None) -> dict:
+              month_label: str | None = None,
+              month_end: datetime | None = None) -> dict:
     """Deterministic summary. G3: the caller may pass the user's
     local month start (as a UTC-naive instant) so an IST user's
     'this month' money does not lag 5.5 hours behind their
@@ -157,6 +158,12 @@ def summarise(entries: list[LifeEntry], now: datetime | None = None,
     now = now or _now()
     month_start = month_start or now.replace(
         day=1, hour=0, minute=0, second=0, microsecond=0)
+    if month_end is None:
+        # RAO-E: no month end meant next month's money (imported
+        # with its real future date) counted in this month.
+        month_end = month_start.replace(
+            year=month_start.year + (month_start.month == 12),
+            month=month_start.month % 12 + 1, day=1)
     due_soon, overdue, open_shopping = [], [], []
     money: dict[str, dict] = {}
     counts = dict.fromkeys(KINDS, 0)
@@ -171,7 +178,8 @@ def summarise(entries: list[LifeEntry], now: datetime | None = None,
             open_shopping.append(entry)
         if entry.kind in MONEY_KINDS and entry.amount is not None \
                 and math.isfinite(entry.amount) \
-                and entry.created_at and entry.created_at >= month_start:
+                and entry.created_at \
+                and month_start <= entry.created_at < month_end:
             bucket = money.setdefault(entry.currency or "INR", {
                 "currency": entry.currency or "INR", "expense": 0.0,
                 "income": 0.0, "by_category": {}})

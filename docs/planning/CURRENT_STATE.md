@@ -1,5 +1,19 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AO lane E, local `rao/e`, base
+`4c31cbe0d`, unmerged, no file/push/merge; blocked
+sangam-rai-d/raj-c/ral-a/ral-b/ram-c untouched):
+life/email/calendar/automations/goals/habits — briefing
+sections plain spellings stored plainly, brief timezone
+spellings + empty=default, life month money stops at the
+IST month end, goal/task edits journal undo
+(fingerprint-guarded), spaces on habit day/today/repeat
+freq read as that choice; born-off/undo-OFF/never-auto-send
+re-checked. test_rao_e 5 failed-first then 6 passed
+isolated; neighbours 45 passed + 1 pre-existing stale docs
+pin (125 given entries vs pin 122). Details in CHANGELOG.
+Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AN seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c
