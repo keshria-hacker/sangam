@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round AW lane C (2026-12-28, local `raw/c`, base
+  `1039259a4`, no file/push/merge; defensive only):
+  fresh variants beyond RAV-C/judge fixed failing-first
+  (test_raw_c 8 failed-first then 8 passed; neighbours
+  86 passed isolated) — preview destinations (meta/
+  manifest/codebase/data-link, camelCase/short/semicolon/
+  protocol-relative nested redirects, entity href,
+  shortcut reference, CSS image-set, invite/room/user
+  codes), query-secret redaction, banking/login-id fill
+  hiding, robots range/approx delay + per-minute request
+  rate, fix-verify annotations/lists, 18 tracker hosts,
+  batch UTF-8/space/backslash canonical dedupe. Rejects
+  pinned in test docstring. Gate not passed, not perfect;
+  Windows/live/phone owed.
+
 - Round AV seam complete (2026-12-28, local only):
   evidence 55 passed isolated, browser 562 PASS
   (profile-popup fix + flake rerun), PoC PASS (69
