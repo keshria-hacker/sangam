@@ -1213,8 +1213,13 @@ def _check_recipients(values: Any, label: str) -> list[str]:
         # one shown to the owner (a junk inside still refuses;
         # account addresses stay strict in _check_address).
         if isinstance(value, str):
+            # RAX-E: a trailing sentence dot after a pasted
+            # display recipient ("Friend <friend@…>." /
+            # "friend@… (Friend).") refused instead of
+            # storing the plain address shown.
+            value = value.strip().rstrip(".;,!?").strip()
             shown = re.fullmatch(
-                r"[^<>]*<([^<>]+)>", value.strip())
+                r"[^<>]*<([^<>]+)>", value)
             if shown:
                 value = shown.group(1).strip()
             # RAT-E: a pasted "mailto:friend@example.com" was
@@ -1249,29 +1254,59 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # stays refused); a bullet with no following
             # space and a trailing sentence "!" / "?" were
             # stored literally as wrong addresses.
+            # RAX-E: "Friend = friend@…" and an em/en dash
+            # with no following space are that recipient.
             named = re.fullmatch(
-                r"[^@<>]+?\s+[-|\u2022\u2014\u2013]\s+(\S+@\S+)",  # RAW judge |/• name sep
+                r"[^@<>]+?\s+[-|=\u2022\u2014\u2013]\s+(\S+@\S+)",  # RAW judge |/• name sep
                 value)
             if named:
                 value = named.group(1)
             named = re.fullmatch(
-                r"(?:\([^()]*\)|\[[^\[\]]*\])\s*(\S+@\S+)",
+                r"[^@<>]+?\s*[\u2014\u2013]\s*(\S+@\S+)",
                 value)
             if named:
                 value = named.group(1)
-            value = re.sub(r"^(?:#\d{1,3}\s+|[\u2022\-*+\u2013\u2014]\s*)", "",  # RAW judge #1/dash bullet
+            # RAX-E: a {curly}/«guillemet»/smart-quoted name
+            # before the address is that recipient (a curly
+            # wrap around the address alone stays refused).
+            named = re.fullmatch(
+                r"(?:\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}"
+                r"|\u00ab[^\u00ab\u00bb]*\u00bb"
+                r"|\u201c[^\u201c\u201d]*\u201d"
+                r"|\u2018[^\u2018\u2019]*\u2019)"
+                r"\s*(\S+@\S+)",
+                value)
+            if named:
+                value = named.group(1)
+            # RAX-E: a ">" quote mark is a bullet too.
+            value = re.sub(r"^(?:#\d{1,3}\s+|>+\s*|[\u2022\-*+\u2013\u2014]\s*)", "",  # RAW judge #1/dash bullet
                            value.strip())
             # RAV-E: a numbered list line ("1. a@x"), a
             # pasted "To:" label and a quoted address are
             # that recipient; a trailing sentence dot was
             # stored literally as a wrong address.
-            value = re.sub(r"^\d{1,3}[.)]\s+", "", value)
+            # RAX-E: "1)friend@…" (no space) was stored
+            # literally as that wrong address; "1.friend@…"
+            # stays a real address, so only ")" may touch.
+            value = re.sub(r"^\d{1,3}\)\s*|^\d{1,3}[.)]\s+",
+                           "", value)
             value = re.sub(r"^(?:to|cc|bcc):\s+", "", value,
                            flags=re.IGNORECASE)
             quoted = re.fullmatch(
                 r"(['\"])(\S+@\S+)\1", value)
             if quoted:
                 value = quoted.group(2)
+            # RAX-E: a smart-quoted address was stored
+            # literally as that wrong address; store the
+            # plain address shown (a mismatched pair still
+            # refuses below).
+            smart = re.fullmatch(
+                r"(?:\u201c(\S+@\S+)\u201d"
+                r"|\u2018(\S+@\S+)\u2019"
+                r"|\u00ab(\S+@\S+)\u00bb"
+                r"|\u2039(\S+@\S+)\u203a)", value)
+            if smart:
+                value = next(g for g in smart.groups() if g)
             bracketed = re.fullmatch(
                 r"[\[(](\S+@\S+)[\])]", value)
             if bracketed:
@@ -1283,10 +1318,30 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"[^@<>:]+:\s*(\S+@\S+)", value)
             if named:
                 value = named.group(1)
+                # RAX-E: the address after the colon may
+                # itself be quoted ("Friend: \u201cfriend@\u201d").
+                smart = re.fullmatch(
+                    r"(?:(['\"])(\S+@\S+)\1"
+                    r"|\u201c(\S+@\S+)\u201d"
+                    r"|\u2018(\S+@\S+)\u2019"
+                    r"|\u00ab(\S+@\S+)\u00bb"
+                    r"|\u2039(\S+@\S+)\u203a)", value)
+                if smart:
+                    value = next(
+                        g for g in smart.groups()[1:] if g)
             if value and value[-1] in ")]}>" and not any(
                     opener in value for opener in "([{<"):
                 value = value[:-1]
             value = value.rstrip(".;,!?").strip()
+            # RAX-E: a leftover smart quote (mismatched pair)
+            # or curly brace ("{friend@…}" alone) was stored
+            # literally as a wrong address.
+            if any(mark in value for mark in
+                   "\u201c\u201d\u2018\u2019"
+                   "\u00ab\u00bb\u2039\u203a{}"):
+                raise EmailError(
+                    f"A valid {label} email address is "
+                    "required")
         address = _check_address(value, label)
         if address.lower() not in seen:
             seen.add(address.lower())
