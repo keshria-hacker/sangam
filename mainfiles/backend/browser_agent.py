@@ -1384,7 +1384,23 @@ def consequential_action(action: dict) -> dict | None:
                 ({"burn", "document"}, "form"),
                 ({"turn", "camera"}, "form"),
                 ({"strike", "video"}, "form"),
-                ({"copyright", "claim"}, "form")):
+                ({"copyright", "claim"}, "form"),
+                # RAO judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"disburse", "loan"}, "purchase"),
+                ({"forgive", "debt"}, "purchase"),
+                ({"unlock", "phone"}, "form"),
+                ({"root", "device"}, "form"),
+                ({"jailbreak", "device"}, "form"),
+                ({"add", "nominee"}, "form"),
+                ({"change", "nominee"}, "form"),
+                ({"update", "kyc"}, "form"),
+                ({"issue", "cheque"}, "purchase"),
+                ({"start", "sip"}, "purchase"),
+                ({"stop", "sip"}, "form"),
+                ({"pause", "sip"}, "form"),
+                ({"rotate", "api"}, "form"),
+                ({"drop", "course"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

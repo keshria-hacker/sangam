@@ -185,7 +185,7 @@ function passwordRuleError(password) {
 // RAN-B/judge: one username paste cleaner for sign-in and
 // forgot, mirroring the server shapes.
 function cleanUsernamePaste(value) {
-  return String(value || '')
+  return String(value || '').normalize('NFKC')
     .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim()
     // RAO-B: heading/checkbox/emoji-bullet lines, an
@@ -195,7 +195,7 @@ function cleanUsernamePaste(value) {
     .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
     .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
     .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|[:=：]\s*|\s+[-–—]\s+)/i, '')
-    .trim().replace(/^(\*\*|__|["'`\u201c\u2018(\[{<«【])+|(\*\*|__|["'`\u201d\u2019)\]}>»】])+$/g, '').trim()
+    .trim().replace(/^(\*\*|__|~~|==|["'`\u201c\u2018(\[{<«【])+|(\*\*|__|~~|==|["'`\u201d\u2019)\]}>»】])+$/g, '').trim()
     .replace(/^@(?=[^@]+$)/, '')
     .replace(/^[.,;:!?…。]+|[.,;:!?…。]+$/g, '');
 }
@@ -874,6 +874,11 @@ async function submitAuthForm(event) {
 // step's Back closer swallowed it and the reset form stayed.
 // Register the same return the on-screen button makes.
 function backToSignin() {
+  // RAO judge: Back carries the corrected forgot username
+  // back to sign-in, so the fix is not typed twice.
+  const corrected = cleanUsernamePaste(
+    elements.authForgotUsername?.value);
+  if (corrected) elements.authUsername.value = corrected;
   popOverlayHistory(backToSignin);
   showLoginForm();
 }

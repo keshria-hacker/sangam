@@ -3470,3 +3470,71 @@ details.sg-panel-collapse > summary,
 .wf-zoom .wf-zoom-btn{min-width:44px}
 .email-row-wrap input[type="checkbox"]{min-width:44px;min-height:44px;width:44px;height:44px}
 .composer-more>.settings-hint{min-height:44px}}
+
+
+/* RAO judge: moved from eager style.css — the notifications
+   panel, file preview and profile popup only open on a click
+   after sign-in, by which time this sheet is media="all".
+   The bell badge and profile row stay eager (landing).
+   Later style.css tail overrides re-asserted after the bases
+   so sheet order cannot clobber them. */
+/* OPT-7 (D-OPT7-6): notifications panel, on the profile-popup pattern. */
+.notifications-panel{animation:popIn var(--dur-fast) var(--ease); transform-origin:bottom left; position:fixed; z-index:var(--z-top); left:12px; bottom:132px; width:320px; max-width:calc(100vw - 24px);}
+.notifications-panel-card{
+  background:var(--surface-raised); border-radius:var(--radius-12); border:1px solid var(--border);
+  padding:var(--space-6); box-shadow:var(--shadow-2); max-height:min(480px, calc(100vh - 160px));
+  overflow-y:auto;
+}
+.notifications-panel-header{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-5);}
+.notifications-panel-header strong{flex:1; font-size:var(--text-sm); color:var(--text-primary);}
+/* FIN-5 (M-P53): inbox cross-link to briefing deliveries. */
+.notifications-panel-footer{margin:var(--space-6) 0 0; display:flex; flex-direction:column; gap:var(--space-5);}
+/* P4-A4 (F-P2-21): one visible line under each footer button. */
+.notif-action p{margin:var(--space-2) 0 0;}
+.notifications-panel [data-notifications-list]{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-5);}
+.notifications-panel [data-undo-list]{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-5);}
+.notifications-panel [data-undo-section]{margin-top:var(--space-6);}
+.notif-item{border-top:1px solid var(--border-soft); padding-top:var(--space-5);}
+.notif-item strong{display:block; font-size:var(--text-sm); color:var(--text-primary);}
+.notif-item p{margin:var(--space-1) 0 var(--space-5); font-size:var(--text-sm); color:var(--text-secondary); white-space:pre-wrap;}
+.notif-item.notif-unread strong::after{content:" • unread"; color:var(--accent-text); font-weight:600;}
+/* OPT-7 (D-OPT7-1): rendered file previews. */
+.file-preview-frame{width:100%; height:480px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-surface);}
+.file-preview-image{max-width:100%; height:auto; border:1px solid var(--border); border-radius:var(--radius-sm);}
+
+/* ===== Profile Popup ===== */
+.profile-popup{position:fixed; z-index:var(--z-top); width:232px; display:none;}
+.profile-popup.show{animation:popIn var(--dur-fast) var(--ease); transform-origin:bottom left;}
+.profile-popup.show{display:block;}
+.profile-popup-card{
+  background:var(--surface-raised); border-radius:var(--radius-12); border:1px solid var(--border);
+  width:232px; padding:var(--space-6); box-shadow:var(--shadow-2);
+}
+.profile-popup-header{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-5); padding:var(--space-1) var(--space-1) var(--space-5); border-bottom:1px solid var(--border-soft);}
+.profile-popup-header .profile-avatar{width:32px; height:32px; font-size:var(--text-sm);}
+/* D-POL-2 (R-24b): name/workspace stack, text truncates. */
+.profile-popup-header>div:last-child{min-width:0; flex:1;}
+.profile-popup-name{display:block; font-size:var(--text-sm); font-weight:600; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.profile-popup-email{display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.profile-popup-email{font-size:var(--text-xs); color:var(--text-tertiary);}
+.profile-popup-item{
+  display:flex; align-items:center; gap:var(--space-5); padding:var(--space-4) var(--space-5); background:transparent; border:none;
+  width:100%; text-align:left; font-size:var(--text-meta); color:var(--text-primary); cursor:pointer;
+  border-radius:var(--radius-sm); margin:var(--space-px) 0; transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.profile-popup-item:hover{background:var(--bg-hover);}
+.profile-popup-item i{width:16px; text-align:center; color:var(--text-tertiary); font-size:var(--text-meta);}
+.profile-popup-item.logout-btn{color:var(--danger); font-weight:600;}
+.profile-popup-item.logout-btn:hover{background:var(--danger-soft);}
+.profile-popup-item.logout-btn i{color:var(--danger);}
+.profile-popup-divider{height:1px; background:var(--border-soft); margin:var(--space-4) 0;}
+
+.profile-popup,.profile-popup-card{width:min(260px,calc(100vw - 20px))}
+.profile-popup-card{padding:var(--space-4);border-radius:var(--radius-md)}
+.profile-popup-header{gap:var(--space-6);margin-bottom:var(--space-3);padding:var(--space-5) var(--space-5) var(--space-6)}
+.profile-popup-header .profile-avatar{width:36px;height:36px}
+.profile-popup-name{font-size:var(--text-body)}
+.profile-popup-email{font-size:var(--text-meta)}
+.profile-popup-item{min-height:36px;gap:var(--space-6);padding:var(--space-4) var(--space-5);font-size:var(--text-sm);margin:0}
+.profile-popup-divider{margin:var(--space-3) var(--space-5)}
+@media (pointer:coarse){.profile-popup-item{min-height:44px}}

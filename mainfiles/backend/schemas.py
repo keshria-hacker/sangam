@@ -533,10 +533,14 @@ def clean_username_paste(value: str) -> str:
     still refuses in the same plain words.
     """
     import re
+    import unicodedata
 
+    # RAO judge: fullwidth letters from a phone keyboard are
+    # the same username (NFKC), like fullwidth digits in codes.
+    text = unicodedata.normalize("NFKC", value or "")
     text = re.sub("[\u200b-\u200d\ufeff\u2060\u00ad"
                   "\u200e\u200f\u202a-\u202e\u2066-\u2069]",
-                  "", value or "").strip()
+                  "", text).strip()
     # RAK-B: the label copied with the name from a note
     # ("Username: beginner" / "username=beginner" / "Your
     # username is beginner") refused with a format message.
@@ -569,11 +573,21 @@ def clean_username_paste(value: str) -> str:
              # RAO-B: guillemet / CJK bracket wrapping.
              "«": "»", "【": "】"}
     while len(text) >= 2:
-        if len(text) >= 4 and text.startswith("**") \
-                and text.endswith("**"):
+        if len(text) >= 4 and text[:2] in ("**", "~~", "==") \
+                and text.endswith(text[:2]):
+            # RAO judge: strikethrough/highlight wrapping.
             text = text[2:-2].strip()
         elif pairs.get(text[0]) == text[-1]:
             text = text[1:-1].strip()
+        elif text[0] in "([{<" and text.count(text[0]) > \
+                text.count(pairs[text[0]]):
+            # RAO judge: an unmatched opening bracket glued on
+            # by a sentence copy is wrapping, not the name.
+            text = text[1:].strip()
+        elif text[-1] in ")]}>" and text.count(text[-1]) > \
+                sum(text.count(o) for o, c in pairs.items()
+                    if c == text[-1]):
+            text = text[:-1].strip()
         else:
             break
     # RAJ-B: sentence punctuation glued to a copied username

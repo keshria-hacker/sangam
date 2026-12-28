@@ -191,7 +191,7 @@ def test_docs_current_to_batch109():
     assert "Where things live" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
-    assert nums == list(range(1, 123))
+    assert nums == list(range(1, 126))  # 125 given entries (#123-#125 added 2026-12-27)
     for rel in ("README.md", "ARCHITECTURE.md",
                 "docs/planning/HANDOVER.md"):
         assert "Sangam" in read(rel), rel

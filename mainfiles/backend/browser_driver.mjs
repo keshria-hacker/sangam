@@ -306,6 +306,23 @@ function isPublicIp(ip) {
     // RAO-C: EID space 2001:5::/32 read public here while
     // Python's guard refused it — one judgement.
     if (first === 0x2001 && second === 5) return false;
+    // RAO judge: 2001::/23 special space Python refuses
+    // (2001:4::, 2001:40::, 2001:100:: …) read public here.
+    // The global exceptions inside it stay public: PCP anycast
+    // 2001:1::1/2, AMT 2001:3::/32, AS112 2001:4:112::/48 and
+    // drone/DET 2001:30::/28 (ORCHID 2001:20::/28 stays refused
+    // by the rule above).
+    if (first === 0x2001 && second < 0x200) {
+      const third = nums[2] || 0;
+      const restZero = nums.slice(3, 7).every((n) => n === 0);
+      const globalException =
+        (second === 1 && third === 0 && restZero &&
+          (nums[7] === 1 || nums[7] === 2)) ||
+        second === 3 ||
+        (second === 4 && third === 0x112) ||
+        (second >= 0x30 && second <= 0x3f);
+      if (!globalException) return false;
+    }
     if (first === 0x3fff && second <= 0x0fff) return false;
     if ((first & 0xe000) !== 0x2000) return false; // only global unicast 2000::/3
     return true;
@@ -371,6 +388,12 @@ const TRACKER_HOST_SUFFIXES = [
   'airbrake.io', 'munchkin.marketo.net', 'pi.pardot.com',
   'contentsquare.net', 'smartlook.com', 'abtasty.com',
   'kameleoon.com',
+  // RAO judge: more well-known tracker/analytics subresource
+  // hosts that still loaded.
+  'plausible.io', 'usefathom.com', 'matomo.cloud',
+  'posthog.com', 'raygun.io', 'trackjs.com', 'pendo.io',
+  'appcues.com', 'qualtrics.com', 'doubleverify.com',
+  'integralads.com', 'liveramp.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

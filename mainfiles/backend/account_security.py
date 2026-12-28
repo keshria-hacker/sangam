@@ -958,6 +958,11 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
     if method == "DELETE" and re.match(
             r"^/(automations|workflows|eval-suites)/[^/]+$", rel):
         return False
+    # RAO judge: deleting one eval proposal removes the same
+    # attestation record as deleting the suite.
+    if method == "DELETE" and re.match(
+            r"^/eval-suites/[^/]+/proposals/[^/]+$", rel):
+        return False
 
     # P7-4 ONE SANGAM KEY gateway (/v1 at the app root, not /api):
     # deliberate scope rules — a read-bearing scope may list models,

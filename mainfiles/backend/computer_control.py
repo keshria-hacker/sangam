@@ -549,6 +549,15 @@ _FLOOR_PHRASES = (
     ("publish", "turn on camera"),
     ("delete", "strike video"),
     ("delete", "copyright claim"),
+    # RAO judge: fresh authority phrases in label spelling.
+    ("spend", "disburse loan"), ("spend", "forgive debt"),
+    ("publish", "unlock phone"), ("delete", "root device"),
+    ("delete", "jailbreak device"),
+    ("publish", "add nominee"), ("publish", "change nominee"),
+    ("publish", "update kyc"), ("spend", "issue cheque"),
+    ("spend", "start sip"), ("delete", "stop sip"),
+    ("delete", "pause sip"), ("delete", "rotate api key"),
+    ("delete", "drop course"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -811,7 +820,10 @@ _PASSWORD_MANAGERS = frozenset({
     # like the managers above.
     "keepersecurity", "keeper", "roboform", "enpass",
     "msecure", "zohovault", "cyberark", "doppler",
-    "infisical"})
+    "infisical",
+    # RAO judge: keychain/authenticator/hardware-key vaults.
+    "applekeychain", "keychain", "duomobile", "duo",
+    "yubikeymanager", "yubikey"})
 _SHELL_APPS = frozenset({
     "cmd", "powershell", "pwsh", "terminal", "bash", "wsl",
     "regedit", "rundll32", "mshta", "wscript", "cscript",
@@ -913,7 +925,9 @@ _SHELL_APPS = frozenset({
     "parallelsaccess", "gotoresolve", "connectwisecontrol",
     "connectwise", "dattormm", "datto", "syncromsp",
     "syncro", "nablencentral", "ncentral", "pulseway",
-    "action1"})
+    "action1",
+    # RAO judge: remote-management hosts like the above.
+    "manageengine", "solarwinds"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -926,7 +940,12 @@ _PAYMENT_APPS = frozenset({
     "netbanking", "cashapp",
     # RAI judge: crypto exchanges/wallets are banking windows.
     "coinbase", "binance", "metamask", "ledgerlive", "exodus",
-    "electrum"})
+    "electrum",
+    # RAO judge: crypto/broker/bank apps are banking windows.
+    "trezorsuite", "trezor", "trustwallet", "phantom",
+    "kraken", "zerodhakite", "zerodha", "kite", "groww",
+    "upstox", "angelone", "iciciimobile", "imobile",
+    "sbiyono", "yono"})
 
 
 def detect_refusal(action: str, args: dict | None,

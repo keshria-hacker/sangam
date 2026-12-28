@@ -336,7 +336,7 @@ _BASH_DELETE_CORE = (
     r"|\bgit\b[^;&|]*\sworktree\s+remove\b"
     r"|\bnpm\s+unpublish\b|\b(?:cargo|gem)\s+yank\b"
     r"|\b(?:pip|pip3|apt|apt-get|brew|choco|winget|dnf|yum|"
-    r"pacman)\s+(?:uninstall|remove)\b"
+    r"pacman|scoop)\s+(?:uninstall|remove|cleanup)\b"
     r"|\bsystemctl\s+(?:stop|disable|mask)\b"
     r"|\bservice\s+\S+\s+stop\b"
     r"|(?<![\w-])(?:kill|killall|pkill|taskkill)\b"
@@ -880,7 +880,10 @@ _CODE_DELETE = re.compile(
     r"|\bcache\.(?:set|delete)\s*\("
     r"|\bdoc\w*\.(?:set|update)\s*\("
     r"|\.(?:delete_one|delete_namespace)\s*\("
-    r"|\.containers\.get\s*\([^)]*\)\s*\.remove\s*\()",
+    r"|\.containers\.get\s*\([^)]*\)\s*\.remove\s*\("
+    # RAO judge: a bare ORM/model .save() writes like
+    # session.commit beside it.
+    r"|\.\s*save\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -1977,6 +1980,22 @@ def classify_tool_effect(tool_name: Any,
                          "decrypt"} and "volume" in token_set or \
             {"burn", "document"} <= token_set:
         return PUBLISH
+    # RAO judge: fresh two-token effects whose halves are
+    # ordinary alone — loan disbursal, debt forgiveness, phone
+    # unlock, root/jailbreak, nominee/KYC authority, cheque
+    # issue and SIP start/stop/pause all ask every time.
+    if {"disburse", "loan"} <= token_set or \
+            {"forgive", "debt"} <= token_set or \
+            {"unlock", "phone"} <= token_set or \
+            token_set & {"root", "jailbreak"} and \
+            "device" in token_set or \
+            token_set & {"add", "change"} and \
+            "nominee" in token_set or \
+            {"update", "kyc"} <= token_set or \
+            {"issue", "cheque"} <= token_set or \
+            token_set & {"start", "stop", "pause"} and \
+            "sip" in token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -2059,7 +2078,9 @@ def classify_tool_effect(tool_name: Any,
         "beneficiary", "payee", "address", "subdomain",
         "insurance", "product", "bot", "badge", "auction",
         "grievance", "deed", "property", "escrow", "sso",
-        "device", "document", "volume", "warranty"}
+        "device", "document", "volume", "warranty",
+        # RAO judge: the fresh joined objects.
+        "nominee", "debt", "sip", "cheque", "phone"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -2089,7 +2110,12 @@ def classify_tool_effect(tool_name: Any,
                    # RAO-A: change/return/extend/trust/burn/
                    # clone joined verbs.
                    "change", "return", "extend", "trust",
-                   "burn", "clone", "assign")),
+                   "burn", "clone", "assign",
+                   # RAO judge: disburse/forgive/unlock/root/
+                   # jailbreak/start/stop/pause/update/issue.
+                   "disburse", "forgive", "unlock", "root",
+                   "jailbreak", "start", "stop", "pause",
+                   "update", "issue")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
@@ -2967,6 +2993,11 @@ _PAIRED_REFUSALS = (
         r"^/eval-suites/[^/]+/(cases(/from-feedback)?|"
         r"proposals(/draft-from-failures)?)$"),
      "add evaluation cases or proposals"),
+    # RAO judge: editing/deleting one case or proposal
+    # rewrites/removes the same attestation record.
+    (frozenset({"PUT", "PATCH", "DELETE"}), re.compile(
+        r"^/eval-suites/[^/]+/(cases|proposals)/[^/]+$"),
+     "edit or delete evaluation cases or proposals"),
 )
 
 

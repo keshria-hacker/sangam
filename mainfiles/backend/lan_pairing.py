@@ -167,7 +167,11 @@ def clean_pair_code(presented: str | None) -> str:
     # labels, a dash label and a sentence "!" refused an exact
     # code — the same shapes the one-time code cleaner takes.
     text = unicodedata.normalize(
-        "NFKC", presented or "").strip()
+        "NFKC", presented or "")
+    # RAO judge: a BOM/zero-width character glued on by a
+    # copy is not part of the code.
+    text = re.sub("[\u200b-\u200d\ufeff\u2060\u00ad]", "",
+                  text).strip()
     # RAN judge: a quote marker ("> 123456") is paste too.
     # RAO-B: heading/checkbox/emoji-bullet lines and an
     # italic/underscore-bold label are the same paste shape.

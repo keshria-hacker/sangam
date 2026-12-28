@@ -2216,6 +2216,16 @@ def is_secret_file_path(path: str) -> bool:
                  "access-token.txt", "refresh-token.txt",
                  "id-token.txt", "session-token.txt",
                  "csrf-token.txt", "xsrf-token.txt",
+                 # RAO judge: passphrase, ansible-vault,
+                 # htpasswd/shadow/passwd and authenticator
+                 # backup are credential material by name.
+                 "passphrase.txt", "ansible-vault.yml",
+                 "ansible-vault.yaml", ".vault-pass",
+                 "htpasswd", ".htpasswd", "shadow", "passwd",
+                 "authenticator-backup.json") or \
+        name.endswith(("-keys.txt", "-key.txt", "-token.txt",
+                       "_keys.txt", "_key.txt", "_token.txt")) or \
+        name in (
                  # RAN judge: a whole backup/database file
                  # carries every secret inside it.
                  "backup.zip", "database.sqlite") or \

@@ -136,7 +136,17 @@ _LABELLED_SECRET_RE = re.compile(
     r"social security|tax id|national id|aadhaar|"
     r"pan number|voter id|maiden name|wallet key|"
     r"signing key|encryption key|master key|root key|"
-    r"admin key|service account key|firebase key|totp)"
+    r"admin key|service account key|firebase key|totp|"
+    # RAO judge: code/key/identity/bank labels in space
+    # spelling rode whole beside totp/ssn; guides with no
+    # colon/value shape stay readable.
+    r"totp code|ssh key|secret key|access key|"
+    r"verification code|reset code|unlock code|"
+    r"activation code|sim code|esim code|security code|"
+    r"card expiry|ein|employer id|passport number|"
+    r"driving licence|driving license|bank account|"
+    r"account number|swift code|ifsc|iban|"
+    r"wallet address|seed|passphrase)"
     r"(\s*[:=]\s*|\s+is\s+)"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
@@ -476,7 +486,26 @@ class MCPClient:
                         "SSH_AUTH_SOCK", "GNUPGHOME",
                         "DOCKER_CONFIG",
                         "ANSIBLE_VAULT_PASSWORD_FILE",
-                        "GOOGLE_APPLICATION_CREDENTIALS"}
+                        "GOOGLE_APPLICATION_CREDENTIALS",
+                        # RAO judge: php/dotnet/kerberos/SSL-
+                        # keylog/curl/wget/package/cloud/IaC
+                        # config and askpass/agent pointers
+                        # redirect code/credentials the same.
+                        "PHP_INI_SCAN_DIR",
+                        "DOTNET_STARTUP_HOOKS", "KRB5_CONFIG",
+                        "SSLKEYLOGFILE", "CURL_HOME", "WGETRC",
+                        "NPM_CONFIG_USERCONFIG",
+                        "YARN_RC_FILENAME", "PIP_CONFIG_FILE",
+                        "AWS_CONFIG_FILE",
+                        "AWS_SHARED_CREDENTIALS_FILE",
+                        "AZURE_CONFIG_DIR", "HELM_HOME",
+                        "MINIKUBE_HOME", "VAULT_ADDR",
+                        "CONSUL_HTTP_ADDR", "NOMAD_ADDR",
+                        "TF_CLI_CONFIG_FILE", "PULUMI_HOME",
+                        "ANSIBLE_CONFIG", "DOCKER_TLS_VERIFY",
+                        "DOCKER_CERT_PATH", "SSH_ASKPASS",
+                        "SUDO_ASKPASS", "GPG_AGENT_INFO",
+                        "SSH_AGENT_PID"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -632,7 +661,14 @@ class MCPClient:
                         "nomad_token", "terraform_token",
                         "pulumi_token", "stripe_key",
                         "twilio_token", "sendgrid_key",
-                        "openai_key", "anthropic_key"}:
+                        "openai_key", "anthropic_key"} \
+                    or any(k.endswith((
+                        "_secret", "_password", "_passwd",
+                        "_code", "_key", "_token", "_pin",
+                        "_cvv", "_cvc"))
+                        or k in {"expiry_date", "card_expiry",
+                                 "backup_codes", "public_key"}
+                        for k in _query_keys):
                 raise ValueError(
                     "MCP url must be an http or https address")
         if forward_identity is not None and (

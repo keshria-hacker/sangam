@@ -120,9 +120,9 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 # address must still follow, so a LAN host
                 # named host:8080 stays an address.
                 r"|(?:url|uri|address|base\s+url|server|ollama"
-                r"|api\s+endpoint|host"
+                r"|api\s+endpoint|endpoint|host"
                 r"|gateway(?:\s+address)?|server\s+address)"
-                r"\s*(?:[:：]\s*|\s+[-–—]\s*))"
+                r"\s*(?:[:=：]\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
     ep = re.sub(r"^(?:url|uri)\s*=\s*(?=[\"']?https?://)",
                 "", ep, flags=re.IGNORECASE)

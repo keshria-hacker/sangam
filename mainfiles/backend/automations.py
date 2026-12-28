@@ -53,6 +53,22 @@ BRIEFING_SECTIONS = ("telling", "tasks", "workflows", "files", "chats",
 # P47-TELLING: the briefing is fed from the telling queue by default
 # (REQ-C §8 / REQ-I-16 morning report: what needs him comes first).
 DEFAULT_BRIEFING_SECTIONS = ("telling", "tasks", "workflows", "files", "chats")
+# RAO judge: plain spellings a beginner writes for a section
+# (events/todo/mail/inbox/chat/file/workflow) are that section,
+# stored under its plain canonical name.
+BRIEFING_SECTION_ALIASES = {
+    "event": "calendar", "events": "calendar",
+    "task": "tasks", "todo": "tasks", "to-do": "tasks",
+    "to do": "tasks", "emails": "email", "mail": "email",
+    "inbox": "email", "chat": "chats", "file": "files",
+    "workflow": "workflows"}
+
+
+def _clean_briefing_section(value: Any) -> Any:
+    if not isinstance(value, str):
+        return value
+    cleaned = value.strip().lower()
+    return BRIEFING_SECTION_ALIASES.get(cleaned, cleaned)
 # SG-0733 reuses the same "needs attention" workflow-run statuses.
 WORKFLOW_ATTENTION_STATUSES = ("failed", "succeeded_with_errors",
                                "paused", "awaiting_input", "interrupted")
@@ -576,8 +592,7 @@ def validate_briefing_config(config: Any) -> str | None:
     # neighbouring picker reads spaces/case as that choice.
     # Clean first, store the plain names, then judge; a wrong
     # shape (list/dict/number) stays unknown and refuses plainly.
-    cleaned = [s.strip().lower() if isinstance(s, str) else s
-               for s in include]
+    cleaned = [_clean_briefing_section(s) for s in include]
     unknown = [s for s in cleaned if s not in BRIEFING_SECTIONS]
     if unknown:
         return ("One briefing section is not known. Choose "
@@ -2718,9 +2733,10 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
         raw_include = [raw_include]
     # RAO-E: a stored plain spelling (" Calendar ") is that
     # section, not a reason to silently deliver the defaults.
-    include = [s.strip().lower() for s in raw_include
+    include = [_clean_briefing_section(s) for s in raw_include
                if isinstance(s, str)
-               and s.strip().lower() in BRIEFING_SECTIONS] \
+               and _clean_briefing_section(s)
+               in BRIEFING_SECTIONS] \
         if isinstance(raw_include, (list, tuple)) \
         else list(DEFAULT_BRIEFING_SECTIONS)
     include = include or list(DEFAULT_BRIEFING_SECTIONS)

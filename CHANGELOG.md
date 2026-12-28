@@ -1,5 +1,53 @@
 # Sangam changelog
 
+- Round AO independent judge (2026-12-28, local `rao/judge`,
+  base merged seam `8bb1b1a00` lanes A-F; no file/push/
+  merge; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched):
+  fresh variants fixed failing-first (test_rao_judge 10) —
+  dynamic/label floors for loan/debt/unlock/root/nominee/
+  KYC/cheque/SIP families (+joined, status views stay
+  reads), refusal apps ManageEngine/SolarWinds/Keychain/
+  Duo/YubiKey/Trezor/Trust/Phantom/Kraken/Kite/Groww/
+  Upstox/Angel One/iMobile/YONO (ordinary apps stay),
+  scoop uninstall/cleanup and bare ORM .save() ask;
+  MCP *_secret/*_password/*_code/*_key/*_token/*_pin
+  query keys, php/dotnet/kerberos/keylog/curl/wget/package/
+  cloud/IaC/askpass env pointers refused, code/key/
+  identity/bank display labels scrubbed (guides readable);
+  paired phone + PAT eval-case/proposal doors closed
+  (reads/chat ordinary); secret files passphrase/provider
+  key-token text/ansible-vault/htpasswd/shadow/passwd/
+  authenticator backup (guides readable), Auto local
+  engines + document/image/audio/video part needs;
+  beginner paste fullwidth/~~/==/unmatched brackets with
+  page mirror, BOM pair code, gateway "Base URL =" shapes,
+  forgot Back keeps corrected username; tracker hosts
+  plausible/fathom/matomo/posthog/raygun/trackjs/pendo/
+  appcues/qualtrics/doubleverify/integralads/liveramp,
+  fix-verify line-word suffixes, SSRF driver 2001::/23
+  special space (global exceptions stay public); design
+  draft keep-failure said once per streak; briefing plain
+  section spellings (events/todo/mail/inbox/chat/file/
+  workflow) stored canonically, duplicates/unknown refuse;
+  settings beginner words (pin lock/clipboard/cast/cache/
+  battery health/find-my/private DNS/sync/recovery/
+  cookies/reader/speech-to-text/split-screen/HDR/launcher/
+  quick-settings families) as honest guides. Notifications
+  panel/profile popup/file-preview CSS deferred to lazy
+  sheet (bell badge + profile row eager, tail overrides
+  re-asserted); first-load 422,667/455,000 B gz (32,333
+  headroom, budget unchanged; merged 423,328, duplicate
+  impossible 423,581/422,808 pins replaced everywhere,
+  AGENTS/CURRENT_STATE merge garble tidied); given-entries
+  truth 125 in test_p51b110 a/f + ALL_GIVEN_LINKS intro +
+  docs index (dated 122 registry/recount stays). Judge +
+  lanes A-F + p51b110_f 60 passed, first-load pin files
+  106 passed, docs-drift + p51b110 a/f 12 passed isolated
+  (/dev/shm/rao-judge). Older p51b* 122-given pins remain
+  pre-existing stale outside the named pin. Windows GUI/
+  controller, live provider/mailbox/media/mic, real phone/
+  screen-reader, owner laptop, CI green post-push owed;
+  gate not passed, not perfect.
 - Round AO lane A (2026-12-28, local `rao/a` only, base
   `4c31cbe0d`; no file/push/merge; blocked rai-d/raj-c/
   ral-a/ral-b/ram-c untouched): controller/agent/browser/

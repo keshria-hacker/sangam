@@ -1,5 +1,26 @@
 # Sangam — current state (single source of truth)
 
+Round AO independent judge (2026-12-28, local `rao/judge`,
+base merged seam 8bb1b1a00 lanes A-F; no file/push/merge;
+blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched): fresh
+variants fixed failing-first — dynamic/label/refusal/shell/
+code floors (loan/debt/unlock/root/nominee/KYC/cheque/SIP,
+ManageEngine/SolarWinds/Keychain/Duo/YubiKey/Trezor/Kite/
+Groww/YONO, scoop uninstall, bare ORM save), MCP junk keys/
+env/display, paired/PAT eval-case+proposal doors, secret
+files + Auto local/needs, beginner paste (fullwidth/~~/==/
+unmatched brackets, BOM pair code, gateway "Base URL ="),
+forgot Back keeps corrected username, tracker hosts,
+fix-verify line words, SSRF 2001::/23, design draft
+keep-failure said, briefing plain section spellings,
+settings beginner words; reads/views/guides ordinary.
+test_rao_judge 10 failed-first then passed; judge+lanes
+60, pin files 106, docs-drift/p51b110 12 passed isolated.
+Notifications/profile-popup/file-preview CSS deferred;
+first-load 422,667/455,000 B gz (32,333 headroom, budget
+unchanged; merged 423,328, duplicate impossible pins
+replaced), given-entries pin/docs truth 125. Details in
+CHANGELOG. Gate not passed, not perfect.
 Round AO lane A (2026-12-28, local `rao/a`, base RAN seam
 4c31cbe0d; no file/push/merge; blocked rai-d/raj-c/ral-a/
 ral-b/ram-c untouched): controller/agent/browser/MCP/
@@ -50,7 +71,6 @@ test_rao_f 6 failed-first then passed, lane+prior-F+pins
 (32,192 headroom, budget unchanged). Details in
 CHANGELOG. Gate not passed, not perfect.
 
-Updated 2026-12-28 (Round AN seam complete, local only, no
 Updated 2026-12-28 (Round AO lane C, local `rao/c`, base
 4c31cbe0d; no file/push/merge; blocked sangam-rai-d/raj-c/
 sangam-ral-a/ral-b/sangam-ram-c untouched): defensive only
@@ -69,7 +89,6 @@ SSRF driver refuses 2001:5::/32 like Python. test_rao_c 9
 passed, lane-C neighbours 78 passed isolated. Gate not
 passed, not perfect.
 
-Round AN seam complete, local only, no
 Updated 2026-12-28 (Round AO lane D complete, local
 `rao/d` only, base `4c31cbe0d`, no file/push/merge;
 blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched: create
