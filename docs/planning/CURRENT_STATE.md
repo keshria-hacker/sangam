@@ -1,5 +1,44 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round BA lane A, local `rba/a`,
+base development `00ebb0a37`; no file/push/merge):
+fresh benign variants fixed failing-first (test_rba_a
+6 failed-first then 6 passed; RBA+RAZ+RAV+RAY A
+neighbours 27 passed isolated, scratch
+`/dev/shm/sangam-rba-a`; wider RA A neighbours
+175 passed with 5 pre-existing seam failures in
+rag/rai/rap/rar A verified on base) — dynamic/joined
+arraign-defendant/penalize-company/charter-school/
+deed-property/confirm-member/install-pastor/
+depose-king/succeed-throne/inherit/bequeath-estate/
+contest-will/authenticate/seal/stamp-document/
+franchise-business/reinsure-policy/adjust-claim/
+divest-fund/hedge-portfolio/probate-estate/
+disclaim-inheritance/renounce-citizenship/
+declare-bankruptcy/consolidate-debt/sublet-apartment/
+permit/certify-building/license-dog/insure/operate-
+pet/discipline-employee/reverse-split/cover-short/
+default/underwrite-bond/syndicate/originate/insure/
+collateralize-loan/securitize-assets/list/delist/
+register/offer/underwrite-security/waitlist-student/
+tenure-faculty/accredit-program/certify/license-
+teacher/immunize/anesthetize-patient/deliver-baby/
+fingerprint/interrogate-suspect/try-defendant/
+parole-convict/forfeit-bail/serve-warrant/search-
+house/boot/clamp-car/ticket/certify-driver/
+issue-license/license-marriage family asks every time
+(noun views/chores ordinary), paired/PAT settings door
+refuses profileBio/defaultMode/chunkMode/
+pasteLargeTextThreshold flips, restore quarantines
+spend default mode/separator chunk mode/lowered
+large-paste threshold (bio/separator text stays),
+secret chat/sync/backup/note-sync/server stores closed
+(public configs readable), Auto local engines/needs,
+MCP display scrubbed. No frontend change, first-load
+unchanged 420,317/455,000 B gz. Rejects in test
+docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop/CI proof still owed.
+
 Updated 2026-12-28 (Round AZ judge, local `raz/judge`,
 seam `a699f7c6b`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_raz_judge

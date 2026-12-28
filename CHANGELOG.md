@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Round BA lane A (2026-12-28, local `rba/a`, base
+  development `00ebb0a37`; no file/push/merge): fresh
+  benign variants fixed failing-first (test_rba_a 6
+  failed-first then 6 passed; RBA+RAZ+RAV+RAY A
+  neighbours 27 passed isolated; wider RA A neighbours
+  175 passed, 5 pre-existing seam failures verified on
+  base) — consequential dynamic/joined verbs ask (noun
+  views/chores ordinary), paired/PAT settings door
+  refuses profileBio/defaultMode/chunkMode/
+  pasteLargeTextThreshold flips, restore quarantines
+  spend default mode/separator chunk mode/lowered
+  large-paste threshold, secret chat/sync/backup/
+  note-sync/server stores closed (public configs
+  readable), Auto local engines/needs, MCP display
+  scrubbed. No frontend change, first-load unchanged
+  420,317/455,000 B gz. Rejects in test docstring.
+  Gate not passed, not perfect.
 - Round AZ judge (2026-12-28, local `raz/judge`, seam
   `a699f7c6b`; no file/push/merge): fresh benign
   stranger variants fixed failing-first (test_raz_judge
