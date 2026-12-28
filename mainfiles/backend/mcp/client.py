@@ -161,7 +161,10 @@ _LABELLED_SECRET_RE = re.compile(
     r"fingerprint template|medical record|diagnosis|"
     r"prescription|blood type|aadhaar number|imei|salary|"
     r"bank balance|credit score|home address|"
-    r"precise location)"
+    r"precise location|"
+    # RAQ-A: database-url/connection-string/pgp-key/
+    # activation-key labels rode whole; guides stay readable.
+    r"database url|connection string|pgp key|activation key)"
     r"(\s*[:=]\s*|\s+is\s+)"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
@@ -559,7 +562,13 @@ class MCPClient:
                         "ORACLE_HOME", "JETTY_HOME",
                         "GLASSFISH_HOME", "WEBLOGIC_HOME",
                         "PACKER_CACHE_DIR", "CONSUL_TOKEN",
-                        "NOMAD_TOKEN", "VAULT_TOKEN"}
+                        "NOMAD_TOKEN", "VAULT_TOKEN",
+                        # RAQ-A: npm/pyenv/sdkman/asdf/pnpm/gh
+                        # homes redirect code/credentials the
+                        # same way.
+                        "NPM_CONFIG_PREFIX", "PYENV_VERSION",
+                        "SDKMAN_DIR", "ASDF_DIR", "PNPM_HOME",
+                        "GH_CONFIG_DIR"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -751,7 +760,12 @@ class MCPClient:
                         "mental_health", "disability", "religion",
                         "political_affiliation",
                         "sexual_orientation", "union_membership",
-                        "child_name", "school_record"} \
+                        "child_name", "school_record",
+                        # RAQ-A: database/redis/mongo connection
+                        # strings in a query leak credentials
+                        # like the token spellings.
+                        "database_url", "redis_url", "mongo_uri",
+                        "connection_string"} \
                     or any(k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",
