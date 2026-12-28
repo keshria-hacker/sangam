@@ -43,7 +43,7 @@ def _first_load_gz():
 
 def test_first_load_reclaimed_within_budget():
     # Was 454,841 (159 B headroom); reclaim must be real, not a repin.
-    assert _first_load_gz() == 420_327  # RAW-B re-pin (eager comment reclaim) (budget 455,000, headroom 34,673 B)
+    assert _first_load_gz() == 419_536  # RAW-B re-pin (eager comment reclaim) (budget 455,000, headroom 35,464 B)
 
 
 def test_moved_surface_rules_live_in_deferred_sheet():

@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 420_327, total  # RAW-B re-pin (eager comment reclaim) (budget 455,000, headroom 34,673 B)
+    assert total == 419_536, total  # RAW-B re-pin (eager comment reclaim) (budget 455,000, headroom 35,464 B)
     assert 455_000 - total >= 20_000, total
 
 
