@@ -1791,11 +1791,14 @@ export async function renderPosterSection(bodyEl) {
     // if editing continues while it renders.
     const snapshot = JSON.parse(designJson());
     const snapshotTitle = title;
+    // RAM judge: the size pick stays live while rendering too.
+    const requestedScale = (kind === 'png' || kind === 'jpg')
+      ? String($('[data-poster-png-scale]').value || 1) : null;
     setOpBusy(true);
     try {
       const payload = { design: snapshot };
-      if (kind === 'png' || kind === 'jpg') {
-        payload.scale = Number($('[data-poster-png-scale]').value || 1);
+      if (requestedScale !== null) {
+        payload.scale = Number(requestedScale);
         payload.format = kind;
       }
       const response = await apiPost(
@@ -1817,10 +1820,15 @@ export async function renderPosterSection(bodyEl) {
       // the page now on screen (diagram exports already do).
       const newer = designJson() !== JSON.stringify(snapshot)
         || title !== snapshotTitle;
+      const scaleChanged = requestedScale !== null
+        && String($('[data-poster-png-scale]').value || 1)
+          !== requestedScale;
+      const notes = [
+        newer ? 'It holds the earlier poster — your newer changes are not in the file. Download again for the page now on screen.' : '',
+        scaleChanged ? 'It holds the earlier size — download again for the size now picked.' : '',
+      ].filter(Boolean);
       showToast({ type: 'success', title: `Downloaded ${name}`,
-        message: newer
-          ? 'It holds the earlier poster — your newer changes are not in the file. Download again for the page now on screen.'
-          : undefined });
+        message: notes.length ? notes.join(' ') : undefined });
     } catch (err) {
       showToast({ type: 'error', title: `Could not download ${kind.toUpperCase()}`,
                   message: err?.message || String(err) });

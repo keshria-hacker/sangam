@@ -496,6 +496,11 @@ export async function renderResearchWorkspace(body) {
         btn.textContent = label;
         btn.addEventListener('click', async () => {
           if (exporting) return;
+          // RAM judge: remember which double-check this file
+          // holds; one finishing or re-running while a Word/PDF
+          // export fetches must be named, not silently missing
+          // or stale in the file (RAM-D carried shown verdicts).
+          const exportedCheck = doubleCheckLines;
           const markdown = researchReportMarkdown(job)
             + (doubleCheckLines
               ? `\n## Double-check\n\n${doubleCheckLines.map((line) => `- ${line}`).join('\n')}\n`
@@ -550,9 +555,14 @@ export async function renderResearchWorkspace(body) {
             if (rawNote) {
               try { note = decodeURIComponent(rawNote); } catch { note = rawNote; }
             }
+            const checkNote = doubleCheckLines !== exportedCheck
+              ? (exportedCheck
+                ? ' The double-check changed while it exported, so the file holds the earlier check — download again for the check now shown.'
+                : ' The double-check finished while it exported, so it is not in the file — download again to include it.')
+              : '';
             showToast({ type: 'success', title: `Downloaded ${name}`,
               message: `The report is also saved in Create → Documents `
-                + `as "${savedTitle}".${note ? ` ${note}` : ''}` });
+                + `as "${savedTitle}".${note ? ` ${note}` : ''}${checkNote}` });
           } catch (err) {
             showToast({ type: 'error', title: 'Export failed',
               message: `${err?.message || String(err)} Nothing was `

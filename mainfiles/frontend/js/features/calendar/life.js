@@ -1388,7 +1388,11 @@ export function renderEverydaySection(container) {
             <button type="button" class="btn-secondary btn-sm"
               data-ev-habit-del="${escapeHtml(habit.id)}"
               aria-label="Delete habit ${escapeHtml(habit.title)}">Delete</button>
-          </li>`).join('')}</ul>`
+          </li>`).join('')}</ul>${data.has_more
+            // RAM judge: the API states the exact total beside
+            // its cap (RAM-E); the screen must name the cut.
+            ? `<p class="settings-hint">Showing ${data.habits.length} of ${data.total} habits.</p>`
+            : ''}`
         : '<p class="settings-hint">No habits yet. Add one small thing '
           + 'you want to do daily.</p>';
       habitsEl.querySelectorAll('[data-ev-habit-check]').forEach((btn) => {

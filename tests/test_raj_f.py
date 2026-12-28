@@ -160,7 +160,7 @@ def test_settings_search_plain_words_no_dead_ends():
                  "face unlock", "screen lock", "hands free",
                  "cache", "updates", "less flashing", "app interface",
                  "metric imperial kilometres", "am pm military",
-                 "login", "install app", "large print", "amoled",
+                 "login", "install download app", "large print", "amoled",
                  "hide collapse", "two step", "authenticator app",
                  "sleep mode", "silent mode", "graphics card",
                  "colorblind mode", "tap target", "custom own",

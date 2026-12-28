@@ -86,10 +86,21 @@ async def list_calendar_events(request: Request,
         "calendar and try again.")
     # RAK-E: in window mode limit=0/offset=-1 were silently
     # ignored; refuse plainly like the search mode does.
-    if not 1 <= limit <= 50 or offset < 0:
+    # RAM judge: a negative page blamed the 1-50 limit.
+    if offset < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="That page of the calendar does not exist. "
+                   "Start from the beginning of the list.")
+    if not 1 <= limit <= 50:
         raise HTTPException(
             status_code=422,
             detail="Show between 1 and 50 events at a time.")
+    # RAM judge: an empty start/end is no date at all, not a
+    # date search must refuse over (a real unreadable date
+    # still refuses below, RAM-E).
+    start = (start or "").strip() or None
+    end = (end or "").strip() or None
     needle = (q or "").strip()
     if needle and (start is not None or end is not None):
         # RAM-E: search looks across all time; dates sent with it

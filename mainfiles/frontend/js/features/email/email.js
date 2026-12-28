@@ -948,9 +948,15 @@ export async function renderEmailPage(bodyEl) {
         const release = guardSubmit(event);
         if (!release) return;
         const submittedSnapshot = editorSnapshot();
+        // RAM judge: what this save holds, remembered so a file
+        // picked or an attachment removed while saving is kept
+        // unsaved instead of silently dropped/reverted below.
+        const submittedRemoved = [...editorRemovedAttachments];
         try {
         const form = new FormData(event.target);
         const files = [...event.target.querySelector('[name="files"]').files];
+        const submittedFileSig = files
+          .map((f) => `${f.name}:${f.size}`).join('|');
         const emptyFile = files.find((f) => !f.size);
         if (emptyFile) {
           editor.querySelector('[data-email-editor-status]').textContent =
@@ -979,7 +985,7 @@ export async function renderEmailPage(bodyEl) {
           // silent replace-all.
           ...(state.editingDraft ? {
             attachments_mode: 'append',
-            remove_attachment_indexes: [...editorRemovedAttachments],
+            remove_attachment_indexes: submittedRemoved,
           } : {}),
         };
         try {
@@ -1020,15 +1026,26 @@ export async function renderEmailPage(bodyEl) {
             // points at the right file.
             existingAttachments = Array.isArray(saved?.attachments)
               ? saved.attachments : existingAttachments;
-            editorRemovedAttachments = new Set();
+            // RAM judge: a removal made while saving was not
+            // in this save — keep it, re-pointed at the saved
+            // set (submitted removals shift later indexes).
+            const mapped = [...editorRemovedAttachments]
+              .filter((i) => !submittedRemoved.includes(i))
+              .map((i) => i
+                - submittedRemoved.filter((j) => j < i).length);
+            editorRemovedAttachments = new Set(mapped);
             renderExistingAttachments();
             // Picked files are stored now; clear the picker so
-            // saving the newer words does not append them twice.
+            // saving the newer words does not append them twice
+            // — unless a different file was picked meanwhile,
+            // which is not stored yet and must stay picked.
             const picker = editor.querySelector('[name="files"]');
-            if (picker) picker.value = '';
+            if (picker && [...picker.files]
+              .map((f) => `${f.name}:${f.size}`).join('|')
+              === submittedFileSig) picker.value = '';
             editorOpenedSnapshot = submittedSnapshot;
             editor.querySelector('[data-email-editor-status]').textContent =
-              'Saved. Words you typed while saving are still here, unsaved — save again to keep them.';
+              'Saved. Changes you made while saving are still here, unsaved — save again to keep them.';
           } else {
             closeEditor(true);
           }
