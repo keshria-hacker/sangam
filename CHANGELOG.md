@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round AV lane D (2026-12-28, local `rav/d`, base RAU
+  seam `48a5ad9d4`; no file/push/merge): create journeys
+  fresh variants fixed failing-first (test_rav_d 8
+  failed-first then 8 passed; neighbours 43 + 53 passed
+  isolated) — polish empty reply keeps the draft,
+  create exports/podcast/studio never save or play a
+  200 error page, document/research double confirms
+  guarded, kept addresses strip more secret spellings,
+  sheet/document print name what they leave out or
+  hold earlier. First-load unchanged 420,989/455,000
+  B gz. Gate not passed, not perfect.
+
 - Round AU seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + judge merged serially;
   owner target file at 5,100 commits, no package before):

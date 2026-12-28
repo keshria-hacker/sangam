@@ -1,5 +1,30 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AV lane D, local `rav/d`, base
+RAU seam `48a5ad9d4`; no file/push/merge): create
+journeys fresh variants fixed failing-first (test_rav_d
+8 failed-first then 8 passed; RAU/RAT D + RAU judge 43
+passed isolated, RAS/RAQ/RAP/RAO/RAN/RAK D neighbours
+53 passed; first-load pin passed unchanged) — writing
+polish empty reply no longer wipes the draft; diagram
+standalone/document format/tracked-Word/research
+Word-PDF/poster exports and podcast/studio players
+never save or play a 200 HTML/JSON error page (HTML/
+JSON document formats stay real files); document Back,
+Create tab switch, past-research switch (plan words
+typed while deciding kept) and research plan Back
+confirms guarded before they open; kept service
+addresses strip client_secret/refresh_token/id_token/
+session/private-key parts; sheet print names hidden
+rows/columns and cells outside the print area;
+document print names an earlier viewed version.
+First-load unchanged 420,989/455,000 B gz (34,011
+headroom, budget unchanged; changed files are lazy
+surfaces). Rejects in test docstring. Residuals:
+Windows GUI, live provider/media/mic, real
+phone/laptop, CI green post-push owed; gate not
+passed, not perfect.
+
 Updated 2026-12-28 (Round AU seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner target: file at 5,100 commits, fixing
