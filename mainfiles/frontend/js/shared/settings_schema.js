@@ -214,7 +214,7 @@ export const SETTINGS_SCHEMA = [
     options: [{ v: 'quote', l: 'Quote marks (> …)' }, { v: 'plain', l: 'Plain words' }],
     default: 'quote', category: 'chat' },
   { key: 'composerSendKey', label: 'Send message with', type: 'select',
-    description: 'Automatic sends with Enter on wide screens; on narrow screens Enter makes a new line and Shift+Enter sends. Ctrl+Enter or Command+Enter always sends.',
+    description: 'Automatic sends with Enter (the Return key) on wide screens; on narrow screens Enter makes a new line (a line break, or newline) and Shift+Enter sends. Ctrl+Enter or Command+Enter always sends.',
     options: [{ v: 'auto', l: 'Automatic' }, { v: 'enter', l: 'Enter' },
               { v: 'modifier', l: 'Ctrl+Enter or Command+Enter' }], default: 'auto', category: 'chat' },
   // P38-COMPOSER: the message box itself is customizable. Every key
@@ -484,7 +484,7 @@ export const SETTINGS_SCHEMA = [
   // toggle promised auto-send Sangam never does. Honest disabled,
   // like the wake-word switch; the stored key stays harmless.
   { key: 'voiceAutoSend', label: "Auto-send after voice transcription (not available)", description: "Dictated words always land in the message box for you to check and edit first — Sangam never sends them by itself, so this switch cannot turn auto-send on.", type: 'boolean', default: false, category: 'voice_output', disabled: true },
-  { key: 'notificationSound', label: "Notification sound", description: "Play a sound when a reply finishes while you are away.", type: 'boolean', default: false, category: 'general' },
+  { key: 'notificationSound', label: "Notification sound", description: "Play a notification tone (an alert sound) when a reply finishes while you are away.", type: 'boolean', default: false, category: 'general' },
 
   // P8-PREF-1 personalization — edited on the Personalization page.
   { key: 'userVariables', label: "Your variables", description: "Reusable {{name}} values for your prompts, as JSON. Edit them on the Personalization page.", type: 'string', default: '{}', category: 'general' },
@@ -625,7 +625,12 @@ const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
   'activate', 'deactivate', 'stop', 'allow', 'not',
   // RAJ-B: "mode" names a state, never a place — "private mode"
   // and "dark mode" dead-ended / misled on the second word.
-  'mode']);
+  'mode',
+  // RAM judge: "press enter" and "zoom out" dead-ended beside
+  // Send message with / Font size ("zoom in" worked). Press
+  // and out name an action/direction, never a place; sign-out
+  // and log-out still land via sign/login in the profile terms.
+  'press', 'out']);
 
 /** The words in a search that name a place (filler dropped). */
 export function settingsSearchWords(query) {
@@ -688,7 +693,9 @@ const SEARCH_SYNONYMS = {
   larger: ['font', 'size', 'scale'], increase: ['font', 'size', 'scale'],
   decrease: ['font', 'size', 'scale'],
   longer: ['length', 'limit'], shorter: ['length', 'limit'],
-  tone: ['formality', 'style'],
+  // RAM judge: a notification/alert tone is the notification
+  // sound, not only reply tone (formality/style).
+  tone: ['formality', 'style', 'sound'],
   translate: ['language'], translation: ['language'],
   engine: ['provider'],
   suggestion: ['follow', 'autocomplete'],

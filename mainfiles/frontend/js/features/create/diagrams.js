@@ -849,6 +849,9 @@ export async function renderDiagramsSection(bodyEl) {
   bodyEl.querySelector('[data-diag-apply-brand]').addEventListener('click', async () => {
     if (opBusy) return;
     const brandId = bodyEl.querySelector('[data-diag-brand]').value;
+    // RAM judge: the brand pick stays live while applying; a
+    // newer pick meanwhile must not pass as the applied one.
+    const pickedBrand = brandId;
     if (!brandId) { showToast({ type: 'info', title: 'Pick a brand first' }); markInvalid(bodyEl.querySelector('[data-diag-brand]')); return; }
     const revision = ++sourceRevision;
     // RAM-D: this button sat in OP_BUTTONS but never took
@@ -866,7 +869,12 @@ export async function renderDiagramsSection(bodyEl) {
         return;
       }
       replaceSource(data.mermaid || editor.value, true);
-      showToast({ type: 'success', title: 'Brand applied' });
+      const pickChanged = bodyEl.querySelector('[data-diag-brand]')
+        .value !== pickedBrand;
+      showToast({ type: 'success', title: 'Brand applied',
+        message: pickChanged
+          ? 'Applied the brand you picked first — your newer pick is not applied yet. Press Apply brand again for it.'
+          : undefined });
     } catch (err) {
       if (bodyEl.isConnected && revision !== sourceRevision) {
         showToast({ type: 'info', title: 'Brand not applied',

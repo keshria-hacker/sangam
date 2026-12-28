@@ -235,6 +235,13 @@ def _local_today(raw: str | None) -> date:
     is refused in plain words instead of silently shifting
     streaks."""
     utc_today = datetime.now(UTC).date()
+    if raw is not None and not raw.strip():
+        # RAM judge: ?today= silently used the UTC day — after
+        # IST midnight that is yesterday, so streaks lied.
+        raise HTTPException(
+            status_code=422,
+            detail="That date was not understood. "
+                   "Use a date like 2026-12-26.")
     if not raw:
         return utc_today
     try:

@@ -185,6 +185,19 @@ class GoalUpdateIn(BaseModel):
     status: str | None = Field(default=None, max_length=32)
 
 
+def _clean_parent(value: str | None, label: str) -> str | None:
+    """RAM judge: "" means no larger goal/task (the email
+    account "" reading), not a deleted one; spaces-only is
+    neither, so it refuses plainly instead of a misleading
+    404."""
+    if value is not None and value and not value.strip():
+        raise HTTPException(
+            status_code=422,
+            detail=f"Choose the larger {label} from the list, "
+                   "or leave it empty — nothing was saved.")
+    return value or None
+
+
 @router.post("/goals", status_code=201)
 async def create_goal(
     request: Request, payload: GoalIn,
@@ -192,12 +205,13 @@ async def create_goal(
     user=Depends(get_current_user),
 ):
     await _goal_guards(request, set())
-    if payload.parent_id is not None:
-        await _get_goal(db, user.id, payload.parent_id)
+    parent_id = _clean_parent(payload.parent_id, "goal")
+    if parent_id is not None:
+        await _get_goal(db, user.id, parent_id)
     row = Goal(id=_new_goal_id(), user_id=user.id,
                title=_clean_title(payload.title, "goal"),
                description=payload.description or "",
-               parent_id=payload.parent_id)
+               parent_id=parent_id)
     db.add(row)
     await db.commit()
     await db.refresh(row)
@@ -349,8 +363,9 @@ async def create_task(
     await _goal_guards(request, set())
     goal = await _get_goal(db, user.id, goal_id)
     _check_work_ref(payload.work_ref_type)
-    if payload.parent_id is not None:
-        parent = await _get_task(db, user.id, payload.parent_id)
+    parent_id = _clean_parent(payload.parent_id, "task")
+    if parent_id is not None:
+        parent = await _get_task(db, user.id, parent_id)
         if parent.goal_id != goal.id:
             raise HTTPException(
                 status_code=422,
@@ -358,7 +373,7 @@ async def create_task(
                        "goal. Choose a task from this goal, or "
                        "add this task on its own.")
     row = Task(id=_new_task_id(), user_id=user.id, goal_id=goal.id,
-               parent_id=payload.parent_id,
+               parent_id=parent_id,
                title=_clean_title(payload.title, "task"),
                description=payload.description or "",
                priority=_clean_priority(payload.priority),
@@ -415,6 +430,11 @@ async def list_tasks(
                                  "open_only", "status", "q",
                                  "limit", "offset"})
     limit, offset = _page(limit, offset)
+    # RAM judge: an empty filter is "all" (a picker's empty
+    # choice), not a scope that silently empties the list.
+    goal_id = (goal_id or "").strip() or None
+    project_id = (project_id or "").strip() or None
+    status = (status or "").strip() or None
     if status is not None:
         status = _clean_status(
             status, TASK_STATUSES, _TASK_STATUS_WORDS, "task")

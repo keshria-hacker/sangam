@@ -1,5 +1,18 @@
 # Sangam — current state (single source of truth)
 
+Round AM judge (2026-12-28, local `ram/judge`, merged
+D/E/F 6124fbfcb, lane C blocked no commits; no
+file/push/merge): 11 fresh-variant break groups fixed
+failing-first (design/research/poster/diagram stale
+downloads+picks, draft mid-save file/removal, calendar
+empty dates/page/paging order, habits empty today + named
+cut, goals/tasks empty parent/filters, settings plain
+words, chat toolbar AA, colour-vision flipped code
+block) + 1 stale lane-F pin; test_ram_judge 12 passed,
+neighbours 28+106+107+40 passed isolated, first-load
+423,234/455,000 B gz (31,766 headroom). Details in
+CHANGELOG. Gate not passed, not perfect.
+
 Round AM lane F (2026-12-28, local `ram/f`, base RAL seam
 b02da04b0; no file/push/merge): setup Step-2 links 44px
 coarse, busy/dimmed opacity AA, settings beginner plain

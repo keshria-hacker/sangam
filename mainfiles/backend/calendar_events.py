@@ -1055,7 +1055,11 @@ async def list_occurrences(db, user_id: str, window_start: datetime,
     for ev in rows:
         occurrences.extend(expand_event(
             ev, window_start, window_end, limit=limit))
-    occurrences.sort(key=lambda o: (o["occurrence_start"], o["title"]))
+    # RAM judge: id breaks same-start/same-title ties so window
+    # paging never repeats or skips an occurrence (search mode
+    # already tie-breaks this way).
+    occurrences.sort(key=lambda o: (o["occurrence_start"], o["title"],
+                                    o["event_id"]))
     # RAM-E: only a caller that asked for a bounded look is cut;
     # limit=None (the calendar list/tool) is the whole window, so
     # its total and paging stay exact.

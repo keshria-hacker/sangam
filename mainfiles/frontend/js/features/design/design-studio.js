@@ -641,6 +641,10 @@ export function renderDesignTab(bodyEl) {
     previewWidth.title = previewWidth.disabled ? 'Available after you generate a design' : '';
   };
   let abort = null;
+  // RAM judge: counts generate/refine runs so a download can
+  // tell a run started while it fetched (RAM-D only refused a
+  // download pressed during a run, not the reverse order).
+  let designRunSeq = 0;
   let downloadRequest = null;
   let previewRequest = null;
   let completedBrief = '';
@@ -835,6 +839,7 @@ export function renderDesignTab(bodyEl) {
     if (focusGoesAway) stopBtn.focus();
     const controller = new AbortController();
     abort = controller;
+    designRunSeq += 1;
     const jobId = startJob({
       kind: 'code-agent', title: 'Design prototype', workspaceId: bodyEl.closest('.tool-tab-body')?.id,
       abort: () => controller.abort(),
@@ -989,6 +994,7 @@ export function renderDesignTab(bodyEl) {
     const controller = new AbortController();
     downloadRequest = controller;
     const requested = projectId;
+    const requestedRunSeq = designRunSeq;
     const signal = AbortSignal.any([lifetime.signal, controller.signal]);
     downloadBtn.setAttribute('aria-disabled', 'true');
     downloadStatus.hidden = false;
@@ -1002,6 +1008,14 @@ export function renderDesignTab(bodyEl) {
       const response = await apiFetch(`${designPath(requested)}?preview=1&inline_assets=1`, { signal, cache: 'no-store', redirect: 'error' });
       const html = await response.blob();
       if (signal.aborted || !frame.isConnected || requested !== projectId) return;
+      // RAM judge: a run that started while this fetched may
+      // have rewritten the files under it — the blob could be
+      // half-written or the earlier design. Refuse it plainly;
+      // downloading again after the run gets the finished one.
+      if (designRunSeq !== requestedRunSeq) {
+        downloadStatus.textContent = 'Your design started changing while the download was preparing, so nothing was downloaded. Wait for it to finish, then download again.';
+        return;
+      }
       if (!html.size) throw new Error('empty download');
       downloadBlob(html, 'index.html');
       downloadStatus.textContent = 'HTML downloaded.';

@@ -1,5 +1,35 @@
 # Sangam changelog
 
+- Round AM judge (2026-12-28, local `ram/judge` only; no
+  file/push/merge): independent stranger pass over merged
+  lanes D/E/F (lane C blocked, no commits). Fresh variants
+  fixed failing-first — a design run started while its
+  download prepared no longer lands a half-written/earlier
+  file as "downloaded"; a research double-check finishing
+  during Word/PDF export is named as not in the file; an
+  email draft file picked / attachment removed while saving
+  stays unsaved instead of dropped/reverted; poster size
+  and diagram brand picks changed mid-operation are named
+  as the earlier pick; calendar search with empty dates
+  reads as no dates (real unreadable dates still refuse),
+  negative page says so plainly, same-start/same-title
+  paging is deterministic; habits empty `today=` refuses
+  instead of silently using UTC yesterday, and the habits
+  screen names its 100-row cut; goals/tasks empty parent
+  means no parent (spaces refuse plainly), empty task
+  filters mean all; settings newline/line break/press
+  enter/return key/zoom out/notification+alert tone land
+  honestly; chat toolbar words back to AA (.75 -> .85);
+  colour-vision palette reaches flipped code blocks
+  (Copied/Failed no longer red/green). One pre-existing
+  stale pin from lane F re-pinned (raj_f "install app").
+  test_ram_judge 11 failed-first then 12 passed; RAM D/E/F
+  neighbours 28, first-load pins 106, design/poster/
+  diagram/research 107, calendar/life/email 40 passed
+  isolated; first-load 423,234/455,000 B gz (31,766
+  headroom, budget unchanged). Windows/live provider/
+  phone/screen-reader untested; gate not passed, not
+  perfect.
 - Round AM lane E (2026-12-28, local `ram/e` only; no
   file/push/merge): life/email/calendar/automation — a
   calendar window past 1,000 occurrences is no longer
