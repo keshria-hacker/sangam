@@ -1102,12 +1102,16 @@ def clean_pasted_code(code: str) -> str:
         normalised = table.group(1).strip()
     normalised = re.sub(
         r"^\s*(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-        r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
+        r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
         r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
         "", normalised)
     normalised = re.sub(
         r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
         r"\1 ", normalised, flags=re.DOTALL)
+    # RAS-B: "‹code: 123456›" whole-label wrapping.
+    if len(normalised) >= 2 and normalised[0] == "‹" \
+            and normalised[-1] == "›":
+        normalised = normalised[1:-1].strip()
     labelled = re.fullmatch(
         # RAN judge: "PIN: …" / "Passcode: …" labels and a
         # sentence comma glued on are paste shape too.
@@ -1121,10 +1125,14 @@ def clean_pasted_code(code: str) -> str:
         r"|auth\s+code|security\s+code|login\s+code|totp"
         # RAQ judge: sms/email/sign-in code labels.
         r"|sms\s+code|email\s+code|sign-?in\s+code"
-        r"|2fa\s+code|mfa\s+code)"
+        r"|2fa\s+code|mfa\s+code"
+        # RAS-B: authenticator/confirmation/app code labels.
+        r"|authenticator\s+code|confirmation\s+code"
+        r"|verify\s+code|app\s+code|6\s+digit\s+code"
+        r"|six\s+digit\s+code)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
-        r"(?:[.!?…;:,]+)?\s*",
+        r"(?:\s*[.!?…;:,]+)?\s*",
         normalised, re.IGNORECASE)
     if labelled:
         return re.sub(r"\D", "", labelled.group(1))
@@ -1133,13 +1141,14 @@ def clean_pasted_code(code: str) -> str:
         # code" are the same paste shape.
         r"\s*((?:\d[-._ ]?){5}\d)"
         r"(?:\s+is\s+(?:your\s+)?(?:code|otp))?"
-        r"(?:[.!?…;:,]+)?\s*", normalised)
+        r"(?:\s*[.!?…;:,]+)?\s*", normalised)
     if bare:
         return re.sub(r"\D", "", bare.group(1))
     # RAH judge: invisible characters and (code)/[code] wrapping.
     text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
     # RAQ-B: "(123456)." / "[123456]," sentence wrapping.
-    text = re.sub(r"([)\]])[.,;]+$", r"\1", text)
+    # RAS-B: wrapped-plus-sentence ('"123456".', "**123456**.").
+    text = re.sub(r"([\"\'`*)\]}〉】»›])[.,;]+$", r"\1", text)
     changed = True
     while changed and len(text) >= 2:
         changed = False
@@ -1147,7 +1156,7 @@ def clean_pasted_code(code: str) -> str:
                                ("`", "`"), ("\u201c", "\u201d"),
                                ("(", ")"), ("[", "]"), ("{", "}"),
                                ("<", ">"), ("__", "__"),
-                               ("«", "»"), ("【", "】"),
+                               ("«", "»"), ("【", "】"), ("‹", "›"),
                                # RAQ-B: strikethrough/spoiler/
                                # highlight, CJK brackets, smart
                                # single quotes.
