@@ -104,7 +104,9 @@ def test_document_export_fallback_name_has_extension():
     part = hub.split("exportMenu?.querySelectorAll('[data-export]')")[1]
     part = part.split("[data-doc-print]")[0]
     assert "exportedTitle" in part
-    assert "${fallbackBase}.${b.dataset.export}" in part
+    # RAX-D superseded: a nameless handout is a PDF, so the
+    # fallback extension is mapped, not the pick's own word.
+    assert "${fallbackBase}.${fallbackExt}" in part
     # A malformed encoded name falls back, never fails.
     assert "catch" in part.split("const disposition")[1].split(
         "const url")[0]

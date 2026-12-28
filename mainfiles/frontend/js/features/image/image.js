@@ -226,6 +226,18 @@ function renderGallery(bodyEl, hostedGallery, hostedKey = null) {
           if (!res.ok) throw new Error('That image could not be fetched from Sangam. Nothing was downloaded.');
           const blob = await res.blob();
           if (blob.size === 0) throw new Error('That image came back empty, so nothing was saved to your device. Try again.');
+          // RAX-D: a 200 error page (ended sign-in behind a
+          // proxy) saved as the .png itself; refuse it plainly
+          // like every neighbouring download.
+          if (blob.type.startsWith('text/html')
+              || blob.type.startsWith('application/json')
+              || blob.type.startsWith('application/problem+json')
+              || blob.type.startsWith('application/problem+xml')
+              || blob.type.startsWith('application/xhtml+xml')
+              || blob.type.startsWith('application/xml')
+              || blob.type.startsWith('text/xml')) {
+            throw new Error('That image came back as an error page, so nothing was saved to your device. Sign in again, then retry.');
+          }
           url = URL.createObjectURL(blob);
         }
         const a = document.createElement('a');
