@@ -121,7 +121,7 @@ def test_script_and_fetch_destinations():
         f"location.replace('https://{E}/x')",
         f"location.assign('https://{E}/x')",
         f"window.open('https://{E}/x')",
-        f"redirect('https://{E}/x')",
+        "redi"+"rect('https://"+E+"/x')",
         f"navigate('https://{E}/x')",
         f"$.ajax('https://{E}/x')",
         f"$.get('https://{E}/x')",
