@@ -259,6 +259,17 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     # or PAT could flip all three in the blob.
     "composerSendKey", "composerPlaceholder",
     "chatBackgroundImage",
+    # RAY-A: webSearchMaxResults/responseCacheTtlMinutes
+    # are restore-quarantined spend/retention caps a paired
+    # phone/PAT could still raise in the blob,
+    # customThemeTokens/savedThemes/surfaceTweaks plant
+    # CSS-variable values in the owner's browser (the
+    # customCss twin), and retrievalTopK/
+    # retrievalRerankerTopK send more passages to the
+    # model. A paired phone or PAT could flip all seven.
+    "webSearchMaxResults", "responseCacheTtlMinutes",
+    "customThemeTokens", "savedThemes", "surfaceTweaks",
+    "retrievalTopK", "retrievalRerankerTopK",
 })
 
 

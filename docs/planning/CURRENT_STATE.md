@@ -1,5 +1,68 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AY lane A, local `ray/a`,
+base RAX seam `fcdc41a42`; no file/push/merge): fresh
+benign variants fixed failing-first (test_ray_a 6
+failed-first then 6 passed; RAY+RAX+RAW+RAV+RAU+RAT+RAS
+A neighbours 54 passed isolated, scratch
+`/dev/shm/sangam-ray-a`) — dynamic/joined reprieve/
+disenfranchise/enfranchise/gerrymander/override-veto/
+dissolve-assembly/summon-parliament/impeach-judge/
+arraign/sequester/empanel/set-bail/prosecute/search-
+premises/unfreeze-assets/triage/immunize/anaesthetize/
+expel-pupil/fire-worker/recruit/court-martial/invade-
+territory/fortify/scuttle/intercept-missile/canonize/
+enthrone/dethrone/exile/banish/blacklist/print-money/
+bailout/recapitalize/mortgage-house/collect-tax family
+asks every time (noun views/chores ordinary), paired/PAT
+settings door refuses webSearchMaxResults/
+responseCacheTtlMinutes/customThemeTokens/savedThemes/
+surfaceTweaks/retrievalTopK/retrievalRerankerTopK flips,
+restore quarantines retrievalTopK/retrievalRerankerTopK/
+imageMaxWidth above default (theme text stays for
+review), secret stores (threema/session/simplex/briar/
+jami/tox/qtox/ricochet/onionshare chat identity,
+infisical/doppler/openbao/credhub/conjur secret
+managers, keepkey/coldcard/bitbox/jade/seedsigner/
+specter/joinmarket/samourai/green/muun/phoenix/breez/
+zeus/alby wallets, bitcoin/litecoin/dogecoin/monero/
+zcash nodes, ipfs/electrum, git-crypt/gitsecret/rage
+keys, sssd/hostapd/freeradius/zabbix/telegraf/
+influxdb2/grafana/alertmanager/elastic/kibana/
+rabbitmq/mosquitto/cassandra/neo4j/clickhouse/couchdb
+configs, scala/kotlin/groovy/clj/ghci/ocaml/duckdb
+history) closed and public/ordinary configs readable,
+Auto tensorrt-llm/trtllm/tract/lmdeploy/turbomind/
+whispercpp/stable-ts/insanely-fast-whisper/espeak-ng/
+mimic3/larynx/styletts2/e2-tts/parakeet-tdt/wav2vec2/
+hubert/beats/clap/audiogen/stable-audio/riffusion/
+kohya-ss/sd-scripts/mediapipe/opencv/ultralytics/
+yolov8/sam2/grounding-dino/blip2/llava/qwen-vl/
+internvl/moondream/florence/bge-m3/e5-mistral/nomic-
+embed/mxbai-embed/minilm/sentence-transformers/cross-
+encoder/faiss/chroma/qdrant/milvus/weaviate/tantivy/
+meilisearch/typesense known-free (frameworks/face-
+identity/forge/gguf/bare-tensorrt/cloud unknown) +
+azw/azw3/fb2/cbr/cb7/chm/doc/xls/xlsm/tsv/numbers/ppt/
+pps/pages/keynote/wpd/ps/eps documents, cur/ani/apng/
+jfif/tga/pcx/xbm/xpm/pgm/ppm/pbm/dicom/dcm/nifti/nii/
+fits image, oga/m4b/aif/au/awb audio, 3g2/m4v/f4v/ogv/
+m2v/mts/m2ts/vob/asf/rm/rmvb/3gpp/mxf/gifv vision need
+(text/code/ambiguous parts ordinary), MCP display
+scrubs dl/pan, certificate, udid/ppo/esic/epf/esi/
+health-card, emi/card/micr/demat-id/dp-id/sip/tax,
+gst/tan/din/llpin/licence/permit/vehicle/chassis/
+engine/vin/puc, bill/rent/property-tax/stamp-duty,
+case/cnr, mrn/hospital/dosage/vitals/test/lab,
+depression/anxiety/phq9/gad7, biometric, khata/
+beneficiary/household/family, pension/scholarship
+amount, pnr/booking/ticket/transaction/utr/rrn/arn/
+approval-code, imei/ipv4/ipv6 labels (guides readable).
+No frontend change, first-load unchanged 419,884/
+455,000 B gz. Honest rejects in test docstring. Gate
+not passed, not perfect; Windows/live/phone/laptop
+owed.
+
 Updated 2026-12-28 (Round AX seam complete, local only:
 lanes A-F + judge merged; target file at 5,100).
 Evidence: RAX A-F+judge+docs-drift 56 passed isolated,
