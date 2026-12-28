@@ -1,5 +1,20 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AQ lane A, local `raq/a`, base
+RAP seam `89401ba96`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): controller/agent/browser/MCP/model/file
+safety fresh variants fixed failing-first (dynamic/
+joined, shell/code, label alignment, refusal apps +
+already-open windows, MCP connection-string junk/env/
+display, PAT/paired doors pinned, restore render-user-
+markdown quarantine, secret stores, Auto local/needs;
+reads ordinary, rejects reasoned in test_raq_a
+docstring); test_raq_a 9 passed (8 failed-first),
+neighbours RAP-A+RAO-A 18 and RAP judge 7 passed
+isolated. Details in CHANGELOG. Gate not passed, not
+perfect.
+
 Updated 2026-12-28 (Round AP seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

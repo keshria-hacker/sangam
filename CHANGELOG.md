@@ -1,5 +1,40 @@
 # Sangam changelog
 
+- Round AQ lane A (2026-12-28, local `raq/a`, base RAP
+  seam `89401ba96`; no file/push/merge; blocked
+  sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+  untouched): controller/agent/browser/MCP/model/file
+  safety fresh variants fixed failing-first (test_raq_a
+  9, 8 failed-first) — dynamic + joined prescribe/
+  register-birth-death/acquire/dividend/registered-
+  office/branch/write-off/recall/quarantine/verify-
+  seller/vehicle-damage/enrol/degree/results/waitlist/
+  admission/deed/lien/levy/auction and the wider joined
+  family ask (share_price and noun views read), shell
+  crane/oras/cosign/dumps/archives/encrypt-sign/cert-
+  issue/fastlane/eas/sentry/neon/turso/celery/rq/chsh/
+  mkswap and code subprocess/os.system/blob/joblib/
+  soundfile/config/plist/figure writes ask (reads
+  ordinary), browser/computer labels aligned (Refund
+  status/Share price read), refusal Solflare/Deribit/
+  bank/broker/insurance/payroll/identity/cloud/data
+  apps plus already-open distinctive windows (ordinary-
+  word titles stay), MCP database/redis/mongo/
+  connection-string query keys + npm/pyenv/sdkman/
+  asdf/pnpm/gh env refused and display scrubbed, PAT/
+  paired blocked doors pinned with pinned-ordinary
+  owner doors, restore quarantines renderUserMarkdown
+  (default-on switches stay), secret password-manager/
+  wallet/provider/bank/HR/identity/cloud/mfa/session/
+  connection/pgp/gpg stores closed (guides read), Auto
+  -local engine spellings known-free + screen-share/
+  livestream/webinar/meeting/call part needs (plain-
+  text parts stay). Rejected with reasons in the test
+  docstring. Neighbours RAP-A+RAO-A 18 passed, RAP
+  judge 7 passed isolated. Gate not passed, not
+  perfect; Windows GUI/controller, live provider/
+  mailbox/media/mic, real phone/screen-reader and
+  owner laptop proof still owed.
 - Round AP seam (2026-12-28, local only, no file/push/
   merge): lanes A-F + independent judge merged serially,
   blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
