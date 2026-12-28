@@ -244,8 +244,10 @@ def test_code_fresh_spellings_ask():
         assert classify_tool_effect(
             "execute_code", {"code": code}) in (
                 "send", "publish", "delete"), code
+    # RAO-A: Path.write_text left the ordinary list — the
+    # RAN judge floored file writes (write_text/write_bytes)
+    # and this pin was stale beside it.
     for code in ("print(1 + 1)", "x = open('notes.txt').read()",
-                 "Path('x').write_text('hi')",
                  "yaml.safe_load(data)", "json.loads(data)",
                  "localStorage.setItem('k','v')"):
         assert classify_tool_effect(

@@ -159,11 +159,12 @@ function readDesignDraft(key) {
 
 function saveDesignDraft(key, draft) {
   try {
-    if (!key) return;
+    if (!key) return true;
     if (draft.brief || draft.refine || draft.guide || draft.guideId) {
       localStorage.setItem(key, JSON.stringify(draft));
     } else localStorage.removeItem(key);
-  } catch { /* Browser storage may be unavailable. */ }
+    return true;
+  } catch { return false; }
 }
 
 /**
@@ -462,12 +463,22 @@ export function renderDesignTab(bodyEl) {
   // phone. Typing schedules the write; explicit saves and
   // leaving the page flush it at once, so no words are lost.
   let persistTimer = null;
+  let draftKeepFailed = false;
   const persistDraft = () => {
     clearTimeout(persistTimer);
     persistTimer = null;
-    saveDesignDraft(draftKey,
+    const kept = saveDesignDraft(draftKey,
       { brief: briefEl.value, refine: refineEl.value, guide: guideEl.value,
         guideId: savedGuideId || '', guideSavedText: savedGuideText });
+    // RAO judge: a draft storage refused vanished on reload in
+    // silence, unlike poster/motion. Say it plainly, once per
+    // failure streak; the words stay on screen.
+    if (!kept && !draftKeepFailed) {
+      showToast({ type: 'error',
+        title: 'This draft could not be kept on this device',
+        message: 'Your words stay here for now, but they may not come back after a reload. Copy them somewhere safe.' });
+    }
+    draftKeepFailed = !kept;
   };
   const schedulePersistDraft = () => {
     clearTimeout(persistTimer);

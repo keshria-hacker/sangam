@@ -73,7 +73,7 @@ When any document disagrees with that file, that file wins.
 | See the requirements | [planning/requirements/README.md](planning/requirements/README.md) |
 | See the 1,132-row registry | [planning/REQUIREMENT_REGISTRY.md](planning/REQUIREMENT_REGISTRY.md) |
 | See user journeys | [planning/EPICS.md](planning/EPICS.md) |
-| See all 122 given entries | [planning/ALL_GIVEN_LINKS.md](planning/ALL_GIVEN_LINKS.md) |
+| See all 125 given entries | [planning/ALL_GIVEN_LINKS.md](planning/ALL_GIVEN_LINKS.md) |
 | Check feature-by-feature status | [planning/FEATURE_TRACEABILITY.json](planning/FEATURE_TRACEABILITY.json) |
 | See credits for reference projects | [../THIRD_PARTY_CREDITS.md](../THIRD_PARTY_CREDITS.md) |
 | See third-party notices | [../THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) |

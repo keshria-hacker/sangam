@@ -437,6 +437,7 @@ export async function renderResearchWorkspace(body) {
     // so the file silently dropped part of the page. Keep
     // the shown lines for this report and carry them whole.
     let doubleCheckLines = null;
+    let doubleCheckBusy = false;
     if (job.report) {
       const check = document.createElement('button');
       check.type = 'button';
@@ -445,6 +446,7 @@ export async function renderResearchWorkspace(body) {
       check.addEventListener('click', async () => {
         if (check.disabled) return;
         check.disabled = true;
+        doubleCheckBusy = true;
         try {
           const data = await (await apiPost('/research/double-check',
             { text: job.report, job_id: job.id })).json();
@@ -464,7 +466,7 @@ export async function renderResearchWorkspace(body) {
           if (displayedJobId === job.id) {
             status.textContent = `Double-check failed: ${error.message || error}`;
           }
-        } finally { check.disabled = false; }
+        } finally { check.disabled = false; doubleCheckBusy = false; }
       });
       results.append(check);
     }
@@ -501,15 +503,22 @@ export async function renderResearchWorkspace(body) {
           // export fetches must be named, not silently missing
           // or stale in the file (RAM-D carried shown verdicts).
           const exportedCheck = doubleCheckLines;
+          const exportedCheckBusy = doubleCheckBusy;
           const markdown = researchReportMarkdown(job)
             + (doubleCheckLines
               ? `\n## Double-check\n\n${doubleCheckLines.map((line) => `- ${line}`).join('\n')}\n`
               : '');
           if (format === 'md') {
             downloadText(markdown, `${slug}.md`, 'text/markdown');
+            // RAO-D: a double-check still running was silently
+            // missing from the file.
             showToast({ type: 'success',
               title: `Downloaded ${slug}.md`,
-              message: 'It holds the report, findings and every source.' });
+              message: 'It holds the report, findings and every source.'
+                + (exportedCheckBusy
+                  ? ' The double-check is still running, so it is '
+                    + 'not in the file — download again once it finishes.'
+                  : '') });
             return;
           }
           setExporting(true);
@@ -559,7 +568,13 @@ export async function renderResearchWorkspace(body) {
               ? (exportedCheck
                 ? ' The double-check changed while it exported, so the file holds the earlier check — download again for the check now shown.'
                 : ' The double-check finished while it exported, so it is not in the file — download again to include it.')
-              : '';
+              // RAO-D: still running when the export landed —
+              // the file holds no (or the earlier) check, unnamed.
+              : (doubleCheckBusy || exportedCheckBusy)
+                ? (exportedCheck
+                  ? ' The double-check is still running again, so the file holds the earlier check — download again once it finishes.'
+                  : ' The double-check is still running, so it is not in the file — download again once it finishes.')
+                : '';
             showToast({ type: 'success', title: `Downloaded ${name}`,
               message: `The report is also saved in Create → Documents `
                 + `as "${savedTitle}".${note ? ` ${note}` : ''}${checkNote}` });

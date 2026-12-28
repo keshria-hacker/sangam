@@ -115,7 +115,7 @@ def test_username_sentence_dot_paste(tmp_path, monkeypatch):
             "username": typed, "password": "Passw0rd123"})
         assert resp.status_code == 200, (typed, resp.text)
     # The sign-in page cleans the same shape before submitting.
-    assert r"replace(/^[.,;:!?]+|[.,;:!?]+$/g" in AUTH_JS  # RAN-B re-pin
+    assert r"replace(/^[.,;:!?…。]+|[.,;:!?…。]+$/g" in AUTH_JS  # RAO-B re-pin
 
 
 def test_grouped_one_time_and_pair_codes():

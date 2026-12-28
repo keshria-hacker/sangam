@@ -70,10 +70,10 @@ that freeze and do not cover #123. The batch record above is
 dated history from when the count stood at 122.
 
 This is the complete in-repo record of every link/project the owner
-gave for Sangam, so no given reference is forgotten. **123 given =
+gave for Sangam, so no given reference is forgotten. **125 given =
 116 numbered links (#1–#116, source file below) + 6 UI-reference
-Instagram posts given 2026-12-19 (#117–#122) + 1 given
-2026-12-27 (#123).** Duplicates are
+Instagram posts given 2026-12-19 (#117–#122) + 3 given
+2026-12-27 (#123–#125).** Duplicates are
 counted once (see Duplicates). No URL here is invented: #1–#116 are
 copied verbatim from the owner source list
 `~/workspace/your_files/sangam-all-project-links.txt` (116 links,

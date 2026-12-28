@@ -1138,7 +1138,9 @@
 .change-review-actions[hidden]{display:none;}
 .change-review-list{display:flex; flex-direction:column; gap:var(--space-4); max-block-size:26rem; overflow:auto;}
 .change-review-card{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5); background:var(--surface);}
-.change-review-card[data-decision="undo"]{opacity:.85;}
+/* RAO-F: opacity .85 put undo ins/del words at 3.7-4.5:1
+   (under AA even at .9 light); the decision word carries it. */
+.change-review-card[data-decision="undo"]{opacity:1;}
 .change-review-card-head{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3);}
 .change-review-card-head strong{margin-inline-end:auto; font-size:var(--text-meta);}
 .change-review-card-head [aria-pressed="true"]{border-color:var(--accent); color:var(--accent-text);}
@@ -3336,3 +3338,203 @@ details.sg-panel-collapse > summary,
 .slide-thumb-move button,.calendar-more,.calendar-chip,
 .create-ed-bar .btn-sm,.sheet-formula{min-height:44px}
 .poster-layer-btn,.slide-thumb-move button{min-width:44px}}
+
+/* RAO-F: moved from eager style.css — Doctor checks, settings
+   sub-nav/custom sections and the appearance preset gallery
+   only render after sign-in + interaction, by which time this
+   sheet is media="all". Home rows/cards stay eager (landing).
+   Later overrides re-asserted after the bases so sheet order
+   cannot clobber them (sub-nav container wrap, 40px desktop
+   chip, preset phone grid). */
+.doctor-view { max-width: 900px; margin: 0 auto; padding: var(--space-4) var(--space-2) var(--space-16); }
+.doctor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-6); margin-bottom: var(--space-8); }
+.doc-checks { display: flex; flex-direction: column; gap: var(--space-5); }
+.doc-check { display: flex; align-items: flex-start; gap: var(--space-6); background: var(--surface-raised); border: 1px solid var(--border-soft); border-radius: var(--radius-sm); padding: var(--space-7) var(--space-8); }
+.doc-check > i { font-size: var(--text-title); margin-top: var(--space-1); }
+.doc-ic-ok { color: var(--success); }
+.doc-ic-warn { color: var(--warning); }
+.doc-ic-fail { color: var(--danger); }
+.doc-check-body { flex: 1; }
+.doc-check-head { display: flex; align-items: center; gap: var(--space-5); margin-bottom: var(--space-2); }
+.doc-check-detail { margin: 0; font-size: var(--text-meta); color: var(--text-secondary); line-height: 1.5; }
+.doc-pill { font-size: var(--text-xs); font-weight: 700; padding: var(--space-1) var(--space-4); border-radius:var(--radius-pill); }
+.doc-ok { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--success); }
+.doc-warn { background: color-mix(in srgb, var(--warning) 15%, transparent); color: var(--warning); }
+.doc-fail { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
+.doc-fix { flex-shrink: 0; }
+
+/* Settings sub-nav (Providers/General decomposition). */
+.sp-subnav{display:flex; gap:var(--space-3); flex-wrap:nowrap; overflow-x:auto;
+  scrollbar-width:thin; padding:var(--space-2) 0 var(--space-6);
+  border-bottom:1px solid var(--border-soft); margin-bottom:var(--space-6);}
+.sp-subnav-chip{flex:0 0 auto; border:1px solid var(--border-soft); cursor:pointer;
+  background:var(--surface-panel); color:var(--text-secondary);
+  font-size:var(--text-sm); font-weight:600; min-height:36px;
+  padding:var(--space-3) var(--space-7); border-radius:var(--radius-pill);}
+.sp-subnav-chip:hover{color:var(--text-primary);}
+.sp-subnav-chip.active{background:var(--accent); color:var(--on-accent); border-color:var(--accent);}
+.sp-subnav-chip:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px;}
+/* Custom sections read as panels inside decomposed categories. */
+.sp-list .sp-custom-section{background:var(--panel-bg); border:1px solid var(--panel-border);
+  border-radius:var(--panel-radius); box-shadow:var(--panel-shadow);
+  padding:var(--panel-pad); margin:0 0 var(--panel-gap); border-top:1px solid var(--panel-border);}
+
+/* Appearance preset gallery + quick mix. */
+.sg-preset-grid{display:grid; gap:var(--space-6); margin:0 0 var(--space-5);
+  grid-template-columns:repeat(auto-fill,minmax(150px,1fr));}
+.sg-preset-card{display:flex; flex-direction:column; align-items:flex-start; gap:var(--space-4);
+  background:var(--surface-raised); border:1px solid var(--panel-border);
+  border-radius:var(--radius-12); padding:var(--space-6); cursor:pointer;
+  color:var(--text-primary); font:inherit; text-align:left; min-height:44px;}
+.sg-preset-card:hover{border-color:var(--border-strong);}
+.sg-preset-card[aria-pressed="true"]{border-color:var(--accent);
+  box-shadow:0 0 0 1px var(--accent);}
+.sg-preset-card:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px;}
+.sg-preset-label{font-size:var(--text-sm); font-weight:600;}
+
+.sp-subnav-chip{min-height:40px;}
+@container (max-width:820px){
+.sp-subnav{flex-wrap:wrap;overflow-x:visible;}}
+@media (min-width:641px){
+@container (max-width:820px){
+.sp-subnav{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;
+  mask-image:linear-gradient(90deg,black calc(100% - 40px),transparent);}
+.sp-subnav-chip{padding-inline:var(--space-5);}
+.sp-subnav::-webkit-scrollbar{display:none;}}}
+@media (max-width:680px){
+.sg-preset-grid{grid-template-columns:repeat(2,1fr)}
+.sp-subnav-chip{min-height:44px}}
+/* RAO-F: segmented/lane/gallery/card/toolbar moved from
+   eager style.css (tool/settings surfaces only; the home
+   quick-note prompt row/box stays eager). Overrides that
+   used to win re-asserted after the bases. */
+/* Segmented mode switch (Media lane, quick mix, catalogue kinds). */
+.sg-segmented{display:inline-flex; gap:var(--space-1); padding:var(--space-1);
+  background:var(--surface-sunken); border:1px solid var(--border-soft);
+  /* FIX47-A: wrapped group reads as panel, not oval blob. */
+  border-radius:var(--radius-lg); flex-wrap:wrap;}
+.sg-segment{border:none; background:none; cursor:pointer; color:var(--text-secondary);
+  font-size:var(--text-sm); font-weight:600; padding:var(--space-3) var(--space-6);
+  border-radius:var(--radius-pill); min-height:36px;}
+.sg-segment:hover{color:var(--text-primary);}
+.sg-segment[aria-pressed="true"]{background:var(--surface-raised); color:var(--text-primary);
+  box-shadow:var(--shadow-1);}
+.sg-segment:focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px;}
+
+/* Prompt-first lane + gallery. */
+.sg-lane{display:flex; flex-direction:column; gap:var(--panel-gap);}
+.sg-lane > .sg-segmented{align-self:flex-start;}
+.sg-gallery,.sg-card-grid{display:grid; gap:var(--space-6);
+  grid-template-columns:repeat(auto-fill,minmax(240px,1fr));}
+.sg-gallery .sg-empty,.sg-card-grid .sg-empty{grid-column:1/-1;}
+.sg-card{background:var(--surface-raised); border:1px solid var(--panel-border);
+  border-radius:var(--radius-12); box-shadow:var(--panel-shadow);
+  padding:var(--space-7); display:flex; flex-direction:column; gap:var(--space-4);
+  min-width:0;}
+.sg-card-head{display:flex; align-items:center; justify-content:space-between;
+  gap:var(--space-4); color:var(--text-primary); font-size:var(--text-sm);}
+.sg-card-head strong{overflow-wrap:anywhere;}
+.sg-card-text{margin:0; color:var(--text-secondary); font-size:var(--text-sm);
+  display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden;}
+.sg-card-body{color:var(--text-secondary); font-size:var(--text-sm); overflow-wrap:anywhere;}
+.sg-card-body img,.sg-card-body audio{max-width:100%;}
+.sg-card-meta{display:grid; grid-template-columns:auto 1fr; gap:var(--space-2) var(--space-5);
+  margin:0; font-size:var(--text-meta);}
+.sg-card-meta dt{color:var(--text-tertiary); font-weight:600;}
+.sg-card-meta dd{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}
+.sg-card-foot{display:flex; align-items:center; gap:var(--space-4); flex-wrap:wrap;
+  margin-top:auto; padding-top:var(--space-3);}
+.sg-toolbar{display:flex; gap:var(--space-5); align-items:center; flex-wrap:wrap;
+  margin:0 0 var(--space-7);}
+
+.sg-segment{min-height:40px;min-width:40px}
+.design-control .sg-segment{min-height:40px}
+.sg-segment[aria-pressed="true"]{box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong))}
+.sg-card-text{display:block;-webkit-line-clamp:unset;line-clamp:unset;overflow:visible}
+.tool-tab-body .sg-card-text.sg-clamped{display:-webkit-box;-webkit-line-clamp:6;line-clamp:6;-webkit-box-orient:vertical;overflow:hidden}
+.tool-tab-body .sg-card-text.sg-clamped.sg-open{display:block;-webkit-line-clamp:unset;line-clamp:unset;overflow:visible}
+.sg-preset-grid{grid-template-columns:repeat(auto-fill,minmax(min(150px,100%),1fr))}
+@media (max-width:680px){
+.sg-gallery,.sg-card-grid{grid-template-columns:1fr}
+.sg-preset-grid{grid-template-columns:repeat(2,1fr)}
+.sg-segment{min-height:44px}}
+@media (pointer:coarse){
+.sg-segment,.design-control .sg-segment{min-height:44px}
+.sg-segment{min-width:44px}}
+/* RAO-F: coarse width/row floors the earlier rules missed
+   (wire-delete 28 wide, zoom 40 wide, email bulk-select
+   checkbox 20x20 standalone, composer More hint row 36).
+   Last, coarse only. */
+@media (pointer:coarse){
+.wf-canvas-editor .wf-edge-del{min-width:44px;width:44px}
+.wf-zoom .wf-zoom-btn{min-width:44px}
+.email-row-wrap input[type="checkbox"]{min-width:44px;min-height:44px;width:44px;height:44px}
+.composer-more>.settings-hint{min-height:44px}}
+
+
+/* RAO judge: moved from eager style.css — the notifications
+   panel, file preview and profile popup only open on a click
+   after sign-in, by which time this sheet is media="all".
+   The bell badge and profile row stay eager (landing).
+   Later style.css tail overrides re-asserted after the bases
+   so sheet order cannot clobber them. */
+/* OPT-7 (D-OPT7-6): notifications panel, on the profile-popup pattern. */
+.notifications-panel{animation:popIn var(--dur-fast) var(--ease); transform-origin:bottom left; position:fixed; z-index:var(--z-top); left:12px; bottom:132px; width:320px; max-width:calc(100vw - 24px);}
+.notifications-panel-card{
+  background:var(--surface-raised); border-radius:var(--radius-12); border:1px solid var(--border);
+  padding:var(--space-6); box-shadow:var(--shadow-2); max-height:min(480px, calc(100vh - 160px));
+  overflow-y:auto;
+}
+.notifications-panel-header{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-5);}
+.notifications-panel-header strong{flex:1; font-size:var(--text-sm); color:var(--text-primary);}
+/* FIN-5 (M-P53): inbox cross-link to briefing deliveries. */
+.notifications-panel-footer{margin:var(--space-6) 0 0; display:flex; flex-direction:column; gap:var(--space-5);}
+/* P4-A4 (F-P2-21): one visible line under each footer button. */
+.notif-action p{margin:var(--space-2) 0 0;}
+.notifications-panel [data-notifications-list]{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-5);}
+.notifications-panel [data-undo-list]{list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:var(--space-5);}
+.notifications-panel [data-undo-section]{margin-top:var(--space-6);}
+.notif-item{border-top:1px solid var(--border-soft); padding-top:var(--space-5);}
+.notif-item strong{display:block; font-size:var(--text-sm); color:var(--text-primary);}
+.notif-item p{margin:var(--space-1) 0 var(--space-5); font-size:var(--text-sm); color:var(--text-secondary); white-space:pre-wrap;}
+.notif-item.notif-unread strong::after{content:" • unread"; color:var(--accent-text); font-weight:600;}
+/* OPT-7 (D-OPT7-1): rendered file previews. */
+.file-preview-frame{width:100%; height:480px; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-surface);}
+.file-preview-image{max-width:100%; height:auto; border:1px solid var(--border); border-radius:var(--radius-sm);}
+
+/* ===== Profile Popup ===== */
+.profile-popup{position:fixed; z-index:var(--z-top); width:232px; display:none;}
+.profile-popup.show{animation:popIn var(--dur-fast) var(--ease); transform-origin:bottom left;}
+.profile-popup.show{display:block;}
+.profile-popup-card{
+  background:var(--surface-raised); border-radius:var(--radius-12); border:1px solid var(--border);
+  width:232px; padding:var(--space-6); box-shadow:var(--shadow-2);
+}
+.profile-popup-header{display:flex; align-items:center; gap:var(--space-5); margin-bottom:var(--space-5); padding:var(--space-1) var(--space-1) var(--space-5); border-bottom:1px solid var(--border-soft);}
+.profile-popup-header .profile-avatar{width:32px; height:32px; font-size:var(--text-sm);}
+/* D-POL-2 (R-24b): name/workspace stack, text truncates. */
+.profile-popup-header>div:last-child{min-width:0; flex:1;}
+.profile-popup-name{display:block; font-size:var(--text-sm); font-weight:600; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.profile-popup-email{display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;}
+.profile-popup-email{font-size:var(--text-xs); color:var(--text-tertiary);}
+.profile-popup-item{
+  display:flex; align-items:center; gap:var(--space-5); padding:var(--space-4) var(--space-5); background:transparent; border:none;
+  width:100%; text-align:left; font-size:var(--text-meta); color:var(--text-primary); cursor:pointer;
+  border-radius:var(--radius-sm); margin:var(--space-px) 0; transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.profile-popup-item:hover{background:var(--bg-hover);}
+.profile-popup-item i{width:16px; text-align:center; color:var(--text-tertiary); font-size:var(--text-meta);}
+.profile-popup-item.logout-btn{color:var(--danger); font-weight:600;}
+.profile-popup-item.logout-btn:hover{background:var(--danger-soft);}
+.profile-popup-item.logout-btn i{color:var(--danger);}
+.profile-popup-divider{height:1px; background:var(--border-soft); margin:var(--space-4) 0;}
+
+.profile-popup,.profile-popup-card{width:min(260px,calc(100vw - 20px))}
+.profile-popup-card{padding:var(--space-4);border-radius:var(--radius-md)}
+.profile-popup-header{gap:var(--space-6);margin-bottom:var(--space-3);padding:var(--space-5) var(--space-5) var(--space-6)}
+.profile-popup-header .profile-avatar{width:36px;height:36px}
+.profile-popup-name{font-size:var(--text-body)}
+.profile-popup-email{font-size:var(--text-meta)}
+.profile-popup-item{min-height:36px;gap:var(--space-6);padding:var(--space-4) var(--space-5);font-size:var(--text-sm);margin:0}
+.profile-popup-divider{margin:var(--space-3) var(--space-5)}
+@media (pointer:coarse){.profile-popup-item{min-height:44px}}

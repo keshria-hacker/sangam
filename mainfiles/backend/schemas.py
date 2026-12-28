@@ -533,10 +533,14 @@ def clean_username_paste(value: str) -> str:
     still refuses in the same plain words.
     """
     import re
+    import unicodedata
 
+    # RAO judge: fullwidth letters from a phone keyboard are
+    # the same username (NFKC), like fullwidth digits in codes.
+    text = unicodedata.normalize("NFKC", value or "")
     text = re.sub("[\u200b-\u200d\ufeff\u2060\u00ad"
                   "\u200e\u200f\u202a-\u202e\u2066-\u2069]",
-                  "", value or "").strip()
+                  "", text).strip()
     # RAK-B: the label copied with the name from a note
     # ("Username: beginner" / "username=beginner" / "Your
     # username is beginner") refused with a format message.
@@ -544,27 +548,46 @@ def clean_username_paste(value: str) -> str:
     # RAN-B: list lines, a bold chat label and a dash label
     # ("username - beginner") are the same paste shape.
     # RAN judge: a quote marker ("> beginner") is paste too.
-    text = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+", "", text)
-    text = re.sub(r"^\*\*(.+?)\*\*\s*", r"\1 ", text,
-                  flags=re.DOTALL)
+    # RAO-B: heading/checkbox/emoji-bullet lines and an
+    # italic/underscore-bold label are the same paste shape.
+    text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
+                  r"|[-*+•·→➜>]|\d+[.)]"
+                  r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
+                  "", text)
+    text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
+                  r"\1 ", text, flags=re.DOTALL)
     text = re.sub(
         # RAN judge: "My username is …" and an "ID: …" label
         # copied from a note are the same known label shapes.
         r"^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id"
         r"|login|account|handle|id)\s*"
-        r"(?:is\s+|[:=]\s*|\s+-\s+)", "", text, flags=re.IGNORECASE)
+        # RAO-B: a fullwidth colon or en/em dash label too.
+        r"(?:is\s+|[:=：]\s*|\s+[-–—]\s+)", "", text,
+        flags=re.IGNORECASE)
     pairs = {'"': '"', "'": "'", "`": "`",
              "\u201c": "\u201d", "\u2018": "\u2019",
              # RAI judge: bracket/bold wrapping from a chat
              # message cleans like quote wrapping — the
              # username alphabet contains none of them.
-             "(": ")", "[": "]", "{": "}", "<": ">"}
+             "(": ")", "[": "]", "{": "}", "<": ">",
+             # RAO-B: guillemet / CJK bracket wrapping.
+             "«": "»", "【": "】"}
     while len(text) >= 2:
-        if len(text) >= 4 and text.startswith("**") \
-                and text.endswith("**"):
+        if len(text) >= 4 and text[:2] in ("**", "~~", "==") \
+                and text.endswith(text[:2]):
+            # RAO judge: strikethrough/highlight wrapping.
             text = text[2:-2].strip()
         elif pairs.get(text[0]) == text[-1]:
             text = text[1:-1].strip()
+        elif text[0] in "([{<" and text.count(text[0]) > \
+                text.count(pairs[text[0]]):
+            # RAO judge: an unmatched opening bracket glued on
+            # by a sentence copy is wrapping, not the name.
+            text = text[1:].strip()
+        elif text[-1] in ")]}>" and text.count(text[-1]) > \
+                sum(text.count(o) for o, c in pairs.items()
+                    if c == text[-1]):
+            text = text[:-1].strip()
         else:
             break
     # RAJ-B: sentence punctuation glued to a copied username
@@ -580,7 +603,7 @@ def clean_username_paste(value: str) -> str:
         text = text[1:]
     # RAN judge: a bold whole name ("**beginner**") left a
     # trailing space from the bold-label step above.
-    return text.strip(" .,;:!?")
+    return text.strip(" .,;:!?…。")
 
 
 class AuthCredentialsIn(BaseModel):

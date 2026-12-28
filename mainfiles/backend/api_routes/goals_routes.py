@@ -315,16 +315,41 @@ async def update_goal(
 ):
     await _goal_guards(request, set())
     row = await _get_goal(db, user.id, goal_id)
-    if payload.title is not None:
-        row.title = _clean_title(payload.title, "goal")
+    # Clean every value before changing anything, so a refusal
+    # leaves the goal exactly as it was.
+    title = _clean_title(payload.title, "goal") \
+        if payload.title is not None else None
+    status = _clean_status(
+        payload.status, GOAL_STATUSES, _GOAL_STATUS_WORDS, "goal") \
+        if payload.status is not None else None
+    # RAO-E: an edit journals its undo like the delete beside
+    # it (and life/calendar/automation/draft edits) — a mistyped
+    # goal edit was permanent. No change, no journal entry.
+    from ..undo_journal import (
+        goal_snapshot, journal_add, state_fingerprint)
+    previous = goal_snapshot(row)
+    if title is not None:
+        row.title = title
     if payload.description is not None:
         row.description = payload.description
-    if payload.status is not None:
-        set_goal_status(row, _clean_status(
-            payload.status, GOAL_STATUSES, _GOAL_STATUS_WORDS, "goal"))
+    if status is not None:
+        set_goal_status(row, status)
+    journal_entry = None
+    if goal_snapshot(row) != previous:
+        journal_entry = await journal_add(
+            db, user.id, action="edit_goal", surface="home",
+            label=f"Edited goal '{previous['title']}'",
+            inverse_kind="goal_restore",
+            payload={"mode": "edit", "goal": previous,
+                     "after_fingerprint": state_fingerprint(
+                         goal_snapshot(row))},
+            actor="user")
     await db.commit()
     await db.refresh(row)
-    return goal_out(row)
+    out = goal_out(row)
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 class TaskIn(BaseModel):
@@ -499,24 +524,51 @@ async def update_task(
     await _goal_guards(request, set())
     row = await _get_task(db, user.id, task_id)
     _check_work_ref(_clean_optional(payload.work_ref_type))
-    if payload.title is not None:
-        row.title = _clean_title(payload.title, "task")
+    # Clean every value before changing anything, so a refusal
+    # leaves the task exactly as it was.
+    title = _clean_title(payload.title, "task") \
+        if payload.title is not None else None
+    status = _clean_status(
+        payload.status, TASK_STATUSES, _TASK_STATUS_WORDS, "task") \
+        if payload.status is not None else None
+    priority = _clean_priority(payload.priority) \
+        if payload.priority is not None else None
+    # RAO-E: an edit journals its undo like the delete beside
+    # it — a mistyped task edit was permanent. No change, no
+    # journal entry.
+    from ..undo_journal import (
+        journal_add, state_fingerprint, task_snapshot)
+    previous = task_snapshot(row)
+    if title is not None:
+        row.title = title
     if payload.description is not None:
         row.description = payload.description
-    if payload.status is not None:
-        set_task_status(row, _clean_status(
-            payload.status, TASK_STATUSES, _TASK_STATUS_WORDS, "task"))
-    if payload.priority is not None:
-        row.priority = _clean_priority(payload.priority)
+    if status is not None:
+        set_task_status(row, status)
+    if priority is not None:
+        row.priority = priority
     if payload.assignee_team is not None:
         row.assignee_team = _clean_optional(payload.assignee_team)
     if payload.work_ref_type is not None:
         row.work_ref_type = _clean_optional(payload.work_ref_type)
     if payload.work_ref_id is not None:
         row.work_ref_id = _clean_optional(payload.work_ref_id)
+    journal_entry = None
+    if task_snapshot(row) != previous:
+        journal_entry = await journal_add(
+            db, user.id, action="edit_task", surface="home",
+            label=f"Edited task '{previous['title']}'",
+            inverse_kind="task_restore",
+            payload={"mode": "edit", "task": previous,
+                     "after_fingerprint": state_fingerprint(
+                         task_snapshot(row))},
+            actor="user")
     await db.commit()
     await db.refresh(row)
-    return task_out(row)
+    out = task_out(row)
+    if journal_entry is not None:
+        out["undo_journal_id"] = journal_entry.id
+    return out
 
 
 # P10-AGENT: owner-scoped deletes so agent-created goals/tasks have a

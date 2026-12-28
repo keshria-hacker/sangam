@@ -83,14 +83,19 @@ export function cleanFolderPathInput(raw) {
   // never widened.
   const fullish = (text) => looksLikeFullPath(text)
     || text.startsWith('$');
+  // RAO-B: an italic/underscore-bold folder label mirrors the
+  // server; the label step below still needs a full path.
+  path = path.replace(
+    /^(?:\*\*|__|\*)((?:folder(?:\s+path)?|path|directory|dir|location)\s*[:=：]?)(?:\*\*|__|\*)\s*/i,
+    '$1 ');
   for (const shape of [
     // RAN judge: mirror the server — quote marker and a
     // "Location: /path" label; a full path must follow.
-    /^(?:[-*+•·→➜>]|\d+[.)])\s+(.+)$/s,
-    /^your\s+(?:folder|directory|path)\s+is\s+(.+)$/is,
+    /^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+(.+)$/su,
+    /^(?:your|my)\s+(?:folder|directory|path)\s+is\s+(.+)$/is,
     /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
     /^cd\s+(.+)$/is,
-    /^(?:path|folder|directory|dir|location)\s*[:=]\s*(.+)$/is,
+    /^(?:folder\s+path|path|folder|directory|dir|location)(?:\s*[:=：]\s*|\s+[-–—]\s+)(.+)$/is,
   ]) {
     const match = path.match(shape);
     if (match) {
@@ -117,8 +122,9 @@ export function cleanFolderPathInput(raw) {
           && QUOTE_PAIRS[stripped[0]] === stripped[stripped.length - 1]) {
         stripped = stripped.slice(1, -1).trim();
       }
-      for (const [op, cl] of [['**', '**'], ['<', '>'],
-          ['(', ')'], ['[', ']']]) {
+      for (const [op, cl] of [['**', '**'], ['__', '__'],
+          ['<', '>'], ['(', ')'], ['[', ']'], ['«', '»'],
+          ['【', '】']]) {
         if (stripped.length > op.length + cl.length
             && stripped.startsWith(op) && stripped.endsWith(cl)) {
           stripped = stripped.slice(op.length, -cl.length).trim();
@@ -135,8 +141,9 @@ export function cleanFolderPathInput(raw) {
     while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {
       path = path.slice(1, -1).trim();
     }
-    for (const [opener, closer] of [['**', '**'], ['<', '>'],
-        ['(', ')'], ['[', ']']]) {
+    for (const [opener, closer] of [['**', '**'], ['__', '__'],
+        ['<', '>'], ['(', ')'], ['[', ']'], ['«', '»'],
+        ['【', '】']]) {
       if (path.length > opener.length + closer.length
           && path.startsWith(opener) && path.endsWith(closer)) {
         const inner = path.slice(opener.length, -closer.length).trim();

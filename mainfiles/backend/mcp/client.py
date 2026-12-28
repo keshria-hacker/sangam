@@ -126,7 +126,27 @@ _LABELLED_SECRET_RE = re.compile(
     # sentence spelling "password is x" rode whole; the
     # Token/ApiKey auth schemes leaked beside Bearer/Basic.
     r"x-api-key|otp|pin|cvv|auth|"
-    r"aws[_-]?secret[_-]?access[_-]?key)"
+    r"aws[_-]?secret[_-]?access[_-]?key|"
+    # RAO-A: the space spelling (api key), provider-key,
+    # identity/financial and key-material labels rode whole
+    # beside api_key/passport; guides with no colon/value
+    # shape stay readable.
+    r"api key|stripe key|sendgrid key|openai key|"
+    r"anthropic key|credit card|card number|ssn|"
+    r"social security|tax id|national id|aadhaar|"
+    r"pan number|voter id|maiden name|wallet key|"
+    r"signing key|encryption key|master key|root key|"
+    r"admin key|service account key|firebase key|totp|"
+    # RAO judge: code/key/identity/bank labels in space
+    # spelling rode whole beside totp/ssn; guides with no
+    # colon/value shape stay readable.
+    r"totp code|ssh key|secret key|access key|"
+    r"verification code|reset code|unlock code|"
+    r"activation code|sim code|esim code|security code|"
+    r"card expiry|ein|employer id|passport number|"
+    r"driving licence|driving license|bank account|"
+    r"account number|swift code|ifsc|iban|"
+    r"wallet address|seed|passphrase)"
     r"(\s*[:=]\s*|\s+is\s+)"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
@@ -456,7 +476,36 @@ class MCPClient:
                         # redirect code the same way.
                         "VIRTUAL_ENV", "JAVA_HOME", "MAVEN_OPTS",
                         "GRADLE_OPTS", "RUSTFLAGS", "CFLAGS",
-                        "PERL5LIB", "RUBYLIB"}
+                        "PERL5LIB", "RUBYLIB",
+                        # RAO-A: sbt/ant/catalina opts, JDK/JRE
+                        # homes and credential-store/agent
+                        # pointers redirect code/credentials
+                        # the same way.
+                        "SBT_OPTS", "ANT_OPTS", "CATALINA_OPTS",
+                        "JDK_HOME", "JRE_HOME", "XAUTHORITY",
+                        "SSH_AUTH_SOCK", "GNUPGHOME",
+                        "DOCKER_CONFIG",
+                        "ANSIBLE_VAULT_PASSWORD_FILE",
+                        "GOOGLE_APPLICATION_CREDENTIALS",
+                        # RAO judge: php/dotnet/kerberos/SSL-
+                        # keylog/curl/wget/package/cloud/IaC
+                        # config and askpass/agent pointers
+                        # redirect code/credentials the same.
+                        "PHP_INI_SCAN_DIR",
+                        "DOTNET_STARTUP_HOOKS", "KRB5_CONFIG",
+                        "SSLKEYLOGFILE", "CURL_HOME", "WGETRC",
+                        "NPM_CONFIG_USERCONFIG",
+                        "YARN_RC_FILENAME", "PIP_CONFIG_FILE",
+                        "AWS_CONFIG_FILE",
+                        "AWS_SHARED_CREDENTIALS_FILE",
+                        "AZURE_CONFIG_DIR", "HELM_HOME",
+                        "MINIKUBE_HOME", "VAULT_ADDR",
+                        "CONSUL_HTTP_ADDR", "NOMAD_ADDR",
+                        "TF_CLI_CONFIG_FILE", "PULUMI_HOME",
+                        "ANSIBLE_CONFIG", "DOCKER_TLS_VERIFY",
+                        "DOCKER_CERT_PATH", "SSH_ASKPASS",
+                        "SUDO_ASKPASS", "GPG_AGENT_INFO",
+                        "SSH_AGENT_PID"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -585,7 +634,41 @@ class MCPClient:
                         "iban", "private", "pwd", "passphrase",
                         "sessionid",
                         # RAN judge: dob keys leak like ssn.
-                        "dob", "date_of_birth"}:
+                        "dob", "date_of_birth",
+                        # RAO-A: joined spellings and identity/
+                        # financial/provider credential keys
+                        # leak like the rest.
+                        "accesstoken", "authtoken", "privatekey",
+                        "clientsecret", "cookies", "csrf",
+                        "xsrf", "mfa", "2fa", "social_security",
+                        "passport", "drivers_license",
+                        "license_key", "credit_card", "cvc",
+                        "swift", "routing_number",
+                        "account_number", "bank_account",
+                        "tax_id", "ein", "vat_number",
+                        "national_id", "aadhaar", "pan_number",
+                        "voter_id", "birth_date", "maiden_name",
+                        "security_answer", "backup_code",
+                        "seed_phrase", "wallet_key",
+                        "signing_key", "encryption_key",
+                        "master_key", "root_key", "admin_key",
+                        "service_account_key", "firebase_key",
+                        "aws_secret", "azure_secret", "gcp_key",
+                        "github_token", "gitlab_token",
+                        "npm_token", "pypi_token",
+                        "docker_token", "kube_token",
+                        "vault_token", "consul_token",
+                        "nomad_token", "terraform_token",
+                        "pulumi_token", "stripe_key",
+                        "twilio_token", "sendgrid_key",
+                        "openai_key", "anthropic_key"} \
+                    or any(k.endswith((
+                        "_secret", "_password", "_passwd",
+                        "_code", "_key", "_token", "_pin",
+                        "_cvv", "_cvc"))
+                        or k in {"expiry_date", "card_expiry",
+                                 "backup_codes", "public_key"}
+                        for k in _query_keys):
                 raise ValueError(
                     "MCP url must be an http or https address")
         if forward_identity is not None and (

@@ -1,6 +1,128 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AN seam complete, local only, no
+Updated 2026-12-28 (Round AO seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c
+untouched -- A controller/agent/MCP/model/file floors;
+B beginner paste/caps/Back/draft/settings words; C
+defensive preview/scrub/robots/fix-verify/paired/tracker/
+SSRF; D create stale/download honesty; E briefing/IST/
+undo; F 44px/AA/settings words/colour-vision/CSS
+deferred; judge 10 fresh breaks fixed failing-first,
+reads ordinary. Seam evidence final tree: RAO A-F+judge
+56 passed isolated, browser release exact CI EXIT 0
+562 PASS, PoC changed-files PASS no new HIGH (72 files,
+2 baseline), secret grep 0, first-load 422,667/455,000
+B gz (32,333 headroom, budget unchanged). Residuals:
+rai-d/raj-c/ral-a/ral-b/ram-c blocked pending owner yes;
+Windows GUI/controller, live provider/mailbox/media/mic,
+real phone/screen-reader, owner laptop, CI green
+post-push; gate not passed, not perfect.
+
+Round AO independent judge (2026-12-28, local `rao/judge`,
+base merged seam 8bb1b1a00 lanes A-F; no file/push/merge;
+blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched): fresh
+variants fixed failing-first — dynamic/label/refusal/shell/
+code floors (loan/debt/unlock/root/nominee/KYC/cheque/SIP,
+ManageEngine/SolarWinds/Keychain/Duo/YubiKey/Trezor/Kite/
+Groww/YONO, scoop uninstall, bare ORM save), MCP junk keys/
+env/display, paired/PAT eval-case+proposal doors, secret
+files + Auto local/needs, beginner paste (fullwidth/~~/==/
+unmatched brackets, BOM pair code, gateway "Base URL ="),
+forgot Back keeps corrected username, tracker hosts,
+fix-verify line words, SSRF 2001::/23, design draft
+keep-failure said, briefing plain section spellings,
+settings beginner words; reads/views/guides ordinary.
+test_rao_judge 10 failed-first then passed; judge+lanes
+60, pin files 106, docs-drift/p51b110 12 passed isolated.
+Notifications/profile-popup/file-preview CSS deferred;
+first-load 422,667/455,000 B gz (32,333 headroom, budget
+unchanged; merged 423,328, duplicate impossible pins
+replaced), given-entries pin/docs truth 125. Details in
+CHANGELOG. Gate not passed, not perfect.
+Round AO lane A (2026-12-28, local `rao/a`, base RAN seam
+4c31cbe0d; no file/push/merge; blocked rai-d/raj-c/ral-a/
+ral-b/ram-c untouched): controller/agent/browser/MCP/
+model/file safety fresh variants fixed failing-first
+(address/beneficiary/retirement/insurance/domain/face/
+location/returns/warranty/camera/video/bot/badge/IP/
+auction/trading/HR/legal/property/escrow/SSO/certificate/
+device/volume dynamic + joined, shell/code spellings,
+label alignment, remote-management/password-vault refusal,
+MCP keys/env/display, PAT automation/workflow/eval-suite
+delete refused, restore indexing opt-ins, secret stores,
+Auto local/needs); test_rao_a 9 passed, neighbours 149
+passed isolated in total. Details in CHANGELOG. Gate not
+passed, not perfect.
+Round AO lane B (2026-12-28, local `rao/b`, base RAN seam
+4c31cbe0d; no file/push/merge): beginner fresh variants —
+fullwidth/dash/heading/checkbox/italic/guillemet/CJK/
+ellipsis/emoji paste shapes across login/setup/folder/
+codes with page mirrors, labelled-paste input caps, forgot
+Back keeps typed username, draft caps keep newest valid,
+settings no-money/offline/username words. test_rao_b 7
+passed isolated; neighbours in CHANGELOG. First-load
+423,581/455,000 B gz. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AO lane E, local `rao/e`, base
+`4c31cbe0d`, unmerged, no file/push/merge; blocked
+sangam-rai-d/raj-c/ral-a/ral-b/ram-c untouched):
+life/email/calendar/automations/goals/habits — briefing
+sections plain spellings stored plainly, brief timezone
+spellings + empty=default, life month money stops at the
+IST month end, goal/task edits journal undo
+(fingerprint-guarded), spaces on habit day/today/repeat
+freq read as that choice; born-off/undo-OFF/never-auto-send
+re-checked. test_rao_e 5 failed-first then 6 passed
+isolated; neighbours 45 passed + 1 pre-existing stale docs
+pin (125 given entries vs pin 122). Details in CHANGELOG.
+Gate not passed, not perfect.
+Round AO lane F (2026-12-28, local `rao/f`, base RAN seam
+4c31cbe0d; no file/push/merge; blocked rai-d/raj-c/ral-a/
+ral-b/ram-c untouched): coarse width floors (wire-delete/
+zoom/email checkbox/composer-More hint 44px), undo-card
+opacity AA, settings beginner plain words, colour-vision
+bg/rgb/hljs eager + flipped code-block full palette,
+Doctor/sub-nav/preset/segmented/lane/gallery/card/toolbar
+CSS deferred (home + quick-note prompt eager);
+test_rao_f 6 failed-first then passed, lane+prior-F+pins
+165 passed isolated, settings/a11y neighbours 62 passed
++ 4 pre-existing on base, first-load 422,808/455,000 B gz
+(32,192 headroom, budget unchanged). Details in
+CHANGELOG. Gate not passed, not perfect.
+
+Updated 2026-12-28 (Round AO lane C, local `rao/c`, base
+4c31cbe0d; no file/push/merge; blocked sangam-rai-d/raj-c/
+sangam-ral-a/ral-b/sangam-ram-c untouched): defensive only
+— approval preview unwraps [url]/*url*/_url_/~url~/[[url]]/
+**[url]**/image-markdown destinations and redacts ein/
+esim/sim-code/employer-id; fill plan hides ein, unlock/
+activation/esim/sim codes and decryption-key; batch read
+no longer merges repeated-query-key order or ;path-param
+pages and keys numeric/expanded IP hosts with their plain
+spelling; fix-verify accepts */_/~ wraps, unmatched open
+brackets and :10-20 ranges; paired phone cannot add eval
+cases/proposals; tracker hosts parsely/optimizely/
+crazyegg/inspectlet/luckyorange/rollbar/airbrake/marketo/
+pardot/contentsquare/smartlook/abtasty/kameleoon blocked;
+SSRF driver refuses 2001:5::/32 like Python. test_rao_c 9
+passed, lane-C neighbours 78 passed isolated. Gate not
+passed, not perfect.
+
+Updated 2026-12-28 (Round AO lane D complete, local
+`rao/d` only, base `4c31cbe0d`, no file/push/merge;
+blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched: create
+journeys fresh variants -- writing stale-after-result,
+data download dataset name, motion download earlier
+scene + steps keep warning, diagram export earlier name,
+poster keep-failure said, research running double-check
+named, studio generation earlier words/picks + download
+said, slide picture on left slide named. test_rao_d 9
+failed-first then passed; neighbours 118 passed, 4
+skipped isolated (/dev/shm/rao-d); first-load unchanged
+423,061/455,000 B gz. Details in CHANGELOG. Gate not
+passed, not perfect.)
+
+Round AN seam complete (2026-12-28, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c
 untouched -- A controller/agent/MCP/model/file floors;

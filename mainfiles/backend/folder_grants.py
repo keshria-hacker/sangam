@@ -124,8 +124,17 @@ def clean_folder_path_input(raw: Any) -> str:
     # is never widened.
     # RAN judge: a quote marker ("> /path") is the same list
     # shape; a full path must still follow.
-    for _shape in (r"^(?:[-*+•·→➜>]|\d+[.)])\s+(.+)$",
-                   r"^your\s+(?:folder|directory|path)\s+is\s+(.+)$",
+    # RAO-B: heading/checkbox/emoji-bullet lines, "My folder
+    # is ..." — only when a full path follows, as before.
+    text = re.sub(
+        r"^(?:\*\*|__|\*)((?:folder(?:\s+path)?|path|directory"
+        r"|dir|location)\s*[:=：]?)(?:\*\*|__|\*)\s*",
+        r"\1 ", text, flags=re.IGNORECASE)
+    for _shape in (r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
+                   r"|[-*+•·→➜>]|\d+[.)]"
+                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+(.+)$",
+                   r"^(?:your|my)\s+(?:folder|directory|path)"
+                   r"\s+is\s+(.+)$",
                    r"^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH"
                    r"\s*=\s*(.+)$"):
         _match = re.match(_shape, text,
@@ -153,7 +162,8 @@ def clean_folder_path_input(raw: Any) -> str:
     label = re.match(
         # RAN judge: a "Location: /path" label copied from a
         # file manager/note; a full path must still follow.
-        r"^(?:path|folder|directory|dir|location)\s*[:=]\s*(.+)$",
+        r"^(?:folder\s+path|path|folder|directory|dir|location)"
+        r"(?:\s*[:=：]\s*|\s+[-–—]\s+)(.+)$",
         text, re.IGNORECASE | re.DOTALL)
     if label:
         inner = label.group(1).strip()
@@ -180,8 +190,9 @@ def clean_folder_path_input(raw: Any) -> str:
         while len(text) >= 2 and \
                 _QUOTE_PAIRS.get(text[0]) == text[-1]:
             text = text[1:-1].strip()
-        for opener, closer in (("**", "**"), ("<", ">"),
-                               ("(", ")"), ("[", "]")):
+        for opener, closer in (("**", "**"), ("__", "__"),
+                               ("<", ">"), ("(", ")"), ("[", "]"),
+                               ("«", "»"), ("【", "】")):
             if len(text) > len(opener) + len(closer) \
                     and text.startswith(opener) \
                     and text.endswith(closer):
@@ -195,8 +206,10 @@ def clean_folder_path_input(raw: Any) -> str:
                             _QUOTE_PAIRS.get(stripped[0]) == \
                             stripped[-1]:
                         stripped = stripped[1:-1].strip()
-                    for op2, cl2 in (("**", "**"), ("<", ">"),
-                                     ("(", ")"), ("[", "]")):
+                    for op2, cl2 in (("**", "**"), ("__", "__"),
+                                     ("<", ">"), ("(", ")"),
+                                     ("[", "]"), ("«", "»"),
+                                     ("【", "】")):
                         if len(stripped) > len(op2) + len(cl2) \
                                 and stripped.startswith(op2) \
                                 and stripped.endswith(cl2):

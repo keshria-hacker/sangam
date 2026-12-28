@@ -2099,6 +2099,25 @@ def is_secret_file_path(path: str) -> bool:
                 and name == "passphrase")
             or (lowered[-2] == ".kopia"
                 and name == "repository.config")
+            # RAO-A: consul/nomad/etcd/redis/snowflake/dbt/
+            # airflow/dagster/twilio/square credential stores
+            # by location, like .docker/config.json.
+            or (lowered[-2] == ".consul" and name == "acl_token")
+            or (lowered[-2] == ".nomad" and name == "token")
+            or (lowered[-2] == "snap" and name == "db"
+                and ".etcd" in lowered[:-1])
+            or (lowered[-2] == ".redis" and name == "redis.conf")
+            or (lowered[-2] == ".snowflake"
+                and name == "config.toml")
+            or (lowered[-2] == ".dbt" and name == "profiles.yml")
+            or (lowered[-2] == ".airflow"
+                and name == "airflow.cfg")
+            or (lowered[-2] == ".dagster"
+                and name == "dagster.yaml")
+            or (lowered[-2] == ".twilio"
+                and name == "auth_token")
+            or (lowered[-2] == ".square"
+                and name == "access_token")
             # RAI judge: cloud/CLI credential configs by
             # location, like gh hosts.yml.
             or lowered[-2] in (".oci", ".supabase")
@@ -2173,6 +2192,40 @@ def is_secret_file_path(path: str) -> bool:
                  "tokens.txt", "auth.txt", "session.txt",
                  "cookie.txt", ".rclone.conf",
                  "ansible-vault.txt",
+                 # RAO-A: yarn/pnpm/bun configs, mongo/psql/
+                 # sqlite/duckdb rc files, service-account/
+                 # gcp keys, credential JSON stores, keychain/
+                 # keyring/vault/authenticator stores, saml/
+                 # oidc/oauth records and token text files are
+                 # credential material by exact name; guides
+                 # beside them stay readable.
+                 ".yarnrc.yml", ".pnpmrc", ".bunfig.toml",
+                 ".mongorc.js", ".psqlrc", ".sqliterc",
+                 ".duckdbrc", "service-account-key.json",
+                 "gcp-key.json", "cookie.json", "cookies.json",
+                 "passwd.json", "pwd.json", "otp.json",
+                 "2fa.json", "recovery.json", "keychain.db",
+                 "keyring.db", "gnome-keyring.db", "kwallet.kwl",
+                 "1password.agilekeychain", "lastpass.db",
+                 "bitwarden.json", "authy.json",
+                 "google-authenticator.json",
+                 "microsoft-authenticator.json", "duo.json",
+                 "okta.json", "onelogin.json", "ping.json",
+                 "saml.xml", "saml-metadata.xml", "oidc.json",
+                 "oauth.json", "jwt.txt", "bearer.txt",
+                 "access-token.txt", "refresh-token.txt",
+                 "id-token.txt", "session-token.txt",
+                 "csrf-token.txt", "xsrf-token.txt",
+                 # RAO judge: passphrase, ansible-vault,
+                 # htpasswd/shadow/passwd and authenticator
+                 # backup are credential material by name.
+                 "passphrase.txt", "ansible-vault.yml",
+                 "ansible-vault.yaml", ".vault-pass",
+                 "htpasswd", ".htpasswd", "shadow", "passwd",
+                 "authenticator-backup.json") or \
+        name.endswith(("-keys.txt", "-key.txt", "-token.txt",
+                       "_keys.txt", "_key.txt", "_token.txt")) or \
+        name in (
                  # RAN judge: a whole backup/database file
                  # carries every secret inside it.
                  "backup.zip", "database.sqlite") or \

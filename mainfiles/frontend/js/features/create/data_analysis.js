@@ -339,8 +339,8 @@ export async function renderDataSection(container) {
     // run was gone or the sign-in had ended. Fetch it here so
     // a failure is plain words and nothing is downloaded; the
     // href stays for right-click / open-in-new-tab.
-    for (const [id, fallback] of [['#daReportLink', 'analysis-report.md'],
-      ['#daDatasetLink', 'analysis-dataset.csv']]) {
+    for (const [id, suffix] of [['#daReportLink', '-report.md'],
+      ['#daDatasetLink', '.csv']]) {
       const link = $(id);
       if (!link) continue;
       link.addEventListener('click', async (event) => {
@@ -360,9 +360,15 @@ export async function renderDataSection(container) {
           if (blob.size === 0) {
             throw new Error('The download came back empty, so nothing was downloaded. Run the analysis again.');
           }
-          const disposition = res.headers.get('Content-Disposition') || '';
-          const name = disposition.match(/filename="?([^";]+)"?/)?.[1]
-            || fallback;
+          // RAO-D: the server names these analysis-<run-id>, so
+          // two datasets' files landed indistinguishable beside
+          // the name the person typed. Carry that name (own
+          // letters kept, like the poster/diagram downloads).
+          const base = String(runDatasetName || 'analysis').trim()
+            .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+            .replace(/^-+|-+$/g, '').slice(0, 80)
+            .replace(/-+$/, '') || 'analysis';
+          const name = `${base}${suffix}`;
           const { downloadBlob } = await import('../../shared/downloads.js');
           downloadBlob(blob, name);
           showToast({ type: 'success', title: `Downloaded ${name}`,

@@ -480,10 +480,15 @@ export async function renderPosterSection(bodyEl) {
     }
     setWorkspaceDraftStatus(bodyEl, dirty,
       { warnOnUnload: dirty && !kept });
+    // RAO-D: storage refusing the draft (full/unavailable)
+    // showed plain "Unsaved changes", unlike too-large beside
+    // it — the page then vanished on reload unnamed.
     const keptNote = kept ? ' — kept on this device'
       : tooLarge
         ? ' — too large to keep on this device, save before you leave'
-        : '';
+        : dirty
+          ? ' — could not be kept on this device, save before you leave'
+          : '';
     saveState.textContent = artifactId
       ? (dirty ? `Unsaved changes${keptNote}` : `Saved · version ${version}`)
       : (dirty ? `Not saved yet${keptNote}` : '');

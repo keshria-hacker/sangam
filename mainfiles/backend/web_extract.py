@@ -7680,6 +7680,30 @@ def _canonical_host_port(url: str) -> tuple[str, int | None]:
         from urllib.parse import unquote as _unquote
 
         host = _unquote(host).lower().rstrip(".")
+    # RAO-C: numeric IPv4 spellings (0x08080808, 134744072)
+    # and expanded/mapped IPv6 spellings keyed a different
+    # gate/robots cache/page from the dotted/compressed
+    # spelling of the same host — read in parallel past
+    # Crawl-delay and fetched twice.
+    if ":" in host:
+        import ipaddress as _ipaddress
+
+        try:
+            _addr = _ipaddress.IPv6Address(host)
+            host = (str(_addr.ipv4_mapped)
+                    if _addr.ipv4_mapped is not None
+                    else _addr.compressed)
+        except ValueError:
+            pass
+    elif host and re.fullmatch(
+            r"(0[xX][0-9a-fA-F]+|\d+)"
+            r"(\.(0[xX][0-9a-fA-F]+|\d+)){0,3}", host):
+        import socket as _socket
+
+        try:
+            host = _socket.inet_ntoa(_socket.inet_aton(host))
+        except OSError:
+            pass
     # RAD-C: münchen.example and xn--mnchen-3ya.example are the
     # same site — the unicode spelling keyed a different gate
     # and robots cache, reading in parallel past Crawl-delay.
@@ -8112,9 +8136,20 @@ async def extract_urls(urls: list[str], *,
             in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                "abcdefghijklmnopqrstuvwxyz0123456789-._~"
             else "%" + m.group(1).upper(), raw_query)
-        query = "&".join(sorted(
-            pair for pair in raw_query.split("&") if pair)) \
-            if raw_query else ""
+        pairs = [pair for pair in raw_query.split("&") if pair]
+        # RAO-C: sorting repeated keys merged ?x=1&x=2 with
+        # ?x=2&x=1 — a server may answer the first value, so
+        # the second spelling was served the first page.
+        # Sort only when every key is unique.
+        keys = [pair.split("=", 1)[0] for pair in pairs]
+        if len(set(keys)) == len(keys):
+            pairs = sorted(pairs)
+        query = "&".join(pairs)
+        # RAO-C: urlparse splits a ;parameter off the last
+        # path segment (/a;x=1) — dropping it from the key
+        # merged that page with /a.
+        if parsed.params:
+            path = f"{path};{parsed.params}"
         return (f"{parsed.scheme.lower()}://{userinfo}@"
                 f"{_canonical_host_key(target)}"
                 f"{path}?{query}")

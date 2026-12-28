@@ -805,10 +805,28 @@ export async function renderStudioSection(container) {
               return;
             }
             const url = URL.createObjectURL(blob);
-            genResult.innerHTML = (kind === 'video'
-              ? `<video class="media-result-video" controls src="${url}" aria-label="Your generated video"></video>`
-              : `<audio class="media-result-audio" controls src="${url}" aria-label="Your generated music"></audio>`)
+            // RAO-D: generation takes minutes and the words/kind
+            // stay live; a result for the earlier words stood as
+            // current, and its download landed in silence.
+            const genStale = () => readGenDraft() !== submittedGenDraft;
+            genResult.innerHTML = (genStale()
+              ? '<p class="settings-hint">This is for the earlier '
+                + 'words — your newer edits were not included. '
+                + 'Generate again for the words now on screen.</p>'
+              : '')
+              + (kind === 'video'
+                ? `<video class="media-result-video" controls src="${url}" aria-label="Your generated video"></video>`
+                : `<audio class="media-result-audio" controls src="${url}" aria-label="Your generated music"></audio>`)
               + `<br><a class="media-download-link" href="${url}" download="generated-${kind === 'video' ? 'video.mp4' : 'music.mp3'}">Download ${kind === 'video' ? 'video' : 'music'}</a>`;
+            genResult.querySelector('.media-download-link')
+              ?.addEventListener('click', () => showToast({
+                type: 'success',
+                title: `Downloaded generated-${kind === 'video' ? 'video.mp4' : 'music.mp3'}`,
+                message: genStale()
+                  ? 'It holds the earlier words or picks — generate again '
+                    + 'for the words now on screen.'
+                  : undefined,
+              }));
             btn.disabled = false;
             container.removeAttribute('data-workspace-pending-action');
             return;

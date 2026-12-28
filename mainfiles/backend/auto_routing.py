@@ -91,7 +91,25 @@ LOCAL_PROVIDERS = frozenset({
     # (comfyui-cloud) is not known-free.
     "textgen", "tabby", "exllama", "ctransformers", "comfyui",
     "automatic1111", "invokeai", "fooocus", "whisper-local",
-    "stable-diffusion-local", "huggingface-local"})
+    "stable-diffusion-local", "huggingface-local",
+    # RAO-A: the same local engines in their hyphen/long/
+    # -local spellings, plus local speech/image engines. A
+    # cloud twin (ollama-cloud) is not known-free.
+    "kobold-cpp", "textgen-webui", "llama-cpp-python",
+    "jan-ai", "ollama-local", "vllm-local", "sglang-local",
+    "tgi-local", "whisper-cpp", "faster-whisper", "piper",
+    "coqui", "xtts", "stable-diffusion", "flux-local",
+    "sd-local",
+    # RAO judge: the other on-device runtimes and local
+    # speech/image engines are known-free too. A cloud twin
+    # (bark-cloud) is not known-free.
+    "mistralrs", "candle", "burn", "onnxruntime",
+    "tensorflow-lite", "tflite", "whisper.cpp", "vosk",
+    "deepspeech", "piper-tts", "espeak", "festival", "flite",
+    "marytts", "bark", "tortoise", "styletts", "openvoice",
+    "rvc", "sovits", "stable-diffusion-webui", "diffusers",
+    "controlnet", "ip-adapter", "animate-diff", "svd",
+    "zeroscope"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1011,9 +1029,38 @@ def _needs_from_request(
                                          "input_file",
                                          # RAN-A: spreadsheet
                                          # spelling.
-                                         "spreadsheet")
+                                         "spreadsheet",
+                                         # RAO-A: csv/
+                                         # presentation parts
+                                         # are documents too.
+                                         "csv", "presentation",
+                                         "slides",
+                                         # RAO judge: office/
+                                         # ebook parts are
+                                         # documents too.
+                                         "docx", "xlsx", "pptx",
+                                         "epub", "mobi", "odt",
+                                         "ods", "odp")
                    for p in parts):
                 needs.append("documents")
+            # RAO-A: screenshot/photo and voice/speech parts
+            # need image/audio input like image/audio parts.
+            if any(isinstance(p, dict)
+                   and p.get("type") in ("screenshot", "photo",
+                                         # RAO judge: image
+                                         # file parts.
+                                         "png", "jpg", "jpeg",
+                                         "gif", "webp", "svg")
+                   for p in parts):
+                needs.append("chat_image_input")
+            if any(isinstance(p, dict)
+                   and p.get("type") in ("voice", "speech",
+                                         # RAO judge: audio
+                                         # file parts.
+                                         "mp3", "wav", "ogg",
+                                         "m4a", "flac")
+                   for p in parts):
+                needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
             # Auto could pick a text-only model for it.
             if any(isinstance(p, dict)
@@ -1021,7 +1068,11 @@ def _needs_from_request(
                    for p in parts):
                 needs.append("chat_audio_input")
             if any(isinstance(p, dict)
-                   and p.get("type") in ("video", "input_video")
+                   and p.get("type") in ("video", "input_video",
+                                         # RAO judge: video
+                                         # file parts.
+                                         "mp4", "mov", "webm",
+                                         "mkv")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

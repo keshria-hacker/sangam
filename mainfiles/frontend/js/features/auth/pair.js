@@ -66,7 +66,7 @@ export function renderPairPage() {
         ${secret ? '' : `<div class="auth-field">
           <label for="pairCode">6-digit code</label>
           <input id="pairCode" type="text" inputmode="numeric" autocomplete="one-time-code"
-                 maxlength="24" placeholder="123456">
+                 maxlength="64" placeholder="123456">
         </div>`}
         ${fingerprint ? `<p class="auth-note">Laptop certificate fingerprint starts
           <code>${fingerprint.replace(/[^a-z0-9]/gi, '')}…</code> — if your browser warned

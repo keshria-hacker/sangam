@@ -1,5 +1,230 @@
 # Sangam changelog
 
+- Round AO seam complete (2026-12-28, local only): lanes
+  A-F + judge merged serially, evidence 56/browser 562
+  PASS/PoC/secret 0, first-load 422,667/455,000 B gz.
+  Blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched.
+  Gate not passed, not perfect.
+- Round AO independent judge (2026-12-28, local `rao/judge`,
+  base merged seam `8bb1b1a00` lanes A-F; no file/push/
+  merge; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched):
+  fresh variants fixed failing-first (test_rao_judge 10) —
+  dynamic/label floors for loan/debt/unlock/root/nominee/
+  KYC/cheque/SIP families (+joined, status views stay
+  reads), refusal apps ManageEngine/SolarWinds/Keychain/
+  Duo/YubiKey/Trezor/Trust/Phantom/Kraken/Kite/Groww/
+  Upstox/Angel One/iMobile/YONO (ordinary apps stay),
+  scoop uninstall/cleanup and bare ORM .save() ask;
+  MCP *_secret/*_password/*_code/*_key/*_token/*_pin
+  query keys, php/dotnet/kerberos/keylog/curl/wget/package/
+  cloud/IaC/askpass env pointers refused, code/key/
+  identity/bank display labels scrubbed (guides readable);
+  paired phone + PAT eval-case/proposal doors closed
+  (reads/chat ordinary); secret files passphrase/provider
+  key-token text/ansible-vault/htpasswd/shadow/passwd/
+  authenticator backup (guides readable), Auto local
+  engines + document/image/audio/video part needs;
+  beginner paste fullwidth/~~/==/unmatched brackets with
+  page mirror, BOM pair code, gateway "Base URL =" shapes,
+  forgot Back keeps corrected username; tracker hosts
+  plausible/fathom/matomo/posthog/raygun/trackjs/pendo/
+  appcues/qualtrics/doubleverify/integralads/liveramp,
+  fix-verify line-word suffixes, SSRF driver 2001::/23
+  special space (global exceptions stay public); design
+  draft keep-failure said once per streak; briefing plain
+  section spellings (events/todo/mail/inbox/chat/file/
+  workflow) stored canonically, duplicates/unknown refuse;
+  settings beginner words (pin lock/clipboard/cast/cache/
+  battery health/find-my/private DNS/sync/recovery/
+  cookies/reader/speech-to-text/split-screen/HDR/launcher/
+  quick-settings families) as honest guides. Notifications
+  panel/profile popup/file-preview CSS deferred to lazy
+  sheet (bell badge + profile row eager, tail overrides
+  re-asserted); first-load 422,667/455,000 B gz (32,333
+  headroom, budget unchanged; merged 423,328, duplicate
+  impossible 423,581/422,808 pins replaced everywhere,
+  AGENTS/CURRENT_STATE merge garble tidied); given-entries
+  truth 125 in test_p51b110 a/f + ALL_GIVEN_LINKS intro +
+  docs index (dated 122 registry/recount stays). Judge +
+  lanes A-F + p51b110_f 60 passed, first-load pin files
+  106 passed, docs-drift + p51b110 a/f 12 passed isolated
+  (/dev/shm/rao-judge). Older p51b* 122-given pins remain
+  pre-existing stale outside the named pin. Windows GUI/
+  controller, live provider/mailbox/media/mic, real phone/
+  screen-reader, owner laptop, CI green post-push owed;
+  gate not passed, not perfect.
+- Round AO lane A (2026-12-28, local `rao/a` only, base
+  `4c31cbe0d`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): controller/agent/browser/
+  MCP/model/file safety, fresh variants fixed failing-first
+  — dynamic tools (address/beneficiary/payee, IRA/401k/HSA,
+  insurance claim/driver, domain point/subdomain, unmute,
+  face scan, location history, deletion request, returns/
+  warranty/product, Find My, camera, end-live/strike-video/
+  copyright-claim, bot/badge/points, trademark/patent/
+  content licence, NFT list/delist, auction, stop-loss/
+  take-profit, HR/coverage/grievance, NDA/contract/
+  apostille/translation/witness/deed, property/escrow/
+  dispute, account split, SSO/SAML, certificate/device
+  trust, remote access, service expose, volume acts, burn
+  document, plus joined spellings) ask every time, noun
+  views stay reads (gift_card_balance read again); shell
+  (serverless/sam/crane/skopeo/oras/flux/istioctl/linkerd
+  deletes, nomad/dbt/airflow/prefect/dagster/temporal runs,
+  memcached/duckdb/snowflake/bq wipes, httpie bare-host
+  writes, glab/bitbucket repo delete, wipe/srm/bleachbit/
+  duplicacy/kopia) and code (Bun.write/np.save/to_csv/
+  dump-to-file, session add/commit, redis/cache writes,
+  doc set/update, delete_one/namespace, slack postMessage,
+  image push, payment/trade capture-create-send) ask;
+  browser/computer labels aligned (same families, Property
+  list stays a view), remote-management and password-vault
+  hosts refused; MCP joined/identity/financial/provider
+  query keys and sbt/ant/catalina/JDK/JRE/credential-pointer
+  env refused, space/provider/identity/key-material display
+  labels scrubbed; a PAT no longer DELETEs an automation/
+  workflow/eval suite (create/edit stays ordinary, born
+  off); restore quarantines filesFastSearch/emailFastSearch
+  indexing opt-ins (default-on switches stay); secret
+  predicate covers yarn/pnpm/bun, consul/nomad/etcd/redis/
+  snowflake/dbt/airflow/dagster/twilio/square stores,
+  service-account/gcp keys, credential JSON, keychain/
+  keyring/vault/authenticator/saml/oidc/oauth stores and
+  token text files; Auto knows kobold-cpp/textgen-webui/
+  llama-cpp-python/jan-ai/*-local engines and piper/coqui/
+  xtts/stable-diffusion as local, csv/presentation/
+  screenshot/photo/voice/speech parts add their need.
+  Stale RAJ-A write_text pin re-pinned to the RAN-judge
+  floor. test_rao_a 9 failed-first then passed; neighbours
+  (ran_a/ran_judge/rak_a/raj_a/rac_c/mcp/auto-routing/
+  restore/effect-kernel/computer/account-security/
+  permission-matrix) 149 passed isolated in total.
+  Windows/live provider/phone/screen-reader untested;
+  gate not passed, not perfect.
+- Round AO lane B (2026-12-28, local `rao/b`, base RAN seam
+  4c31cbe0d; no file/push/merge; blocked rai-d/raj-c/ral-a/
+  ral-b/ram-c untouched): beginner journeys fresh variants
+  fixed failing-first (test_rao_b 7) — fullwidth-colon and
+  en/em-dash labels, markdown heading/checkbox lines,
+  italic/underscore-bold labels, guillemet/CJK wrapping,
+  trailing ellipsis and emoji bullets clean on username/
+  reset/API-key/gateway/folder/one-time/pair pastes (page
+  mirrors for sign-in/forgot/reset/folder; wrong values and
+  non-http gateways still refuse, sentences never mined,
+  relative folder names never widened); pair-code and
+  username input caps no longer truncate a labelled paste;
+  Back + Forgot again keeps the typed forgot username;
+  draft snapshot over the storage cap salvages the newest
+  drafts and pending/workspace/interrupted caps filter
+  before slicing; settings search answers "no money",
+  "without internet", "change/forgot username" honestly.
+  First-load 423,581/455,000 B gz (31,419 headroom, budget
+  unchanged; pins re-pinned). Gate not passed, not perfect.
+- Round AO lane C (2026-12-28, local `rao/c`, base
+  4c31cbe0d; no file/push/merge; blocked sangam-rai-d/
+  raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+  defensive only, fresh variants fixed failing-first
+  (test_rao_c 9 failed on base, then passed; lane-C
+  neighbours 78 passed isolated) — approval preview
+  names [url], *url*, _url_, ~url~, [[url]], **[url]**
+  and ![alt](url) destinations (prose and bracketed IPv6
+  unchanged) and redacts ein/esim_code/sim_code/
+  employer_id values; browser fill plan hides ein,
+  unlock/activation/esim/sim codes and decryption-key
+  (#unlock/#sim/#coupon-code stay readable); batch read
+  fetches ?x=1&x=2 vs ?x=2&x=1 and /a;x=1 vs /a as the
+  distinct pages they are, and fetches numeric
+  (0x08080808) / expanded-IPv6 host spellings once with
+  their plain spelling; fix-verify reads *file*, _file_,
+  ~~file~~, unmatched (file/[file and src/app.py:10-20 as
+  the baseline file; paired phone refused eval case add
+  (direct/from-feedback) and proposal create/draft;
+  tracker subresources parsely/optimizely/crazyegg/
+  inspectlet/luckyorange/rollbar/airbrake/
+  munchkin.marketo/pi.pardot/contentsquare/smartlook/
+  abtasty/kameleoon blocked; browser-driver SSRF guard
+  refuses 2001:5::/32 EID space like Python. Gate not
+  passed, not perfect.
+- Round AO lane D (2026-12-28, local `rao/d` only, base
+  `4c31cbe0d`; no file/push/merge; blocked
+  rai-d/raj-c/ral-a/ral-b/ram-c untouched): create journeys
+  fresh variants — writing results edited after landing are
+  named earlier words (reader/clean/rewrite/citation/code
+  comments, editing back clears, reader Copy judges at copy
+  time); data report/CSV downloads carry the dataset name
+  (own letters kept) instead of analysis-<run-id>; motion
+  Download names the earlier scene; diagram standalone/PNG
+  exports name a rename typed while exporting; a poster
+  draft storage refuses says could-not-be-kept beside the
+  too-large word; motion storyboard steps that cannot be
+  kept keep the leave warning on; research downloads name a
+  double-check still running (Markdown + Word/PDF); studio
+  video/music generation names earlier words/picks and its
+  download says what landed; slide picture/artwork landing
+  on a slide already left is named by slide number.
+  test_rao_d 9 failed-first then passed; neighbours
+  RAN/RAM/RAL/RAK-D + lane-D basics + data + writing +
+  slides + motion 118 passed, 4 skipped, isolated
+  (/dev/shm/rao-d); one stale RAL-D pin re-pinned to the
+  snapshot base; first-load unchanged 423,061/455,000 B gz.
+  Gate not passed, not perfect.
+- Round AO lane E (2026-12-28, local `rao/e`, base
+  `4c31cbe0d`; no file/push/merge; blocked sangam-rai-d/
+  raj-c/ral-a/ral-b/ram-c untouched): life/email/calendar/
+  automations/goals/habits fresh variants fixed
+  failing-first — briefing sections written plainly
+  (" Calendar ", "TASKS") read as those sections and stored
+  plainly (wrong shapes still refuse plainly, repeats after
+  cleaning refuse); the on-demand brief reads the timezone
+  spellings calendar/automations already read ("India
+  Standard Time", "asia/kolkata", IST) and an empty
+  `?timezone=` means the default day; life summary "this
+  month" money now stops at the local month end, so next
+  month's money (00:30 IST on the 1st) no longer counts in
+  this month; goal/task edits journal their undo like every
+  neighbouring edit (fingerprint-guarded, no change = no
+  entry, links never moved); surrounding spaces on a habit
+  day / `?today=` / calendar repeat `freq` read as that
+  choice. Invariants re-checked: briefing automation born
+  off and refuses to run, undoing an automation delete
+  restores it OFF, drafts never auto-send. Evidence:
+  test_rao_e 5 failed-first then 6 passed isolated
+  (/dev/shm/rao-e); neighbours 45 passed + 1 pre-existing
+  stale docs pin (ALL_GIVEN_LINKS 125 entries vs the pin's
+  122, untouched by this lane). No frontend change, so
+  first-load unchanged. Gate not passed, not perfect.
+
+- Round AO lane F (2026-12-28, local `rao/f` only, base
+  `4c31cbe0d`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): speed/a11y — coarse width
+  floors (workflow wire-delete 28->44 wide, zoom 40->44
+  wide, email bulk-select checkbox 20x20->44, composer
+  More hint row 36->44); change-review undo card opacity
+  .85 removed (added/removed words were 3.7-4.5:1, under
+  AA even at .9); settings search plain words land honestly
+  (screen recording, invert colours, flash alerts/mono/
+  hearing aid, voice/switch/eye control, sticky/slow keys,
+  scrolling/pinch/tap-to-click, airplane/SIM/mobile data,
+  software update/restart/shutdown, passcode/profile
+  picture, location/search history, recently deleted/cloud
+  backup, notification history/snooze/badge, adaptive
+  brightness/display size/underline links, equalizer/
+  spatial/Dolby, barcode/compass/developer options/DNS);
+  colour-vision first paint now carries success/warning/
+  danger-bg, danger-rgb and the seven hljs code colours
+  eagerly, and the flipped code-block rules carry the full
+  palette (body[data-code-theme] redefines --hljs-* on
+  <body>, so the :root palette never reached code); Doctor
+  checks, settings sub-nav/custom sections, preset gallery
+  and segmented/lane/gallery/card/toolbar CSS deferred to
+  surfaces.css (home rows/cards and home quick-note prompt
+  stay eager; later overrides re-asserted). test_rao_f 6
+  failed-first then passed; lane+prior-F+pins 165 passed
+  isolated, settings/a11y neighbours 62 passed + 4
+  pre-existing failures verified on base; first-load
+  422,808/455,000 B gz (32,192 headroom, budget
+  unchanged). Windows/live provider/phone/screen-reader
+  untested; gate not passed, not perfect.
 - Round AN seam (2026-12-28, local only, no file/push/merge):
   lanes A-F + independent judge merged serially into
   ran/seam; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched.

@@ -320,13 +320,18 @@ def fix_verification_record(*, before_validated: int,
                 and text[-1] in ">)":
             text = text[1:-1].strip()
         # RAN-C: [ ]/{ } and ** wraps name the same file too.
-        for wrap in ("**", "__"):
+        # RAO-C: single */_/~ and ~~ emphasis wraps, and an
+        # unmatched opening bracket from a paste, likewise.
+        for wrap in ("**", "__", "~~", "*", "_", "~"):
             if len(text) > 2 * len(wrap) and text.startswith(wrap) \
                     and text.endswith(wrap):
                 text = text[len(wrap):-len(wrap)].strip()
+                break
         if len(text) > 2 and text[0] in "[{" \
                 and text[-1] in "]}":
             text = text[1:-1].strip()
+        elif len(text) > 1 and text[0] in "([{":
+            text = text[1:].strip()
         # RAI judge: file:///src/app.py and the editor spelling
         # src/app.py:42[:7] are the same file, not a different
         # one — the line suffix is where, not which.
@@ -343,7 +348,14 @@ def fix_verification_record(*, before_validated: int,
         from urllib.parse import unquote
 
         text = unquote(text.split("#", 1)[0].split("?", 1)[0])
-        text = re.sub(r":\d+(?::\d+)?$", "", text)
+        # RAO-C: a :10-20 line range is where, not which,
+        # like the :42[:7] suffix.
+        text = re.sub(r":\d+(?:-\d+)?(?::\d+)?$", "", text)
+        # RAO judge: "src/app.py (line 10)" / "src/app.py,
+        # line 10" — the line words are where, not which.
+        text = re.sub(
+            r"\s*\(?\s*,?\s*lines?\s+\d+(?:-\d+)?\)?$",
+            "", text, flags=re.IGNORECASE)
         # RAL judge: trailing colon / unmatched paren too.
         text = text.rstrip(".,;:!)]}")
         cleaned = posixpath.normpath(unicodedata.normalize(
