@@ -1105,6 +1105,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # RAT-C: a UNC \\host\share spelling is that host.
         if re.fullmatch(r"\\\\[^\\\s]+\\\S*", text):
             return True
+        # RAW-C: one scheme address carrying a semicolon
+        # parameter (;redirect=…) is one address — the
+        # list split below read it as two non-addresses.
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://\S+",
+                        text):
+            return True
         # RAQ-C: a display-name list (Alice <a@…>, Bob <b@…>)
         # and an and/&-joined recipient list are several exact
         # addresses; prose tokens still fail the all-exact test.
@@ -1263,7 +1269,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # definition a bracketed word stays ordinary text.
         if re.search(r"\[\^?[^\]]+\]:\s*<?[^\s>]+>?", value):
             remainder = re.sub(
-                r"!?\[[^\]]+\](?![\[(:])", " ", remainder)
+                r"(?<!\])!?\[[^\]]+\](?![\[(:])", " ",
+                remainder)
         for pattern in (
                 r"!?\[[^\]]*\]\(<?[^\s)>]+>?"
                 r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)",
@@ -1388,7 +1395,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # several destinations — _address_shaped never knew
         # an email, so only the last domain was named.
         if len(tokens) > 1 and not value.strip().lower() \
-                .startswith(("geo:", "data:")) and all(
+                .startswith(("geo:", "data:")) and not (
+                # RAW-C: one scheme address with a
+                # semicolon parameter is one destination,
+                # not a semicolon-joined list.
+                re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://\S+",
+                             value.strip())
+                and re.search(r";[A-Za-z_][\w-]*=",
+                              value)) and all(
                 _address_shaped(t) or _exact_address(t)
                 for t in tokens):
             for token in tokens:
