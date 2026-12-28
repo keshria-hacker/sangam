@@ -51,7 +51,7 @@ def _first_load():
 def test_first_load_reclaim_at_least_3000():
     total, names = _first_load()
     assert "js/shared/theme_tokens.js" not in names
-    assert total == 419_926, total  # RAV-B re-pin (opening-quote/label mirrors, guides, draft cap eager) (budget 455,000, headroom 35,074 B)
+    assert total == 419_862, total  # RAV judge re-pin (eager comment reclaim) (budget 455,000, headroom 35,138 B)
     assert total <= 455_000
 
 

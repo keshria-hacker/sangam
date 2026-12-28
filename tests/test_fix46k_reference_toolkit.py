@@ -81,5 +81,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 419_926, source_gz  # RAV-B re-pin (opening-quote/label mirrors, guides, draft cap eager) (budget 455,000, headroom 35,074 B)
+    assert source_gz == 419_862, source_gz  # RAV judge re-pin (eager comment reclaim) (budget 455,000, headroom 35,138 B)
     # (FIX46-F pin 454,874 went stale in later merges; budget 455k)
