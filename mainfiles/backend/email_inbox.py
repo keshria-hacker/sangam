@@ -1246,7 +1246,7 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # RBA-E: "-work" / "-- work" / "~ work"
             # notes after the shown address too.
             value = re.sub(
-                r">\s*(?:--\s+|[-|~]\s*)[^<>@]+$", ">",
+                r">\s*(?:--\s+|[-|~#]\s*)[^<>@]+$", ">",
                 value)
             shown = re.fullmatch(
                 r"[^<>]*<([^<>]+)>", value)
@@ -1432,7 +1432,15 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"|\u300a(\S+@\S+)\u300b"
                 r"|\u3008(\S+@\S+)\u3009"
                 r"|\u3014(\S+@\S+)\u3015"
-                r"|\u3016(\S+@\S+)\u3017)", value)
+                r"|\u3016(\S+@\S+)\u3017"
+                # RBA judge: vertical-presentation,
+                # superscript/subscript and small-
+                # presentation wraps stored literally.
+                r"|\ufe35(\S+@\S+)\ufe36"
+                r"|\ufe37(\S+@\S+)\ufe38"
+                r"|\u207d(\S+@\S+)\u207e"
+                r"|\u208d(\S+@\S+)\u208e"
+                r"|\ufe47(\S+@\S+)\ufe48)", value)
             if smart:
                 value = next(g for g in smart.groups() if g)
             bracketed = re.fullmatch(
@@ -1480,7 +1488,10 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                    "\ufe59\ufe5a\ufe5b\ufe5c\ufe5d\ufe5e"
                    "\uff62\uff63"
                    "\u300a\u300b\u3008\u3009"
-                   "\u3014\u3015\u3016\u3017"):
+                   "\u3014\u3015\u3016\u3017"
+                   "\ufe35\ufe36\ufe37\ufe38"
+                   "\u207d\u207e\u208d\u208e"
+                   "\ufe47\ufe48"):
                 raise EmailError(
                     f"A valid {label} email address is "
                     "required")

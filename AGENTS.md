@@ -138,8 +138,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (421,204 B gz after RBA-B
-   2026-12-28, 33,847 B headroom; never
+   455,000 B gz (421,494 B gz after RBA judge
+   2026-12-28, 33,506 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

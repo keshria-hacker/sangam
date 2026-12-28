@@ -1143,7 +1143,7 @@ def clean_pasted_code(code: str) -> str:
             ("《", "》"),  # RAW judge double-angle
             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"),  # RAZ judge, RBA-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"), ("︵", "︶"), ("︷", "︸"), ("︹", "︺"), ("︻", "︼"), ("︽", "︾"), ("︿", "﹀"), ("⁽", "⁾"), ("₍", "₎"), ("﹇", "﹈"),  # RAZ judge, RBA-B
                         # RAU judge: "(code: 123456)" bracketed label.
             ("(", ")"), ("[", "]"),
             # RBA-B: quote/CJK whole labels too (the NFKC
@@ -1238,7 +1238,24 @@ def clean_pasted_code(code: str) -> str:
         # (bank/upi pin stays out — the money PIN).
         r"|(?:2fa|device|auth|temporary|temp|backup"
         r"|recovery|reset)\s+otp|one[-\s]time\s+otp"
-        r"|device\s+(?:pin|code))"
+        r"|device\s+(?:pin|code)"
+        # RBA judge: fresh/new/latest/recent/last/final/
+        # main/primary/personal/user/member/customer/
+        # student/school/college/office/work/home/
+        # official/safe/private/secret/special/identity/
+        # mfa otp, user/member/student/school/college/
+        # office/work/home/personal/private/secret/
+        # secure/safety/identity/backup/recovery/reset/
+        # temporary pin (bank pin stays out).
+        r"|(?:fresh|new|latest|recent|last|final|main"
+        r"|primary|personal|user|member|customer"
+        r"|student|school|college|office|work|home"
+        r"|official|safe|private|secret|special"
+        r"|identity|mfa)\s+otp"
+        r"|(?:fresh|new|user|member|student|school"
+        r"|college|office|work|home|personal|private"
+        r"|secret|secure|safety|identity|backup"
+        r"|recovery|reset|temporary)\s+pin)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",
@@ -1290,7 +1307,7 @@ def clean_pasted_code(code: str) -> str:
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"),  # RAZ judge, RBA-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"), ("︵", "︶"), ("︷", "︸"), ("︹", "︺"), ("︻", "︼"), ("︽", "︾"), ("︿", "﹀"), ("⁽", "⁾"), ("₍", "₎"), ("﹇", "﹈"),  # RAZ judge, RBA-B
                                            # RAT judge: TeX and
                                # low-open/high-close wraps.
                                ("``", "''"),
