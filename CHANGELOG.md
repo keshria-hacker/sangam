@@ -1,5 +1,24 @@
 # Sangam changelog
 
+- Round AX judge (2026-12-28, local `rax/judge` on seam
+  `48faba6a7`; no file/push/merge): fresh benign variants
+  fixed failing-first (test_rax_judge 10 failed-first
+  then 11 passed; neighbours 100 passed isolated, 7 pin
+  failures triaged/re-pinned or pre-existing on seam) —
+  math/CJK paste wraps + plain labels with mirrors,
+  settings lane-F guides restored + everyday guides,
+  automation time-first triggers/actions/sections born
+  off (9am IST exact), calendar/life spellings, email
+  draft recipient shapes stored plain (never auto-send),
+  +json/+xml suffix download error pages refused,
+  kept-link secret parts stripped, preview nested/user
+  destinations named, fill identity values hidden,
+  robots slowest/rate spellings, fix-verify annotations,
+  coarse sidebar search floor, active chat row AA line;
+  lazy fragments deferred, first-load 419,893 ->
+  419,884/455,000 B gz, pins re-pinned truthfully.
+  Rejects in test docstring. Gate not passed, not
+  perfect.
 - Round AX lane A (2026-12-28, local `rax/a`, base RAW
   seam `6ba0faec1`; no file/push/merge): fresh benign
   variants fixed failing-first (test_rax_a 6 failed-first
