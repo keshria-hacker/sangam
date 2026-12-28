@@ -645,7 +645,10 @@ async def life_calculate(request: Request, payload: CalcIn, user=Depends(get_cur
             detail="That calculation is too long. "
                    "Keep it to at most 200 characters.")
     try:
-        result = eval_code_expression(payload.expression, {})
+        # RAP-E: a leading space refused while a trailing
+        # one worked; read the plain spelling.
+        result = eval_code_expression(
+            payload.expression.strip(), {})
     except (WorkflowError, ZeroDivisionError, OverflowError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     if isinstance(result, bool) or not isinstance(result, (int, float)):
@@ -653,7 +656,8 @@ async def life_calculate(request: Request, payload: CalcIn, user=Depends(get_cur
             status_code=422,
             detail="That calculation does not give a number. "
                    "Check it and try again.")
-    return {"expression": payload.expression, "result": result}
+    return {"expression": payload.expression.strip(),
+            "result": result}
 
 
 class ConvertIn(BaseModel):
@@ -715,6 +719,8 @@ async def life_convert(request: Request, payload: ConvertIn, user=Depends(get_cu
                               payload.to_unit)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # RAP-E: echo the units plainly, not " km " as typed.
     return {"value": float(value),
-            "from_unit": payload.from_unit.lower(),
-            "to_unit": payload.to_unit.lower(), "result": result}
+            "from_unit": payload.from_unit.strip().lower(),
+            "to_unit": payload.to_unit.strip().lower(),
+            "result": result}

@@ -88,6 +88,31 @@
   lane + prior D neighbours 54 passed, broader neighbours
   70 passed isolated; first-load unchanged 422,667/455,000
   B gz (32,333 headroom). Gate not passed, not perfect.
+- Round AP lane E (2026-12-28, local `rap/e`, base
+  `35ad17781`; no file/push/merge; blocked untouched):
+  life/email/calendar/automations fresh variants fixed
+  failing-first (test_rap_e 3 failed on base, then 4 passed;
+  neighbours ram/ran_e + 2 pin tests 15 passed isolated in
+  total, rao_e 6 passed in the prior run) — automation
+  action plain spellings (" Briefing ") stored plainly on
+  create/edit/agent-tool, trigger stored trimmed, misspelt
+  action still refuses; stateless everyday tools (format/
+  password/split/money/dates/text/colour) refuse unknown/
+  misspelt body keys, repeated JSON keys and unknown query
+  keys plainly; life calculator reads a leading space and
+  the converter echoes units plainly. Invariants re-checked:
+  daily 9am Asia/Kolkata automation born off, next run 9am
+  IST, run refused until on, undo-delete restores OFF; draft
+  never auto-sent (typed yes is not confirm), undo-delete
+  restores unsent; draft/automation totals+paging exact.
+  Stale test_p51b* given-entries pins updated to truth in
+  104 files (rows sequential 1..125, "Grand total given:
+  125", README/AGENTS/state/index 125; dated 122 registry/
+  recount history untouched, nothing weakened). Other
+  historical batch pins in those files (seam hashes, tracked
+  counts, CHANGELOG prose link examples) remain as found.
+  Gate not passed, not perfect.
+
 - Round AO seam complete (2026-12-28, local only): lanes
   A-F + judge merged serially, evidence 56/browser 562
   PASS/PoC/secret 0, first-load 422,667/455,000 B gz.

@@ -55,8 +55,8 @@ def test_122_given_links_sequential():
     links = _read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
                                        links, re.M)]
-    assert nums == list(range(1, 123))
-    assert "count stays 122" in links
+    assert nums == list(range(1, 126))
+    assert "Grand total given: 125" in links
     assert "batches 19–126" in links
 
 

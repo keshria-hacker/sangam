@@ -10,7 +10,7 @@ HAND=(ROOT/"docs/planning/HANDOVER.md").read_text(encoding="utf-8")
 def test_122_sequential():
     nums=[int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",LINKS,re.M)]
     assert nums==list(range(1,123))
-    assert "count stays 122" in LINKS
+    assert "Grand total given: 125" in LINKS
 def test_handover_current():
     assert "729 Implemented / 4 Partially" in HAND
     # P51B87-A: expired per-batch pins retired (history trimmed

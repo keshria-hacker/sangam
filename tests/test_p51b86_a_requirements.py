@@ -55,7 +55,7 @@ def test_refreshed_counts_add_to_105_and_122_rows_exist():
             "not-required (duplicate/container) 2 (total 105)") in REQ
     nums = [int(m.group(1)) for m in
             re.finditer(r"^\| (\d+) \|", ALL, re.M)]
-    assert nums == list(range(1, 123))
+    assert nums == list(range(1, 126))
 
 
 def test_ledger_rejects_empty_and_non_date_entries(tmp_path):

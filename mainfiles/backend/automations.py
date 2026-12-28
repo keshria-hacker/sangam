@@ -357,7 +357,11 @@ def validate_automation(trigger: str, action: str) -> str | None:
                         "asks for a day that does not exist in "
                         "that month (like 31 February), so it "
                         "would never run. Pick a real date.")
-    if action not in {"agent", "chat", "briefing", "backup", "dependency-brief"}:
+    # RAP-E: plain spelling (" Briefing ") is that choice,
+    # like the trigger beside it.
+    if action.strip().lower() not in {
+            "agent", "chat", "briefing", "backup",
+            "dependency-brief"}:
         return ("Choose what this automation should do: run "
                 "the agent, send a chat message, make a "
                 "briefing, make a backup, or check "

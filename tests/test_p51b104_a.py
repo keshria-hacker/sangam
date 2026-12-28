@@ -90,7 +90,7 @@ def test_req_c_b104_recheck_recorded():
     assert "Where things live" in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|", links, re.M)]
-    assert nums == list(range(1, 123))
+    assert nums == list(range(1, 126))
     for rel in ("README.md", "ARCHITECTURE.md",
                 "docs/planning/HANDOVER.md"):
         assert "Sangam" in read(rel), rel

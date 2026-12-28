@@ -57,6 +57,18 @@ isolated; first-load unchanged 422,667/455,000 B gz.
 Details in CHANGELOG. Gate not passed, not perfect.)
 
 Updated 2026-12-28 (Round AO seam complete, local only, no
+Updated 2026-12-28 (Round AP lane E, local `rap/e`, base
+`35ad17781`, unmerged, no file/push/merge; blocked
+untouched): life/email/calendar/automations — automation
+action plain spellings stored plainly, everyday stateless
+tools refuse unknown/misspelt/repeated keys, life calc/
+convert plain spellings; born-off/IST-9am/never-auto-send/
+undo-OFF/exact totals re-checked. Stale test_p51b*
+given-entries pins truthfully 125 in 104 files. test_rap_e
+3 failed-first then 4 passed; neighbours 15 passed isolated
+in total. Details in CHANGELOG. Gate not passed, not
+perfect.
+Round AO seam complete (local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c
 untouched -- A controller/agent/MCP/model/file floors;

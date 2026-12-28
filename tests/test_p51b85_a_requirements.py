@@ -89,6 +89,6 @@ def test_all_given_links_audit_counts():
     owed-extraction marker is gone and refreshed rows replaced it."""
     text = (ROOT / "docs/planning/ALL_GIVEN_LINKS.md").read_text(encoding="utf-8")
     rows = re.findall(r"^\| (\d+) \|", text, re.M)
-    assert [int(n) for n in rows] == list(range(1, 123))
+    assert [int(n) for n in rows] == list(range(1, 126))
     assert "UNVERIFIED (upstream extraction still owed)" not in text
     assert text.count("REQ-A refreshed 2026-12-21") == 18
