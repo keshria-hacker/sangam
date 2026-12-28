@@ -132,6 +132,11 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # RAP judge: health/financial identifiers rode verbatim
     # (segment match keeps destination/tint readable).
     "medical", "diagnosis", "prescription", "salary",
+    # RAQ-C: pan/aadhar/voter/vin/chassis/nino/medicare and
+    # bank swift/bic/routing identifiers rode verbatim (the
+    # fill-plan twins already hide swift/routing/bic).
+    "pan", "aadhar", "voter", "vin", "chassis", "nino",
+    "medicare", "swift", "bic", "routing",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -380,7 +385,12 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       # (the EIN twin) rode verbatim.
                       "esimcode", "simcode", "employerid",
                       # RAP-C: joined upi_id spelling.
-                      "upiid")
+                      "upiid",
+                      # RAQ-C: serial/tax/vat numbers, a SAML
+                      # assertion and a vehicle registration
+                      # rode verbatim.
+                      "serialnumber", "taxnumber", "vatid",
+                      "samlassertion", "vehicleregistration")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -450,6 +460,13 @@ def _is_secret_key(key: str) -> bool:
     # different word ("author2" stays readable: author is no secret).
     lowered = [s.lower().rstrip("0123456789") for s in segments]
     if any(segment in _SECRET_KEY_SEGMENTS for segment in lowered):
+        return True
+    # RAQ-C: pass_word/pass_phrase (and passWord/passPhrase)
+    # split into halves neither of which is a secret segment;
+    # the joined scan cannot carry "password" without also
+    # redacting "passwordless", so judge the pair.
+    if any(pair in (("pass", "word"), ("pass", "phrase"))
+           for pair in zip(lowered, lowered[1:])):
         return True
     joined = "".join(lowered)
     # FIX38-BACKEND: the joined-compound scan was a Python loop
@@ -689,14 +706,38 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # bracketed IPv6 host is not a wrap — [ ] only unwrap
         # around an address spelling.
         for _ in range(4):
+            # RAQ-C: markdown with a title (![img](url "t"),
+            # [click](<url> 't')) hid the same way.
             markdown = re.fullmatch(
-                r"!?\[[^\]]*\]\((\S+)\)", text)
+                r"!?\[[^\]]*\]\(<?(\S+?)>?"
+                r"(?:\s+[\"'][^\"']*[\"'])?\)", text)
             if markdown:
                 text = markdown.group(1)
                 continue
             chat = re.fullmatch(r"<(\S+)\|[^>]*>", text)
             if chat:
                 text = chat.group(1)
+                continue
+            # RAQ-C: a display-name recipient (Bob <bob@…>)
+            # is the address it names, like the chat link.
+            display = re.fullmatch(r"[^<>]+<([^<>\s]+)>", text)
+            if display and _exact_address(display.group(1)):
+                text = display.group(1)
+                continue
+            # RAQ-C: «…» / “…” / ‘…’ quote wraps and the
+            # ||spoiler|| / ==highlight== wraps hid the same
+            # way as the ASCII wraps below.
+            paired = False
+            for left, right in (("«", "»"), ("“", "”"),
+                                ("‘", "’"), ("||", "||"),
+                                ("==", "==")):
+                if len(text) > len(left) + len(right) \
+                        and text.startswith(left) \
+                        and text.endswith(right):
+                    text = text[len(left):-len(right)].strip()
+                    paired = True
+                    break
+            if paired:
                 continue
             # RAL judge: backtick/brace wrapping is a spelling,
             # like the quote/bracket wraps RAL-C unwrapped.
@@ -719,9 +760,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     and text[-1] == "]" and (
                         "://" in text[1:-1]
                         or "@" in text[1:-1]
+                        or re.fullmatch(
+                            r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?",
+                            text[1:-1])
                         or text[1:-1].lower().startswith(
                             ("www.", "mailto:", "tel:", "sms:",
-                             "whatsapp:"))):
+                             "whatsapp:", "callto:", "skype:"))):
                 text = text[1:-1].strip()
                 continue
             if len(text) > 2 and text[0] in "`{<\"'(" \
@@ -739,12 +783,23 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # before any joined-address split.
         if re.fullmatch(
                 r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source"
-                r"|tg|upi|bitcoin|ethereum):\S+",
+                r"|tg|upi|bitcoin|ethereum|callto|skype):\S+",
                 text):
             return True
         # RAP judge: a bare international phone number is a
         # recipient destination like tel:+91… .
         if re.fullmatch(r"\+\d[\d\s-]{6,}\d", text):
+            return True
+        # RAQ-C: a display-name list (Alice <a@…>, Bob <b@…>)
+        # and an and/&-joined recipient list are several exact
+        # addresses; prose tokens still fail the all-exact test.
+        parts = [p for p in re.split(r"\s*[,;]\s*", text) if p]
+        if len(parts) > 1 and all(
+                _exact_address(p) for p in parts):
+            return True
+        joined = re.split(r"\s+(?:and|&)\s+", text)
+        if len(joined) > 1 and all(
+                _exact_address(p) for p in joined):
             return True
         tokens = [t for t in re.split(r"[\s,;|]+", text) if t]
         if len(tokens) > 1:
@@ -758,15 +813,39 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # three-part version (1.2.3) stays ordinary.
         if re.fullmatch(
                 r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source"
-                r"|tg|upi|bitcoin|ethereum):\S+",
+                r"|tg|upi|bitcoin|ethereum|callto|skype):\S+",
                 text) or re.fullmatch(
                 r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?", text):
             return True
+        # RAQ-C: https:evil.example/x (scheme, no slashes —
+        # a browser resolves it to that host), the scp-like
+        # git@evil.example:repo.git, and a bare IPv6 host
+        # hid behind a long sibling the same way.
+        if re.fullmatch(
+                r"(?i)(https?|wss?|ftp):"
+                r"(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)"
+                r"(:\d+)?(/\S*)?", text) \
+                or re.fullmatch(
+                    r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"
+                    r":\S+", text):
+            return True
+        if ":" in text and re.fullmatch(r"[0-9A-Fa-f:]+", text):
+            import ipaddress
+
+            try:
+                ipaddress.IPv6Address(text)
+                return True
+            except ValueError:
+                pass
         # RAL judge: a bare email address is a destination
         # too (someone@evil.example hid behind a long
         # sibling), as is a bare bracketed IPv6 host.
+        # RAQ-C: a query/fragment on the address
+        # (bob@evil.example?subject=hi) is still that
+        # recipient.
         if re.fullmatch(
-                r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", text) \
+                r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"
+                r"([?#]\S+)?", text) \
                 or re.fullmatch(r"\[[0-9A-Fa-f:]+\](:\d+)?(/\S*)?",
                                 text):
             return True
@@ -782,6 +861,22 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             r"(:\d+(/\S*)?|/\S+|[?#]\S+)", text))
 
     def _note(value: str) -> None:
+        # RAQ-C: a display-name list (Alice <a@…>, Bob <b@…>)
+        # or an and/&-joined list counted as one address and
+        # named only the last domain.
+        parts = [p for p in re.split(
+            r"\s*[,;]\s*", value.strip()) if p]
+        if len(parts) > 1 and all(
+                _exact_address(p) for p in parts):
+            for part in parts:
+                _note(part)
+            return
+        joined = re.split(r"\s+(?:and|&)\s+", value.strip())
+        if len(joined) > 1 and all(
+                _exact_address(p) for p in joined):
+            for part in joined:
+                _note(part)
+            return
         # RAK-C: one string carrying several addresses
         # ("https://a.example https://b.example") counted as
         # one and hid every host after the first.
@@ -952,10 +1047,34 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # repeatedly (a bracketed IPv6 host keeps its
                 # brackets — [ ] only unwrap around ://).
                 for _ in range(4):
+                    # RAQ-C: markdown with a title, a
+                    # display-name recipient, «…»/“…”/‘…’
+                    # and ||…||/==…== wraps read unreadable
+                    # or named no site.
                     markdown = re.fullmatch(
-                        r"!?\[[^\]]*\]\((\S+)\)", cleaned)
+                        r"!?\[[^\]]*\]\(<?(\S+?)>?"
+                        r"(?:\s+[\"'][^\"']*[\"'])?\)", cleaned)
                     if markdown:
                         cleaned = markdown.group(1)
+                        continue
+                    display = re.fullmatch(
+                        r"[^<>]+<([^<>\s]+)>", cleaned)
+                    if display:
+                        cleaned = display.group(1)
+                        continue
+                    paired = False
+                    for left, right in (("«", "»"), ("“", "”"),
+                                        ("‘", "’"),
+                                        ("||", "||"),
+                                        ("==", "==")):
+                        if len(cleaned) > len(left) + len(right) \
+                                and cleaned.startswith(left) \
+                                and cleaned.endswith(right):
+                            cleaned = cleaned[
+                                len(left):-len(right)].strip()
+                            paired = True
+                            break
+                    if paired:
                         continue
                     # RAN-C: **/__/~~ emphasis wraps.
                     unwrapped = False
@@ -969,10 +1088,21 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                             break
                     if unwrapped:
                         continue
+                    # RAQ-C: [tel:+91…] / [8.8.8.8] were
+                    # collected but read unreadable — the
+                    # bracket unwrap only knew :// and @.
                     if len(cleaned) > 2 and cleaned[0] == "[" \
                             and cleaned[-1] == "]" and (
                                 "://" in cleaned[1:-1]
-                                or "@" in cleaned[1:-1]):
+                                or "@" in cleaned[1:-1]
+                                or re.fullmatch(
+                                    r"\d{1,3}(\.\d{1,3}){3}"
+                                    r"(:\d+)?(/\S*)?",
+                                    cleaned[1:-1])
+                                or cleaned[1:-1].lower().startswith(
+                                    ("www.", "mailto:", "tel:",
+                                     "sms:", "whatsapp:",
+                                     "callto:", "skype:"))):
                         cleaned = cleaned[1:-1]
                         continue
                     if cleaned[:1] in "<\"'(`{":
@@ -1000,7 +1130,22 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     # parses as a path; judge the host it names.
                     # (data:/file: spellings keep their scheme.)
                     parsed = urlparse("//" + cleaned)
-                host = (parsed.hostname or "").lower().rstrip(".")
+                host = (parsed.hostname or "").lower()
+                # RAQ-C: one trailing dot is the same host;
+                # two is an invalid spelling and stays shown
+                # as written, not merged into the plain host.
+                if host.endswith(".") and not host.endswith(".."):
+                    host = host[:-1]
+                if not host and ":" in cleaned \
+                        and re.fullmatch(r"[0-9A-Fa-f:]+", cleaned):
+                    # RAQ-C: a bare IPv6 host parses as a path.
+                    import ipaddress
+
+                    try:
+                        host = ipaddress.IPv6Address(
+                            cleaned).compressed
+                    except ValueError:
+                        pass
                 # RAF-C: judge the host a browser resolves —
                 # percent-decoded (%65vil.example is
                 # evil.example), numeric IPv4 spellings as the
@@ -1009,7 +1154,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # compressed. The scope check canonicalises the
                 # same way (security_guardrails._canonical_host).
                 if "%" in host:
-                    host = unquote(host).rstrip(".")
+                    host = unquote(host)
+                    if host.endswith(".") \
+                            and not host.endswith(".."):
+                        host = host[:-1]
                 if ":" in host:
                     import ipaddress
 
@@ -1062,9 +1210,22 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                      parsed.query)
                     _special = (f"tg:{_dom.group(1)}" if _dom
                                 else "tg:" + parsed.path.strip("/"))
+                elif scheme == "whatsapp":
+                    # RAQ-C: whatsapp://send?phone=91… named
+                    # only "send" — the number is the
+                    # recipient judged.
+                    _phone = re.search(r"phone=([^&]+)",
+                                       parsed.query)
+                    if _phone:
+                        _special = f"whatsapp:{_phone.group(1)}"
                 elif scheme == "upi":
                     _pa = re.search(r"pa=([^&]+)", parsed.query)
+                    # RAQ-C: upi:bob@okbank (payee in the path,
+                    # no pa=) read "(no payee named)" and the
+                    # scrub mangled what was shown.
                     _special = (f"upi:{_pa.group(1)}" if _pa
+                                else f"upi:{parsed.path}"
+                                if "@" in parsed.path
                                 else "upi: (no payee named)")
                 elif scheme in ("bitcoin", "ethereum") \
                         and parsed.path:
@@ -1104,20 +1265,38 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     # RAL judge: mailto:someone@evil.example
                     # (and the bare spelling) named no site —
                     # the domain is the destination judged.
+                    # RAQ-C: the scp-like git@evil.example:repo
+                    # spelling — the domain before the colon
+                    # is the destination, the repo path is not
+                    # shown (hosts-only rule).
                     domain = cleaned.rsplit("@", 1)[-1] \
-                        .split("/")[0].split("?")[0].lower() \
-                        .rstrip(".")
+                        .split("/")[0].split("?")[0] \
+                        .split(":")[0].lower()
+                    if domain.endswith(".") \
+                            and not domain.endswith(".."):
+                        domain = domain[:-1]
                     host = (f"mailto:{domain}" if scheme
                             else domain)
                 elif re.fullmatch(r"\+\d[\d\s-]{6,}\d",
                                   cleaned):
                     host = cleaned
-                elif scheme in ("tel", "sms", "whatsapp") \
+                elif scheme in ("tel", "sms", "whatsapp",
+                                "callto", "skype") \
                         and parsed.path:
                     # RAP-C: tel:/sms: named no destination —
                     # the number IS the recipient the owner
                     # judges (a phone key already shows it).
+                    # RAQ-C: callto:/skype: likewise.
                     host = f"{scheme}:{parsed.path}"
+                elif scheme == "data":
+                    # RAQ-C: data: read "(no site named)" —
+                    # the data is in the address itself, and
+                    # the owner should judge it as such.
+                    host = ("data: (data carried in the "
+                            "address itself)")
+                elif scheme == "javascript":
+                    host = ("javascript: (script carried in "
+                            "the address itself)")
                 elif scheme == "file" and parsed.path:
                     # RAK-C: file:///etc/passwd read "(no site
                     # named)" — it is a local file, and the

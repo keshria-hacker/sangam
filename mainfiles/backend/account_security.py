@@ -281,6 +281,10 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # the paired floor already refuses it (RAP-C), a read PAT
     # must not be the wider door. Single reads stay ordinary.
     re.compile(r"^/eval-suites/[^/]+/(export|runs/[^/]+/export)$"),
+    # RAQ-C: exporting the whole code graph is the same
+    # whole-store export twin; the paired floor refuses it
+    # too. Ordinary code-graph reads stay ordinary.
+    re.compile(r"^/code-graph/export$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

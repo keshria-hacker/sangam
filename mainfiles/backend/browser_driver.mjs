@@ -423,6 +423,15 @@ const TRACKER_HOST_SUFFIXES = [
   'quantummetric.com', 'medallia.com', 'freshworks.com',
   'en25.com', 'umami.is', 'piwik.pro', 'kissmetrics.com',
   'piano.io',
+  // RAQ-C: more well-known tracker/analytics/ad
+  // subresource hosts that still loaded.
+  'adroll.com', 'go-mpulse.net',
+  'visualwebsiteoptimizer.com', 'kameleoon.eu',
+  'customer.io', 'iterable.com', 'braze.com',
+  'appboycdn.com', 'mparticle.com', 'adobedtm.com',
+  'everesttech.net', 'klaviyo.com', 'getdrip.com',
+  'honeybadger.io', 'datadoghq-browser-agent.com',
+  'sprig.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

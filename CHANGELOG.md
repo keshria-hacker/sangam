@@ -71,6 +71,68 @@
   First-load re-pinned truthfully 422,750/455,000 B gz
   (32,250 headroom, budget unchanged). Gate not passed,
   not perfect; Windows/live/phone/laptop proof owed.
+- Round AQ lane C (2026-12-28, local `raq/c` only, base
+  RAP seam `89401ba96`; no file/push/merge; blocked
+  sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+  untouched): defensive/browser fresh variants fixed
+  failing-first — approval preview unwraps «url»/“url”/
+  ‘url’/||url||/==url== and markdown with a title, names
+  display-name recipients (Bob <bob@…>, alone, in a list
+  and and/&-joined, both domains named), a bare IPv6 host,
+  [8.8.8.8]/[tel:+91…], callto:/skype: recipients, the
+  whatsapp://send?phone= number, the upi:bob@okbank payee,
+  https:evil.example/x, git@evil.example:repo.git and
+  bob@evil.example?subject=hi (prose stays ordinary);
+  data:/javascript: name what they carry instead of
+  "(no site named)"; pan/aadhar/voter/vin/chassis/nino/
+  medicare/swift/bic/routing and serial/tax/vat-number,
+  pass_word/pass_phrase, saml_assertion and
+  vehicle_registration redacted (client/account/policy id,
+  destination, phone, device id readable); fill plan hides
+  #voter/#vin/#chassis-number/#serial-number/#nino/
+  #medicare-number/#health-insurance/#tax-number/#vat-id/
+  #saml-assertion/#vehicle-registration/#insurance-/
+  policy-number/#redeem-code/#voter-/ration-/health-/
+  insurance-card/#medical/#health-id/#national-id/#imsi/
+  #esim/#sim-number/#device-serial/#engine-number/
+  #license-plate/#driving-licence/#mac-address
+  (destination/tint/coupon/keyboard/author/card-title/
+  phone/device/ip readable); robots honours "5 second",
+  "5 sec.", "500ms", "1m", "2 minutes", Request-rate: 1/5
+  and 10/1m, and User-agent lists spelled with ; or |
+  (SangamBot stays a different group); batch read keeps
+  one.example.. distinct from one.example (one trailing
+  dot still the same host); fix-verify accepts «file»/
+  “file”/||file||/==file==, image markdown, markdown with
+  a title, :L10, lines 10 to 20, line: 10, [line 10],
+  :10,20,30, :10-20,30-40, en-dash and :10..20 ranges, a
+  trailing colon and :10-20 (line 10), and with no
+  filename named the summary names the baseline files it
+  cannot vouch for; paired phone and read/admin PAT
+  cannot export the whole code graph (reads/chat
+  ordinary); tracker hosts adroll/go-mpulse/
+  visualwebsiteoptimizer/kameleoon.eu/customer.io/
+  iterable/braze/appboycdn/mparticle/adobedtm/everesttech/
+  klaviyo/getdrip/honeybadger/datadoghq-browser-agent/
+  sprig blocked; browser review hash-bound to the
+  navigate/download destination and consumed once, SSRF
+  NAT64/SRv6/discard/6to4/Teredo/documentation ranges
+  refused and PCP/AMT/AS112/DET global exceptions allowed
+  by Python and driver alike (pins). Rejects reasoned in
+  the test docstring (bare hex/decimal IP and bare wallet
+  strings, t.me path user, wallet/refresh/verification/
+  device/phone/email approval keys, Sangam*/all/any
+  robots groups, bare Delay:, empty query pair, http/
+  https robots per origin, @10/+10 and drive-letter
+  fix-verify, percent/trailing-slash door spellings,
+  stateless security-review transforms). test_raq_c 12
+  failed-first then 14 passed; lane-C neighbours 99
+  passed + 1 pre-existing test_rah_c failure
+  (allow-notifications pin stale on the seam, untouched
+  here), RAP/RAO judge + security-engagement + account-
+  security + approval neighbours 59 passed isolated.
+  Gate not passed, not perfect; Windows/live/phone/laptop
+  proof owed.
 - Round AP seam (2026-12-28, local only, no file/push/
   merge): lanes A-F + independent judge merged serially,
   blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
