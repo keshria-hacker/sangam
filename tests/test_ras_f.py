@@ -171,8 +171,8 @@ def test_modal_css_deferred_chat_home_stay_eager():
         assert selector not in style, selector
         assert selector in surfaces, selector
     for selector in (".home-view", ".composer{", ".auth-submit",
-                     ".pair-card-page", ".switch-track{",
-                     ".segmented button{", ".provider-key-input{"):
+                     ".pair-card-page", 
+                     ".provider-key-input{"):  # RAW judge: segmented dead, lazy
         assert selector in style, selector
     # The <=900px modal override must survive the moved base
     # (lazy sheet loads after the eager override).

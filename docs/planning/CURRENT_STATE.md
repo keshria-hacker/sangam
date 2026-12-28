@@ -1,5 +1,41 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AW judge, local `raw/judge` on
+seam `d831e0102`; no file/push/merge): fresh stranger
+benign variants fixed failing-first (test_raw_judge 11
+failed-first then 11 passed; RAW A-F + RAV judge + fix11/
+ras/rat/ras-judge/fix46/round-w neighbours 100 passed
+isolated, scratch `/dev/shm/sangam-raw-judge`) — CJK
+double-angle paste wrap + enter-username/student/employee/
+nickname, new/secret/one-time/temp reset, work-directory
+folder and text/whatsapp/mobile/phone one-time labels with
+page mirrors; settings metro/fastag/toll/parking, ayushman/
+e-shram/crop-insurance, silver/dollar, vastu/numerology/
+tarot/baby-name, pet/gardening, hostel/pg, plumber/
+electrician/service guides (RAW-F pnr/weather/ifsc/sarkari
+rows restored — seam merge had dropped them); automation
+every-mon-fri trigger, get-my-briefing/chat-with-me
+actions, waiting-approvals section (born off, 9am IST
+exact 03:30 UTC, run refused), calendar each-weekday,
+life paid-out/market/ration-list/doctor-notes/address-book;
+email draft pipe/bullet name, #1 and dash-bullet
+recipients stored plain (never auto-send); downloads
+cross-type HTML/JSON + problem+json/xhtml+xml error pages
+refused, kept-link camelCase secret parts and #code=
+fragment stripped; preview cursor-url, redirect_to/
+next_page/forward_to/goto_url/destination_url/landing/
+exit/outbound nested and instagram/x/github/gitlab/
+reddit/twitch/spotify user destinations named, employee-
+code/pnr/ticket-no fill values hidden; robots 5;10 / 5 or
+10 slowest, up-to/wait and rate-under-Crawl-delay honoured,
+fix-verify (after)/(post-fix) honest; coarse share-link +
+annotation label fields 44px (Chromium 390/1280), auth
+language selected row inset line. First-load 419,536 ->
+419,486/455,000 B gz (dead .segmented/.tool-nav-item eager
+CSS reclaimed to lazy sheet, 35,514 headroom, pins +
+AGENTS re-pinned truthfully; stale switch/doc-ok/rl-result
+pins updated). Rejects in test docstring. Gate not
+passed, not perfect; Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AW lane B, local `raw/b`, base
 RAV seam `1039259a4`; no file/push/merge): reversed
 guillemet (»value«/›value‹), mixed smart/straight
