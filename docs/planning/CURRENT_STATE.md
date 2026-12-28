@@ -1,5 +1,26 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AQ judge, local `raq/judge`,
+base merged RAQ seam `076566ec2`; no file/push/merge;
+blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-
+ram-c untouched): independent fresh stranger variants
+fixed failing-first across dynamic/shell/code floors,
+browser/computer labels + refusal apps, MCP junk/env/
+display, secret stores, Auto local/needs, beginner
+paste, approval-preview destinations/credential hiding,
+fill-plan licence number, tracker hosts, robots
+compound delay, fix-verify @L10/lines-in-file, life
+PDF/photo empty-download honesty, automation plain
+triggers/actions/briefing sections (born off, IST
+exact), settings guide words; stale test_rah_c pin made
+truthful (#allow-notifications consequential, plain
+#notifications/#notification-settings ordinary, not
+weakened); rejects/deferred reasoned in test_raq_judge
+docstring. test_raq_judge 7 passed (7 failed-first),
+RAQ A-F + test_rah_c 65 passed, docs-drift + RAP judge
+10 passed isolated. First-load unchanged 422,514 B gz
+(32,486 B headroom of 455,000; frontend edits lazy).
+Gate not passed, not perfect.
 Updated 2026-12-28 (Round AQ lane A, local `raq/a`, base
 RAP seam `89401ba96`; no file/push/merge; blocked
 sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c

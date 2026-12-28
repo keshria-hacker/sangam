@@ -1,5 +1,54 @@
 # Sangam changelog
 
+- Round AQ judge (2026-12-28, local `raq/judge`, base
+  merged RAQ seam `076566ec2`; no file/push/merge;
+  blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-
+  ram-c untouched): independent fresh stranger variants
+  fixed failing-first (test_raq_judge 7, all failed-
+  first) — dynamic/joined legal/HR/travel/logistics/
+  ads/DNS/education/meeting/permission/chat/group/
+  marketplace/moderation/property/vehicle/government
+  acts ask (credit_report and noun views read), shell
+  gpg/bw/op/nvme/badblocks/redis/buildah/pass/mosquitto/
+  restore/archive/permission/file writes ask, code
+  Worker/bare-open-write/dill/cache-store/click/copy/
+  clipboard-read/geolocation/camera/notification/xhr-ws
+  send ask, browser/computer labels aligned, refusal
+  vault/infra/admin/payment apps + already-open
+  distinctive windows (ordinary-word titles stay), MCP
+  labelled-secret display + desktop/session env + query
+  keys refused (plain ids read), secret bank/cloud/HR/
+  fintech/session/card/policy stores closed (guides
+  read), Auto -local spellings known-free + drawing/
+  voice-note/video-file/webpage needs, beginner paste
+  wraps/labels for username/key/address/folder/code,
+  approval preview names facetime/xmpp/matrix/magnet/
+  solana/litecoin/dogecoin/lightning, signal number and
+  parenthesised recipients and hides health-insurance/
+  licence-number values, fill plan hides licence
+  number, tracker hosts snowplow/simpleanalytics/
+  pirsch/counter/zgo/convert/dynamicyield/monetate/
+  qubit/attentive/privy/justuno/wheelio/optinmonster/
+  sumo/hellobar/bouncex/listrak/sailthru/bluecore/
+  zaius/emarsys/selligent/pushwoosh/airship/netcore/
+  kaleyra/msg91 blocked (lookalikes stay), robots
+  compound 1m30s delay honoured, fix-verify @L10 and
+  lines-in-file same file, life PDF/photo empty reply
+  says nothing was downloaded, automation monthly@/
+  sat-sun@/mon,wed,fri@ triggers, plain actions and
+  briefing section aliases accepted born-off with IST
+  exact (duplicate aliases and unknown keys refuse,
+  email draft never auto-sends), settings guide words
+  for wifi/bluetooth/private-browsing/downloads/update/
+  privacy/ads/sync/cleanup/vpn/roaming/calls/emergency/
+  narrator/scaling/cast/vibration/scanner/editor/
+  reader/recorder; stale test_rah_c pin truthful
+  (#allow-notifications consequential). Rejects/
+  deferred reasoned in test_raq_judge docstring.
+  test_raq_judge 7 passed, RAQ A-F + test_rah_c 65
+  passed, docs-drift + RAP judge 10 passed isolated.
+  First-load unchanged 422,514 B gz (32,486 B headroom
+  of 455,000). Gate not passed, not perfect.
 - Round AQ lane A (2026-12-28, local `raq/a`, base RAP
   seam `89401ba96`; no file/push/merge; blocked
   sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
