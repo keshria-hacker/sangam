@@ -840,6 +840,16 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'exam result hall ticket admit card bonafide certificate transfer certificate migration certificate provisional certificate'],
     ['Salary slip, payslip, ITR & share market', 'There is no salary-slip, payslip, itr or share-market switch in Sangam — ask in chat to explain a slip or a tax word, and filing, paying or investing itself stays with your employer, the tax website or your broker. This guide is in Data overview.',
       '[data-camera-guide]', 'salary slip payslip itr share market income tax return'],
+    // RAW-F: everyday errand/live words that dead-ended;
+    // honest guides, no filing/paying/live-data promise.
+    ['PNR, tatkal & train running status', 'There is no pnr-status, tatkal or seat-availability switch in Sangam — ask in chat to plan the journey or draft a message, and booking or live running status itself stays with the railway service. Never paste ticket or document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'pnr status tatkal seat availability train running status'],
+    ['Weather, rain & news headlines', 'There is no weather-forecast or news-headlines switch in Sangam — ask in chat and Sangam will search the web when a search provider is connected; without one it will say so plainly, never guessing live weather or news. This guide is in Data overview.',
+      '[data-camera-guide]', 'weather forecast rain news headlines today'],
+    ['IFSC, ATM, challan & land record', 'There is no ifsc, atm, challan, vehicle-rc or land-record switch in Sangam — ask in chat for explanations or a draft application, and banking, paying a challan or official records themselves stay with your bank or the official service. Never paste account or document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'ifsc atm challan vehicle rc land record khatauni'],
+    ['Sarkari naukri, pension & mandi prices', 'There is no sarkari-naukri, vacancy, pension, pm-kisan or mandi-price switch in Sangam — ask in chat to prepare, practise or draft, and applying, claiming or live prices themselves stay with the official service or market. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'sarkari naukri vacancy upsc ssc pension pm kisan mandi'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
