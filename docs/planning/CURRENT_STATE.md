@@ -1,5 +1,27 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AQ lane F, local `raq/f`, base
+RAP seam `89401ba96`, unmerged, no file/push/merge;
+blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
+sangam-ram-c untouched): speed/a11y/settings search —
+coarse drag handles to the 24px floor (sidebar strip,
+panel divider, sheet column strip; poster handles hit
+area 44), Doctor/knowledge status chip words AA (85%
+status + 15% primary; was 4.41-4.49:1 dark), colour-
+vision non-colour cues eager for cache-miss first paint,
+settings beginner plain words (music/podcast/todo/habit/
+expense/resume/maps/photo-editor/spam/esim/keyboard-
+layout/thesaurus/password-generator families) as honest
+guides, settings-dialog/knowledge/poster/slide/palette/
+hub/email/about interaction CSS deferred to lazy sheet
+(chat/home/composer/figure/setup eager, palette-hint +
+calendar-width overrides re-asserted); test_raq_f 6
+failed-first then passed, lane+prior-F 32, pin
+neighbours 106 passed isolated, first-load
+422,197/455,000 B gz (32,803 headroom, budget unchanged;
+236 B reclaimed from RAP seam 422,433). Details in
+CHANGELOG. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AP seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

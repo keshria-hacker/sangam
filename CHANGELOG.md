@@ -1,5 +1,39 @@
 # Sangam changelog
 
+- Round AQ lane F (2026-12-28, local `raq/f`, base RAP seam
+  `89401ba96`; no file/push/merge; blocked sangam-rai-d/
+  raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched): coarse
+  drag handles to the 24px WCAG 2.5.8 floor (sidebar resize
+  strip 10px, panel divider 12px, sheet column-resize 7px,
+  centred, paint lines unchanged; poster resize/rotate
+  handles 16px on screen expand hit area to 44px), Doctor/
+  home doc pills + knowledge provenance chip words AA (raw
+  status on own tint was dark danger 4.49:1, dark
+  deuteranopia success 4.49:1, knowledge dark danger
+  4.41:1; now 85% status + 15% primary, worst 4.92:1
+  across themes and colour-vision palettes), colour-vision
+  non-colour cues (toast edge styles, dashed invalid
+  outline, info icon/progress) eager so a palette-cache
+  miss first paint is not colour-only, settings beginner
+  plain words (music/podcast/video-player/todo/habit/
+  expense/resume/essay/signature/maps/navigation/traffic/
+  photo-editor/document-scan/spam/junk/unsubscribe/esim/
+  sd-card/keyboard-layout/thesaurus/password-generator
+  families) as honest guides, settings import/diagnostics
+  dialogs + knowledge graph/reserve/stats + poster guides
+  + slide present/block + palette empty/hint + hub
+  time/date + workflow hint + email/about reserves CSS
+  deferred to lazy sheet (chat/home/composer/figure/setup
+  eager, palette-hint size + calendar prev/next width
+  overrides re-asserted); rejects reasoned in test_raq_f
+  docstring. test_raq_f 6 failed-first then passed,
+  lane+prior-F 32 passed, pin neighbours 106 passed
+  isolated. First-load 422,197/455,000 B gz (32,803
+  headroom, budget unchanged; 236 B reclaimed from RAP
+  seam 422,433). Windows GUI/controller, live provider/
+  mailbox/media/mic, real phone/screen-reader, owner
+  laptop, CI green post-push owed; gate not passed, not
+  perfect.
 - Round AP seam (2026-12-28, local only, no file/push/
   merge): lanes A-F + independent judge merged serially,
   blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
