@@ -279,7 +279,30 @@ LOCAL_PROVIDERS = frozenset({
     "whispercpp-local", "espeak-ng-local",
     "f5-tts-local", "mediapipe-local", "opencv-local",
     "llava-local", "bge-m3-local", "faiss-local",
-    "qdrant-local"})
+    "qdrant-local",
+    # RAZ-A: speech/vision/search/audio/image/video/3d/
+    # rerank/embedding local engines in their bare and
+    # -local provider ids are known-free too; hardware
+    # backends, framework/model-family names, face-identity
+    # engines (flagged FaceSwap family) and cloud twins
+    # stay unknown.
+    "pocketsphinx", "chattts", "index-tts", "spark-tts",
+    "clip", "siglip", "dinov2", "sam", "owlv2", "detr",
+    "rtdetr", "chromadb", "lancedb", "pgvector",
+    "sqlite-vec", "annoy", "hnswlib", "scann", "vespa",
+    "opensearch", "solr", "whoosh", "xapian", "lucene",
+    "spleeter", "basic-pitch", "crepe", "torchcrepe",
+    "librosa", "essentia", "aubio", "rembg", "u2net",
+    "isnet", "birefnet", "modnet", "gfpgan", "codeformer",
+    "realesrgan", "esrgan", "swinir", "animatediff",
+    "cogvideo", "ltx-video", "mochi", "opensora",
+    "triposr", "instantmesh", "nerfstudio",
+    "distil-whisper", "paraformer", "kokoro-tts",
+    "melotts", "bge-reranker", "jina-reranker",
+    "nomic-embed-text", "mxbai-embed-large", "bge-large",
+    "e5-large", "gte-large", "pocketsphinx-local",
+    "clip-local", "chromadb-local", "rembg-local",
+    "animatediff-local", "bge-reranker-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1291,7 +1314,29 @@ def _needs_from_request(
                                          "numbers", "ppt",
                                          "pps", "pages",
                                          "keynote", "wpd",
-                                         "ps", "eps")
+                                         "ps", "eps",
+                                         # RAZ-A: office/
+                                         # ebook/mail/map
+                                         # parts are
+                                         # documents too;
+                                         # txt/md/tar/py
+                                         # stay ordinary.
+                                         "abw", "lwp",
+                                         "sxw", "ott",
+                                         "ots", "otp",
+                                         "fodt", "fods",
+                                         "fodp", "wps",
+                                         "cbt", "lit",
+                                         "azw4", "kfx",
+                                         "fb3", "lrf",
+                                         "pdb", "tcr",
+                                         "indd", "pub",
+                                         "vsd", "vsdx",
+                                         "drawio", "ics",
+                                         "mbox", "pst",
+                                         "ost", "kmz",
+                                         "geojson",
+                                         "shp")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
@@ -1377,7 +1422,17 @@ def _needs_from_request(
                                          "pgm", "ppm",
                                          "pbm", "dicom",
                                          "dcm", "nifti",
-                                         "nii", "fits")
+                                         "nii", "fits",
+                                         # RAZ-A: layered/
+                                         # camera-raw/
+                                         # float image
+                                         # parts likewise.
+                                         "xcf", "kra",
+                                         "raw", "cr2",
+                                         "cr3", "nef",
+                                         "arw", "dng",
+                                         "orf", "rw2",
+                                         "exr", "sgi")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)
@@ -1425,7 +1480,16 @@ def _needs_from_request(
                                          # kar stay ordinary.
                                          "oga", "m4b",
                                          "aif", "au",
-                                         "awb")
+                                         "awb",
+                                         # RAZ-A: lossless/
+                                         # dsd audio parts
+                                         # likewise; srt/
+                                         # vtt stay
+                                         # ordinary.
+                                         "mpc", "ape",
+                                         "shn", "tta",
+                                         "wv", "dsf",
+                                         "dff")
                    for p in parts):
                 needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
@@ -1489,7 +1553,14 @@ def _needs_from_request(
                                          "m2ts", "vob",
                                          "asf", "rm",
                                          "rmvb", "3gpp",
-                                         "mxf", "gifv")
+                                         "mxf", "gifv",
+                                         # RAZ-A: divx/
+                                         # flash/3gpp2/mj2
+                                         # video parts
+                                         # likewise.
+                                         "divx", "f4p",
+                                         "viv", "m4p",
+                                         "3gpp2", "mj2")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

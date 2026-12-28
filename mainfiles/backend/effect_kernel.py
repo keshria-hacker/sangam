@@ -1838,6 +1838,9 @@ def classify_tool_effect(tool_name: Any,
                                # policy acts are the act itself,
                                # not a book/policy view.
                                ["publish", "book"],
+                               # RAZ-A: censor_book is the
+                               # act itself, not a book view.
+                               ["censor", "book"],
                                ["issue", "policy"],
                                ["surrender", "policy"],
                                ["underwrite", "policy"],
@@ -3301,6 +3304,51 @@ def classify_tool_effect(tool_name: Any,
             {"geld", "horse"} <= token_set or \
             {"write", "off", "loan"} <= token_set:
         return PUBLISH
+    # RAZ-A: fresh authority/money/infra acts whose
+    # halves are ordinary alone ask every time; noun views
+    # (person_list/ballot_list) and chores stay reads.
+    if {"knight", "person"} <= token_set or \
+            {"beatify", "saint"} <= token_set or \
+            {"laicize", "priest"} <= token_set or \
+            {"remand", "suspect"} <= token_set or \
+            {"subsidize", "industry"} <= token_set or \
+            {"deregulate", "market"} <= token_set or \
+            {"annex", "territory"} <= token_set or \
+            {"demilitarize", "zone"} <= token_set or \
+            {"mobilize", "army"} <= token_set or \
+            {"demobilize", "army"} <= token_set or \
+            {"conscript", "soldier"} <= token_set or \
+            {"discharge", "soldier"} <= token_set or \
+            {"promote", "officer"} <= token_set or \
+            {"sack", "worker"} <= token_set or \
+            {"reinstate", "worker"} <= token_set or \
+            {"unionize", "workers"} <= token_set or \
+            {"strike", "factory"} <= token_set or \
+            {"litigate", "case"} <= token_set or \
+            {"boot", "vehicle"} <= token_set or \
+            {"clamp", "vehicle"} <= token_set or \
+            {"license", "driver"} <= token_set or \
+            {"certify", "product"} <= token_set or \
+            {"matriculate", "student"} <= token_set or \
+            {"tenure", "professor"} <= token_set or \
+            {"disinherit", "child"} <= token_set or \
+            {"underwrite", "loan"} <= token_set or \
+            {"insure", "house"} <= token_set or \
+            {"censor", "book"} <= token_set or \
+            {"vote", "ballot"} <= token_set or \
+            {"count", "ballot"} <= token_set or \
+            {"recount", "ballot"} <= token_set or \
+            {"declare", "war"} <= token_set or \
+            {"declare", "peace"} <= token_set or \
+            {"break", "treaty"} <= token_set or \
+            {"appoint", "judge"} <= token_set or \
+            {"elect", "mayor"} <= token_set or \
+            {"quarantine", "city"} <= token_set or \
+            {"curfew", "city"} <= token_set or \
+            {"lockdown", "city"} <= token_set or \
+            {"fell", "tree"} <= token_set or \
+            {"drain", "wetland"} <= token_set:
+        return PUBLISH
     # RAY-A: fresh authority/medical/money/infra acts whose
     # halves are ordinary alone ask every time; noun views
     # (voter_list/bank_list) and chores stay reads.
@@ -3660,7 +3708,10 @@ def classify_tool_effect(tool_name: Any,
         "voter", "district", "veto", "assembly", "jury",
         "bail", "premises", "assets", "patient", "pupil",
         "soldier", "border", "ship", "saint", "artist",
-        "money", "judge", "bank"}
+        "money", "judge", "bank",
+        # RAZ-A: the fresh joined objects.
+        "officer", "factory", "ballot", "war", "peace",
+        "wetland", "market", "zone", "professor", "tree"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -3829,7 +3880,15 @@ def classify_tool_effect(tool_name: Any,
                    "intercept", "canonize", "enthrone",
                    "dethrone", "exile", "banish",
                    "blacklist", "bailout",
-                   "recapitalize")),
+                   "recapitalize",
+                   # RAZ-A: fresh joined verbs.
+                   "knight", "beatify", "laicize",
+                   "deregulate", "demilitarize",
+                   "demobilize", "conscript", "sack",
+                   "reinstate", "unionize", "litigate",
+                   "boot", "matriculate", "tenure",
+                   "disinherit", "count", "recount",
+                   "curfew", "lockdown", "fell")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
