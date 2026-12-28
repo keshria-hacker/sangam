@@ -606,6 +606,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "gender", "latitude", "longitude", "coordinates",
     "conviction", "foreclosure", "birthplace", "disease",
     "illness",
+    # RAV-C: netbanking/bday fields showed their values.
+    "netbanking", "bday",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -887,6 +889,9 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"health", "condition"} <= set(segments)
                 or {"doctor", "name"} <= set(segments)
                 or {"national", "origin"} <= set(segments)
+                # RAV-C: customer-id is a bank login id;
+                # customer-name stays readable.
+                or {"customer", "id"} <= set(segments)
                 or {"pattern", "lock"} <= set(segments)):
             return True
         joined = "".join(segments)
@@ -1112,7 +1117,11 @@ def consequential_action(action: dict) -> dict | None:
                                        # history read, as the
                                        # computer guard already
                                        # held (RAI judge).
-                                       "message", "call"):
+                                       "message", "call",
+                                       # RAV-A: Company list
+                                       # reads; List company
+                                       # (verb first) asks.
+                                       "company"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
                        "offer", "bid", "wire", "refund",
@@ -2324,7 +2333,81 @@ def consequential_action(action: dict) -> dict | None:
                 ({"emancipate", "minor"}, "form"),
                 ({"bankrupt", "company"}, "form"),
                 ({"sublease", "apartment"}, "purchase"),
-                ({"torpedo", "ship"}, "form")):
+                ({"torpedo", "ship"}, "form"),
+                # RAV-A: the dynamic floor in button spelling.
+                ({"imprison", "offender"}, "form"),
+                ({"parole", "inmate"}, "form"),
+                ({"sentence", "offender"}, "form"),
+                ({"fine", "driver"}, "form"),
+                ({"disqualify", "driver"}, "form"),
+                ({"tow", "car"}, "form"),
+                ({"clamp", "wheel"}, "form"),
+                ({"audit", "taxpayer"}, "form"),
+                ({"hedge", "position"}, "form"),
+                ({"insure", "car"}, "form"),
+                ({"discipline", "worker"}, "form"),
+                ({"enrol", "student"}, "form"),
+                ({"bury", "deceased"}, "form"),
+                ({"renovate", "house"}, "form"),
+                ({"default", "loan"}, "form"),
+                ({"restructure", "debt"}, "form"),
+                ({"list", "company"}, "form"),
+                ({"delist", "company"}, "form"),
+                ({"patent", "invention"}, "form"),
+                ({"trademark", "brand"}, "form"),
+                ({"copyright", "work"}, "form"),
+                ({"license", "software"}, "form"),
+                ({"land", "plane"}, "form"),
+                ({"take", "off"}, "form"),
+                ({"abort", "launch"}, "form"),
+                ({"disarm", "alarm"}, "form"),
+                ({"arm", "alarm"}, "form"),
+                ({"unlock", "door"}, "form"),
+                ({"open", "gate"}, "form"),
+                ({"stop", "engine"}, "form"),
+                ({"load", "module"}, "form"),
+                ({"mount", "disk"}, "form"),
+                ({"decrypt", "disk"}, "form"),
+                ({"sync", "data"}, "form"),
+                ({"throttle", "user"}, "form"),
+                ({"verify", "user"}, "form"),
+                ({"enable", "account"}, "form"),
+                ({"recall", "vehicle"}, "form"),
+                ({"arrest", "suspect"}, "form"),
+                ({"deport", "immigrant"}, "form"),
+                ({"extradite", "fugitive"}, "form"),
+                ({"pardon", "convict"}, "form"),
+                ({"impound", "vehicle"}, "form"),
+                ({"repossess", "car"}, "form"),
+                ({"debit", "account"}, "form"),
+                ({"merge", "companies"}, "form"),
+                ({"lay", "off", "staff"}, "form"),
+                ({"operate", "patient"}, "form"),
+                ({"transfuse", "blood"}, "form"),
+                ({"transplant", "organ"}, "form"),
+                ({"euthanize", "pet"}, "form"),
+                ({"foster", "child"}, "form"),
+                ({"marry", "couple"}, "form"),
+                ({"annul", "marriage"}, "form"),
+                ({"exhume", "body"}, "form"),
+                ({"lease", "property"}, "form"),
+                ({"issue", "bond"}, "form"),
+                ({"redeem", "bond"}, "form"),
+                ({"release", "film"}, "form"),
+                ({"broadcast", "show"}, "form"),
+                ({"stream", "live"}, "form"),
+                ({"post", "tweet"}, "form"),
+                ({"launch", "rocket"}, "form"),
+                ({"detonate", "charge"}, "form"),
+                ({"lock", "door"}, "form"),
+                ({"close", "gate"}, "form"),
+                ({"start", "engine"}, "form"),
+                ({"kill", "process"}, "form"),
+                ({"partition", "disk"}, "form"),
+                ({"unban", "user"}, "form"),
+                ({"authorize", "user"}, "form"),
+                ({"resume", "subscription"}, "form"),
+                ({"deliver", "order"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
@@ -2442,7 +2525,14 @@ def build_fill_plan(actions: list[dict]) -> dict:
             redacted = _is_credential_field(
                 selector, str(a11y.get("name") or ""),
                 *(str(action.get(field) or "")
-                  for field in _CLICK_LABEL_FIELDS))
+                  for field in _CLICK_LABEL_FIELDS)) or any(
+                # RAV-C: type/input_type/inputType=password
+                # beside an opaque selector is the credential
+                # spelling itself.
+                str(action.get(field) or "").lower()
+                == "password"
+                for field in ("type", "input_type",
+                              "inputType"))
             secret = action.get("secret")
             fill: dict = {"selector": selector or None,
                           "value": None if redacted else action.get("text"),

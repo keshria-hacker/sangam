@@ -1,5 +1,113 @@
 # Sangam changelog
 
+- Round AV seam complete (2026-12-28, local only):
+  evidence 55 passed isolated, browser 562 PASS
+  (profile-popup fix + flake rerun), PoC PASS (69
+  files, 2 baseline), secret 0, first-load
+  419,865/455,000 B gz. Target 5,100, no package yet.
+
+- Round AV judge (2026-12-28, local `rav/judge`, seam
+  `5d74f910c`; no file/push/merge): fresh benign stranger
+  variants fixed failing-first (test_rav_judge 9
+  failed-first then 9 passed) -- sign-in-name/linking-code
+  paste labels, settings bus-ticket/recharge/bills/
+  exam-result/hall-ticket/certificates/salary-slip/ITR/
+  share-market guides, automation every-week-on-day +
+  in-the-morning-on-weekdays (born
+  off, 9am IST = 03:30 UTC), calendar every-sat-sun, life
+  grocery-list/medicine/doctor-visit/address kinds, email
+  draft unmatched-bracket/name-colon recipients (never
+  auto-send), memory-export/project-pack/design-token
+  downloads never save error pages, preview goto/forward/
+  link destinations named, robots comma-list slowest
+  delay, fix-verify checked/verified/done + plus/ampersand
+  lists, disabled slide-thumb words AA;
+  RAV-F settings guide rows dropped by the seam merge
+  restored. First-load
+  419,926 -> 419,862/455,000 B gz (eager comment reclaim,
+  35,138 headroom, budget unchanged), pins re-pinned
+  truthfully. Rejects in test docstring. Gate not passed,
+  not perfect; Windows/live/phone/laptop owed.
+- Round AV lane A (2026-12-28, local `rav/a`, base RAU
+  seam `48a5ad9d4`; no file/push/merge): fresh
+  controller/agent/browser/MCP/model/file stranger
+  variants fixed failing-first (test_rav_a 9 failed-first
+  then 9 passed; neighbours 40 + 48 passed isolated) --
+  dynamic/joined authority/medical/money/infra verbs ask
+  every time with browser/computer labels aligned, shell/
+  code delete/send/spend spellings ask, HDFC/BHIM/Keycloak/
+  VPN/proxy/scanner refusal apps + already-open ExpressVPN,
+  MCP identity/financial query + compiler/TF_VAR_ env
+  refused and display scrubbed, %2D-encoded paired/PAT
+  doors refused, restore clears engine base URLs, secret
+  stores closed / public keys readable, Auto TEI/infinity-
+  local/alpaca-cpp known-free + archive/database/folder
+  documents need. No frontend change, first-load unchanged
+  420,989/455,000 B gz. Gate not passed, not perfect.
+- Round AV lane B (2026-12-28, local `rav/b`, base RAU
+  seam `48a5ad9d4`; no file/push/merge): opening-quote
+  wrapping + plain labels across login/forgot/reset/
+  setup/provider/gateway/folder/one-time/pair surfaces
+  with page mirrors (refusals still run on cleaned
+  values, relative folder never widened, cleaning before
+  caps, private key label refused), draft read-back caps
+  evict oldest by version time never the newest words,
+  settings certificate/admission/rent-agreement/
+  bank-statement/courier/birthday-wishes guides, every
+  password box pinned on shared Show/Hide + Caps Lock.
+  test_rav_b 6 failed-first then 7 passed; neighbours 46
+  passed isolated; Chromium desktop+390px no overflow;
+  first-load 420,989 -> 421,497/455,000 B gz (33,503
+  headroom, budget unchanged). Gate not passed.
+- Round AV lane C (2026-12-28, local `rav/c`, no file/
+  push/merge; defensive only): fresh variants beyond
+  RAU-C fixed failing-first (test_rav_c 6 failed-first/
+  1 pin, then 7 passed; neighbours 76 passed isolated) —
+  reference/footnote/CSS/nested-redirect preview
+  destinations, query-secret redaction, credential fill
+  hiding, robots range delay, fix-verify annotation/
+  multi-file honesty, tracker hosts, batch dedupe pins.
+  Gate not passed.
+- Round AV lane D (2026-12-28, local `rav/d`, base RAU
+  seam `48a5ad9d4`; no file/push/merge): create journeys
+  fresh variants fixed failing-first (test_rav_d 8
+  failed-first then 8 passed; neighbours 43 + 53 passed
+  isolated) — polish empty reply keeps the draft,
+  create exports/podcast/studio never save or play a
+  200 error page, document/research double confirms
+  guarded, kept addresses strip more secret spellings,
+  sheet/document print name what they leave out or
+  hold earlier. First-load unchanged 420,989/455,000
+  B gz. Gate not passed, not perfect.
+- Round AV lane E (2026-12-28, local `rav/e`, base RAU
+  seam `48a5ad9d4`; no file/push/merge): fresh plain
+  spellings beyond AU fixed failing-first (test_rav_e 5
+  failed-first then 5 passed; neighbours 27 passed
+  isolated) — each-weekday/weekday-mornings/monday-
+  morning/9am-on-weekdays/monthly-first triggers born
+  off (IST 9am = 03:30 UTC, undo restores OFF), today's-
+  briefing/backup/dependency/chat/agent actions,
+  meetings/action-items/mail/recent/workflow-runs
+  sections, calendar through/each-list/third-week/
+  alternate/sat-sun, currently-doing/still-to-do +
+  priority spellings, cash/shopping-items/health-notes/
+  saved-location life kinds + Rs.500/- amounts, bracket/
+  quoted/numbered/To-label draft recipients (never
+  auto-sends). Misspelt/unknown/repeated keys refuse
+  saving nothing; exact totals/paging. No frontend
+  change, first-load unchanged 420,989/455,000 B gz.
+- Round AV lane F (2026-12-28, local `rav/f`, no
+  file/push/merge): coarse 44px floors (sp-check/privacy
+  40, chat-instructions memory 22, poster summary 32,
+  skills search 36.8), disabled icon words AA both
+  themes, colour-vision status-dot shapes at first
+  paint, settings calculator/certificate/job/wishes
+  guides, dialog/menu CSS deferred; first-load
+  420,989 -> 419,418/455,000 B gz, boot 37 pinned.
+  test_rav_f 5 failed-first then 7 passed, neighbours
+  52 passed; 2 pre-existing failures verified on base.
+  Gate not passed, not perfect.
+
 - Round AU seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + judge merged serially;
   owner target file at 5,100 commits, no package before):

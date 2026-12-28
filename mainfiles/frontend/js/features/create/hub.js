@@ -956,6 +956,13 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           if (blob.size === 0) {
             throw new Error('The export came back empty, so nothing was downloaded. Try again.');
           }
+          // RAV-D: a 200 error page saved under the export
+          // name; HTML/JSON are real formats here, not errors.
+          if ((blob.type.startsWith('text/html')
+              || blob.type.startsWith('application/json'))
+              && !['html', 'htm', 'json'].includes(b.dataset.export)) {
+            throw new Error('The export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+          }
           const disposition = res.headers.get('Content-Disposition') || '';
           const name = decodeURIComponent(
             disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
@@ -1076,7 +1083,10 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       // list's primary action.
       root.querySelector('#createNewBtn')?.focus();
     };
+    // RAV-D: a double Back opened two discard confirms.
+    let closeConfirmOpen = false;
     const closeEditor = async (closer) => {
+      if (closeConfirmOpen) { if (closer) pushOverlayHistory(closer); return false; }
       const rearm = () => { if (closer) pushOverlayHistory(closer); };
       if (editing !== a) { rearm(); return false; }
       if (pendingSaves.has(a.id) || deletingArtifact
@@ -1088,11 +1098,15 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       }
       if (editing.dirty) {
         const beforeRevision = revision;
-        const approvedDiscard = await showConfirmDialog({
-          title: 'Discard unsaved changes?',
-          message: 'Your unsaved changes will be permanently removed.',
-          confirmLabel: 'Discard changes',
-        });
+        closeConfirmOpen = true;
+        let approvedDiscard;
+        try {
+          approvedDiscard = await showConfirmDialog({
+            title: 'Discard unsaved changes?',
+            message: 'Your unsaved changes will be permanently removed.',
+            confirmLabel: 'Discard changes',
+          });
+        } finally { closeConfirmOpen = false; }
         if (!approvedDiscard) { rearm(); return false; }
         if (revision !== beforeRevision) {
           showToast({ type: 'info', title: 'Your document changed while you were deciding, so it was kept.' });
@@ -1255,7 +1269,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         table{border-collapse:collapse;width:100%} th,td{border:1px solid #CBBFA5;padding:6px 9px;text-align:left}
         th{background:#F3EDE0} @page{size:${size};margin:${margin}}
         @media print{body{margin:0;max-width:none}}
-        </style></head><body>${preview?.innerHTML || ''}</body></html>`);
+        </style></head><body>${viewVersion
+          // RAV-D: printing an earlier viewed version said
+          // nothing; the export beside it names the version.
+          ? `<p><strong>Version ${viewVersion.version} — an earlier version, not the current one.</strong></p>`
+          : ''}${preview?.innerHTML || ''}</body></html>`);
       // FIX6-SEC: no inline script in the print document (it
       // inherits this page's CSP); the opener arms print itself.
       win.onload = () => win.print();
@@ -2011,7 +2029,11 @@ export async function renderCreateHub(bodyEl) {
       else dispose();
     });
   }
+  // RAV-D: a double tab press opened two discard confirms
+  // and the first answer could switch over the second pick.
+  let showConfirmOpen = false;
   const show = async (id) => {
+    if (showConfirmOpen) return;
     if (id === current) {
       tabs.select(id);
       moreGroup.sync(id);
@@ -2026,11 +2048,15 @@ export async function renderCreateHub(bodyEl) {
         // the shared overlay. show() is async now; the tab switch
         // below only happens after the answer, so declining stays.
         const beforeRevision = draft.dataset.documentRevision;
-        const approvedDiscard = await showConfirmDialog({
-          title: 'Discard unsaved changes?',
-          message: 'Your unsaved changes will be permanently removed.',
-          confirmLabel: 'Discard changes',
-        });
+        showConfirmOpen = true;
+        let approvedDiscard;
+        try {
+          approvedDiscard = await showConfirmDialog({
+            title: 'Discard unsaved changes?',
+            message: 'Your unsaved changes will be permanently removed.',
+            confirmLabel: 'Discard changes',
+          });
+        } finally { showConfirmOpen = false; }
         if (!approvedDiscard) return;
         if (draft.dataset.documentRevision !== beforeRevision) {
           showToast({ type: 'info', title: 'Your document changed while you were deciding, so it was kept.' });

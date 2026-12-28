@@ -1680,6 +1680,13 @@ export async function renderProjectsWorkspace(body) {
     if (packIgnore.value.trim()) params.set('ignore', packIgnore.value.trim());
     if (!failOnSecrets) params.set('fail_on_secrets', 'false');
     const response = await apiGet(`/projects/${encodeURIComponent(id)}/pack?${params}`);
+    // RAV judge: a 200 HTML error page saved as the pack
+    // .md/.xml file; refuse it plainly instead.
+    if ((response.headers.get('content-type') || '')
+        .startsWith('text/html')) {
+      throw new Error('That pack came back as an error page, '
+        + 'so nothing was downloaded. Sign in again, then retry.');
+    }
     return response.text();
   }
   function renderPackParts(id, data) {

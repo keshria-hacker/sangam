@@ -613,6 +613,8 @@ def clean_username_paste(value: str) -> str:
             ("\u201e", "\u201c"), ("\u201a", "\u2018"),
             # RAU-B: closing quotes on both sides too.
             ("\u2019", "\u2019"), ("\u201d", "\u201d"),
+            # RAV-B: opening quotes on both sides too.
+            ("\u2018", "\u2018"), ("\u201c", "\u201c"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
     text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
@@ -641,7 +643,7 @@ def clean_username_paste(value: str) -> str:
         # RAQ-B: "name:"/"account name:"/"login name:"/
         # "userid:" labels copied from a note are the same shape.
         r"|login|account|handle|id|account\s+name|login\s+name"
-        r"|sign-in\s+name|full\s+name|profile\s+name|user-?id"
+        r"|sign[- ]in\s+name|full\s+name|profile\s+name|user-?id"
         # RAS-B: "email/username:" / "email or username:" too.
         r"|email\s*/\s*username|username\s*/\s*email"
         r"|email\s+or\s+username"
@@ -652,6 +654,10 @@ def clean_username_paste(value: str) -> str:
         r"|log-?in\s+name"
         # RAU judge: "sangam username:" copied from a note.
         r"|sangam\s+(?:username|user\s+name|login|account)"
+        # RAV-B: login/account-username, member/profile-id,
+        # customer/owner-name labels copied from a note too.
+        r"|login\s+username|account\s+username|member\s+id"
+        r"|profile\s+id|customer\s+name|owner\s+name"
         r"|name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
@@ -686,6 +692,10 @@ def clean_username_paste(value: str) -> str:
                 and text.endswith(text[:2]):
             # RAO judge: strikethrough/highlight wrapping.
             text = text[2:-2].strip()
+        elif text[0] in "\u2018\u201c" and text[-1] == text[0]:
+            # RAV-B: opening quotes on both sides (the dict
+            # holds the normal open/close pair for these).
+            text = text[1:-1].strip()
         elif pairs.get(text[0]) == text[-1]:
             text = text[1:-1].strip()
         elif text[0] in "([{<" and text.count(text[0]) > \

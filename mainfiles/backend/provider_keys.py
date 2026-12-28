@@ -173,10 +173,14 @@ def clean_pasted_api_key(raw: Any) -> str:
         r"(?:api\s+key|api\s+secret|secret\s+key|access\s+key"
         # RAU-B: "client secret:" label from setup docs too.
         r"|client\s+secret"
+        # RAV-B: "app secret:" / "private token:" labels too
+        # ("private key:" stays out — that is not a provider
+        # key label, and [a-z]+ key must not mine it either).
+        r"|app\s+secret|private\s+token"
         # RAQ-B: "OpenAI key:"/"provider key:"/"auth token is"
         # labels copied from a note are the same shape.
         r"|access\s+token|auth\s+token|api\s+token|[a-z]+\s+api\s+key"
-        r"|[a-z]+\s+key"  # RAS-B: "openai api key:" label
+        r"|(?!private\s+key\b)[a-z]+\s+key"  # RAS-B/RAV-B
         r"|key|token|secret)"
         r"\s*(?:is\s*:?\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)",
@@ -256,6 +260,10 @@ def clean_pasted_api_key(raw: Any) -> str:
                 and text.endswith(text[:2]):
             text = text[2:-2].strip()
         elif len(text) >= 2 and text[0] == "<" and text[-1] == ">":
+            text = text[1:-1].strip()
+        elif len(text) >= 2 and text[0] in "\u2018\u201c" \
+                and text[-1] == text[0]:
+            # RAV-B: opening quotes on both sides.
             text = text[1:-1].strip()
         elif len(text) >= 2 and _KEY_QUOTE_PAIRS.get(text[0]) == text[-1]:
             text = text[1:-1].strip()

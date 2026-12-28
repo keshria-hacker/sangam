@@ -482,15 +482,44 @@ def _parse_robots_groups(
                 # "5 [comment]" state the same pause as
                 # "5; comment". RAS-C: "5 // comment" and
                 # "5 /* comment */" likewise.
-                match = re.match(
+                # RAV judge: "5, 10" lists stated pauses —
+                # honour the slowest, not the first (a
+                # decimal comma "2,5" has no space and a
+                # "5, comment" tail is not a number).
+                listed = re.match(
+                    rf"[\"']?\+?{number}\s*{unit},\s+"
+                    rf"\+?{number}\s*{unit}\.?;?[\"']?$",
+                    value.strip().lower())
+                match = None if listed else re.match(
                     rf"[\"']?\+?{number}\s*{unit}\.?"
                     rf"(?:\s*(?:;|,|\(|\[|//|/\*|--|[|]).*)?[\"']?$",
                     value.strip().lower())
+                if listed:
+                    delay = max(
+                        float(listed.group(1).replace(",", "."))
+                        * unit_seconds[listed.group(2) or ""],
+                        float(listed.group(3).replace(",", "."))
+                        * unit_seconds[listed.group(4) or ""])
                 if match:
                     delay = float(
                         match.group(1).replace(",", ".")) \
                         * unit_seconds[match.group(2) or ""]
                 else:
+                    # RAV-C: a range pause ("5-10") states a
+                    # pause too — honour its slowest end,
+                    # never none.
+                    ranged = re.match(
+                        rf"[\"']?\+?{number}\s*{unit}\s*-\s*"
+                        rf"\+?{number}\s*{unit}\.?;?[\"']?$",
+                        value.strip().lower())
+                    if ranged:
+                        delay = max(
+                            float(ranged.group(1)
+                                  .replace(",", "."))
+                            * unit_seconds[ranged.group(2) or ""],
+                            float(ranged.group(3)
+                                  .replace(",", "."))
+                            * unit_seconds[ranged.group(4) or ""])
                     # RAQ judge: a compound pause ("1m30s")
                     # states the same delay in two parts.
                     compound = re.match(

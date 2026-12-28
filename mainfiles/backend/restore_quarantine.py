@@ -609,6 +609,16 @@ def _quarantine_scheduled_runs(conn, tables, counts):
             counts["approval_gate_restored"] = \
                 counts.get("approval_gate_restored", 0) + 1
             changed = True
+        # RAV-A: voice/graph engine base URLs repoint
+        # speech/graph traffic (the settings sensitive-keys
+        # twin); a restored backup must not revive them.
+        if blob.get("voiceEngineBaseUrl") or \
+                blob.get("graphServerBaseUrl"):
+            blob["voiceEngineBaseUrl"] = ""
+            blob["graphServerBaseUrl"] = ""
+            counts["engine_urls_cleared"] = \
+                counts.get("engine_urls_cleared", 0) + 1
+            changed = True
         if blob.get("defaultUploadMode") == "full":
             blob["defaultUploadMode"] = "relevant"
             counts["default_upload_mode_relevant"] = \
@@ -851,6 +861,8 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "response_cache_off": "response cache switched off",
         "approval_gate_restored":
             "approval gate restored to asking",
+        "engine_urls_cleared":
+            "engine address(es) cleared",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]

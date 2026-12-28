@@ -97,7 +97,20 @@ def validate_entry(kind: object, title: object, amount: object,
               # RAU judge: paid/salary/earned are those kinds
               # ("payment"/"bill" could be in or out).
               "paid": "expense", "salary": "income",
-              "earned": "income"}.get(kind_s, kind_s)
+              "earned": "income",
+              # RAV-E: cash spent/received, shopping items,
+              # health notes, saved location are those kinds.
+              "cash spent": "expense",
+              "cash received": "income",
+              "shopping items": "shopping",
+              "health notes": "health",
+              "saved location": "place",
+              # RAV judge: grocery list / medicine /
+              # doctor visit / address are those kinds.
+              "grocery list": "shopping",
+              "medicine": "health",
+              "doctor visit": "health",
+              "address": "place"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
@@ -170,10 +183,14 @@ def validate_entry(kind: object, title: object, amount: object,
             # RAU-E: "500/-" / "750 rupees" — the rupee
             # spelling after the amount, same money.
             # RAU judge: "500 INR" / "500/- rupees" too.
+            # RAV-E: "Rs.500/-" (prefix and /- together) and
+            # "500 rs/-" are the same rupee amount; strip the
+            # suffix even when a prefix already said rupees.
             suffix = re.fullmatch(
-                r"(.+?)\s*(?:/-\s*)?(?:/-|rupees?|rs\.?|₹|inr)",
+                r"(.+?)\s*(?:/-\s*)?(?:/-|rupees?|rs\.?|₹|inr)"
+                r"(?:\s*/-)?",
                 text, re.IGNORECASE)
-            if suffix and not rupee:
+            if suffix:
                 rupee = True
                 text = suffix.group(1).strip()
             if rupee and currency_s not in ("", "INR", "₹"):

@@ -291,6 +291,11 @@ def _clean_reset_code(raw: str) -> str:
             r"|unlock\s+code"
             # RAU judge: "otp code:" copied from a note.
             r"|otp\s+code"
+            # RAV-B: reset/forgot/change/new-password pin,
+            # account-recovery-code, recovery-password labels.
+            r"|reset\s+password\s+pin|forgot\s+password\s+pin"
+            r"|change\s+password\s+pin|new\s+password\s+pin"
+            r"|account\s+recovery\s+code|recovery\s+password"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -319,6 +324,9 @@ def _clean_reset_code(raw: str) -> str:
                                # RAU-B: closing quotes both sides.
                                ("\u2019", "\u2019"),
                                ("\u201d", "\u201d"),
+                               # RAV-B: opening quotes both sides.
+                               ("\u2018", "\u2018"),
+                               ("\u201c", "\u201c"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

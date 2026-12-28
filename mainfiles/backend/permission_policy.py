@@ -2062,6 +2062,10 @@ def is_secret_file_path(path: str) -> bool:
     if name in ("ssh-public-key.txt", "public-key.txt",
                 "public_key.txt"):
         return False
+    # RAV-A: pubkey.pem / authorized_keys hold public keys
+    # like id_rsa.pub; private stores stay closed below.
+    if name in ("pubkey.pem", "authorized_keys"):
+        return False
     # RAI judge: credentials.example.json / secrets.example.yml
     # are the example spelling with the format suffix after it —
     # they read like .env.example, not like the secret itself.
@@ -2216,6 +2220,30 @@ def is_secret_file_path(path: str) -> bool:
             or lowered[-2] == "remmina"
             or lowered[-2] == "sessions"
             and {".putty", "putty"} & set(lowered[:-1])):
+        return True
+    # RAV-A: password-manager/authenticator stores,
+    # gitlab/bitbucket/helm/jenkins configs, kwallet,
+    # FileZilla recent servers, remote-access/VPN configs,
+    # wireguard.conf and tailscale state by location/name,
+    # like the stores above; public keys stay readable.
+    if {".lastpass", ".dashlane", ".nordpass",
+            ".protonpass", ".keeper", ".enpass",
+            ".roboform", ".duo", ".okta", ".anydesk",
+            ".teamviewer", ".rustdesk", "rustdesk",
+            ".nordvpn", ".expressvpn", "protonvpn",
+            ".mullvad", ".windscribe"} & set(lowered[:-1]):
+        return True
+    if len(lowered) >= 2 and (
+            lowered[-2] in ("gitlab", ".bitbucket",
+                            ".helm", ".jenkins")
+            and name.startswith("config")
+            or lowered[-2] == "filezilla"
+            and name == "recentservers.xml"
+            or lowered[-2] == ".tailscale"
+            and name == "state"):
+        return True
+    if name in ("wireguard.conf", ".config/kwalletd5rc",
+                "kwalletd5rc"):
         return True
     if name in _SECRET_FILE_BASENAMES:
         return True

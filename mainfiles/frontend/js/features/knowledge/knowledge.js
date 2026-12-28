@@ -2274,6 +2274,10 @@ async function exportMemories(button) {
   button.setAttribute('aria-disabled', 'true');
   try {
     const response = await apiFetch('/memory/export?all=true', { signal, cache: 'no-store', redirect: 'error' });
+    // RAV judge: a JSON error body saved as the memories
+    // file with a success toast; an error reply downloads
+    // nothing.
+    if (!response.ok) throw new Error('Memory export failed');
     const file = await response.blob();
     if (!file.type.startsWith('application/json')) throw new Error('Invalid memory export');
     if (!button.isConnected || signal?.aborted) return;

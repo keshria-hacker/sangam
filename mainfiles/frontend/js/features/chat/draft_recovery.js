@@ -57,7 +57,7 @@ function rememberBaseline(scope, drafts, versions) {
   ])));
 }
 
-function validDrafts(drafts) {
+function validDrafts(drafts, meta = null, protect = null) {
   if (!Array.isArray(drafts)) return null;
   // RAN-B: over the cap used to read back as ZERO drafts (and
   // saving over the cap saved nothing) — every typed prompt
@@ -71,12 +71,36 @@ function validDrafts(drafts) {
     const webSearch = typeof policy?.webSearch === 'boolean' ? policy.webSearch : undefined;
     return skipModelTools || toolNames !== null || webSearch !== undefined
       ? [id, text, { skipModelTools, toolNames, ...(webSearch !== undefined ? { webSearch } : {}) }] : [id, text];
-  }).slice(-MAX_DRAFTS);
+  });
+  // RAV-B: the caps evicted from the FRONT of the list, but
+  // the newest typed draft can sit at the front (it replaced
+  // the oldest entry — the RAU-B save shape), so reading a
+  // stored snapshot back after reload lost exactly the
+  // newest words. Evict the OLDEST by version time instead
+  // (unknown time counts oldest, front first among equals;
+  // entries being saved now are protected outright).
+  const ageOf = (entry) => (protect?.has(idKey(entry[0]))
+    ? Infinity : meta?.get(idKey(entry[0]))?.t || 0);
+  const evictOldest = () => {
+    let oldest = -1;
+    for (const [index, entry] of mapped.entries()) {
+      if (ageOf(entry) === Infinity) continue;
+      if (oldest < 0 || ageOf(entry) < ageOf(mapped[oldest])) {
+        oldest = index;
+      }
+    }
+    if (oldest < 0) return false;
+    mapped.splice(oldest, 1);
+    return true;
+  };
+  while (mapped.length > MAX_DRAFTS && evictOldest()) { /* cap */ }
   // RAO-B: a snapshot over the storage cap read back as zero
   // drafts. Keep the newest that fit, never none.
   while (mapped.length > 1
       && mapped.reduce((sum, [, text]) => sum + text.length, 0)
-        > MAX_STORAGE_LENGTH - 100_000) mapped.shift();
+        > MAX_STORAGE_LENGTH - 100_000) {
+    if (!evictOldest()) break;
+  }
   return mapped;
 }
 
@@ -110,14 +134,20 @@ function parseSnapshot(raw) {
   try {
     if (!raw) return null; // RAO-B: over-cap salvages, not zero
     const saved = JSON.parse(raw);
-    const drafts = saved?.version === 1 ? validDrafts(saved.drafts) : null;
+    // RAV-B: version meta first, so the read-back caps know
+    // which draft is newest wherever it sits in its list.
+    const draftVersions = validMeta(saved?.draftVersions);
+    const drafts = saved?.version === 1
+      ? validDrafts(saved.drafts, metaFor(draftVersions, 'main'))
+      : null;
     if (!drafts) return null;
     const workspaces = new Map();
     if (Array.isArray(saved.workspaces)) {
       for (const entry of saved.workspaces) {
         if (!Array.isArray(entry) || entry.length !== 3) continue;
         const [tabId, chatId, entries] = entry;
-        const valid = validDrafts(entries);
+        const valid = validDrafts(entries, metaFor(
+          draftVersions, workspaceScope(tabId, chatId)));
         if (typeof tabId === 'string' && WORKSPACE_ID.test(tabId)
           && (chatId === null || (typeof chatId === 'string' && CHAT_ID.test(chatId))) && valid?.length) {
           // FIX6-CHAT: keyed by workspace AND chat — two browser tabs
@@ -133,7 +163,7 @@ function parseSnapshot(raw) {
     }
     return { drafts, workspaces, interrupted: validInterrupted(saved.interrupted),
       pending: validPending(saved.pending),
-      draftVersions: validMeta(saved.draftVersions),
+      draftVersions,
       draftTombstones: validMeta(saved.draftTombstones) };
   } catch {
     return null;
@@ -524,7 +554,12 @@ export function clearPendingSubmittedDraftsForChat(chatId) {
 
 export function saveRecoverableDrafts(drafts, workspace = null) {
   if (!enabled) return false;
-  const entries = validDrafts([...drafts].filter(([, text]) => text.length > 0));
+  // RAV-B: entries being saved now are protected from the
+  // caps wherever they sit; the merge/write caps below still
+  // evict older stored words first.
+  const incoming = [...drafts].filter(([, text]) => text.length > 0);
+  const entries = validDrafts(incoming, null,
+    new Set(incoming.map(([id]) => idKey(id))));
   const saved = readSnapshot();
   if (!entries || !saved) return false;
   if (workspace) {

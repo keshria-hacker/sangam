@@ -1166,6 +1166,11 @@ def _check_recipients(values: Any, label: str) -> list[str]:
         # recipients, like the comma form.
         if isinstance(value, str) and ";" in value:
             parts = [p.strip() for p in value.split(";")]
+            # RAV-E: a trailing ";" ends the list, it does
+            # not add an empty recipient (an empty middle
+            # part still refuses below).
+            if parts and not parts[-1]:
+                parts.pop()
             if len(parts) > 1 and all(parts):
                 expanded.extend(parts)
                 continue
@@ -1228,17 +1233,44 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"[^()<>]*\((\S+@\S+)\)", value)
             if named:
                 value = named.group(1)
+            # RAV-E: "Friend [friend@example.com]" beside
+            # the round-bracket form ("{…}" stays refused).
+            named = re.fullmatch(
+                r"[^\[\]<>]*\[(\S+@\S+)\]", value)
+            if named:
+                value = named.group(1)
             # RAU judge: a bullet line, a [bracketed] address
             # and a trailing list mark were refused or stored
             # literally as a wrong address — store the plain
             # address shown (junk still refuses below).
             value = re.sub(r"^[\u2022\-*+]\s+", "",
                            value.strip())
+            # RAV-E: a numbered list line ("1. a@x"), a
+            # pasted "To:" label and a quoted address are
+            # that recipient; a trailing sentence dot was
+            # stored literally as a wrong address.
+            value = re.sub(r"^\d{1,3}[.)]\s+", "", value)
+            value = re.sub(r"^(?:to|cc|bcc):\s+", "", value,
+                           flags=re.IGNORECASE)
+            quoted = re.fullmatch(
+                r"(['\"])(\S+@\S+)\1", value)
+            if quoted:
+                value = quoted.group(2)
             bracketed = re.fullmatch(
                 r"[\[(](\S+@\S+)[\])]", value)
             if bracketed:
                 value = bracketed.group(1)
-            value = value.rstrip(";,").strip()
+            # RAV judge: "Friend: a@x" name-colon paste and
+            # an unmatched closing bracket from a sentence
+            # copy ("a@x)") store the plain address shown.
+            named = re.fullmatch(
+                r"[^@<>:]+:\s*(\S+@\S+)", value)
+            if named:
+                value = named.group(1)
+            if value and value[-1] in ")]}>" and not any(
+                    opener in value for opener in "([{<"):
+                value = value[:-1]
+            value = value.rstrip(".;,").strip()
         address = _check_address(value, label)
         if address.lower() not in seen:
             seen.add(address.lower())

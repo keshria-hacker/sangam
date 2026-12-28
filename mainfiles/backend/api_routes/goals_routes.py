@@ -87,7 +87,11 @@ _PRIORITY_WORDS = {"urgent": "high", "important": "high",
                    "top priority": "high",
                    # RAU-E: plain priority spellings.
                    "most important": "high",
-                   "not important": "low"}
+                   "not important": "low",
+                   # RAV-E: plain priority spellings.
+                   "highest priority": "high",
+                   "very urgent": "high",
+                   "least important": "low"}
 # RAS-E: the refusal's own words ("being worked on",
 # "waiting to start", "being checked") and plain "doing" /
 # "not started" refused ("paused"/"waiting"/"open" name no
@@ -108,7 +112,11 @@ _GOAL_STATUS_WORDS = {"in progress": "active", "in_progress": "active",
                       # RAU-E: plain status spellings
                       # ("pending" names no one state).
                       "work in progress": "active",
-                      "to be done": "planned"}
+                      "to be done": "planned",
+                      # RAV-E: plain status spellings
+                      # ("almost done" is no stored state).
+                      "currently doing": "active",
+                      "still to do": "planned"}
 _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "in review": "in_review", "to do": "todo",
                       "completed": "done", "complete": "done",
@@ -127,7 +135,10 @@ _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "yet to start": "backlog",
                       "not yet started": "backlog",
                       "work in progress": "in_progress",
-                      "to be done": "todo"}
+                      "to be done": "todo",
+                      # RAV-E: plain status spellings.
+                      "currently doing": "in_progress",
+                      "still to do": "todo"}
 
 
 # P51B113-F: choices in words, never an echo of the typed

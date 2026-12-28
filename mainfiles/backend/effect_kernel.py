@@ -914,7 +914,38 @@ _BASH_PUBLISH = re.compile(
     r"|\bansible-vault\s+(?:encrypt|decrypt|rekey)\b"
     r"|\bvault\s+write\b"
     r"|\b(?:npm|pip|pip3)\s+config\s+set\b"
-    r"|(?<![\w-])write\s+\S+\s+\S",
+    r"|(?<![\w-])write\s+\S+\s+\S"
+    # RAV-A: trim/package-import/registry-import/disk-cleanup/
+    # hide-file/policy-bypass/adapter/user/remote-session/
+    # migrate/key-gen/cert-delete/history-off/umask/log-rotate/
+    # tmp-clean/link-set/disconnect/dpms/lock/quit/nvram/boot/
+    # unmount/attach/update-install/pkg-install act like above;
+    # list/show/-l reads stay ordinary.
+    r"|(?<![\w-])(?:fstrim|tmpwatch)\b"
+    r"|\bscoop\s+(?:install|uninstall|update)\b"
+    r"|\bregedit\s+/s\b|\bdism\b[^;&|]*/cleanup-image\b"
+    r"|\battrib\s+[+-][hrsa]\b"
+    r"|\b(?:powershell|pwsh)\b[^;&|]*-(?:ep|executionpolicy)"
+    r"\s+(?:bypass|unrestricted)\b"
+    r"|\b(?:enable|disable)-netadapter\b"
+    r"|\b(?:disable|enable|remove)-localuser\b"
+    r"|(?<![\w-])(?:mstsc|vncviewer)\b"
+    r"|\bmanage\.py\s+migrate\b"
+    r"|\bopenssl\s+req\b[^;&|]*-new\b"
+    r"|\bcertutil\s+-delstore\b"
+    r"|\bssh-keygen\s+(?!-l\b|-y\b)[^;&|]*-f\b"
+    r"|\bunset\s+HISTFILE\b|\bHISTSIZE=0\b"
+    r"|\bumask\s+0+\b|\blogrotate\s+-f\b"
+    r"|\bsystemd-tmpfiles\s+--clean\b"
+    r"|\bethtool\s+-s\b|\biw\b[^;&|]*\bdisconnect\b"
+    r"|\bnmcli\s+(?:connection\s+delete|device\s+disconnect)\b"
+    r"|\bbluetoothctl\s+disconnect\b"
+    r"|\bxset\s+dpms\s+force\s+off\b"
+    r"|\bloginctl\s+lock-session\b"
+    r"|(?<![\w-])gnome-session-quit\b"
+    r"|(?<![\w-])nvram\s+\S+=|\bbless\s+--setBoot\b"
+    r"|\bdiskutil\s+unmount\w*\b|\bhdiutil\s+attach\b"
+    r"|\bsoftwareupdate\s+-i\b|(?<![\w-])installer\s+-pkg\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -1249,7 +1280,24 @@ _CODE_DELETE = re.compile(
     r"|(?<![\w.])Function\s*\("
     r"|\bset(?:Timeout|Interval)\s*\(\s*['\"]"
     r"|\b(?:Worker|SharedWorker)\s*\("
-    r"|\bdocument\.writeln\s*\(|\.outerHTML\s*=)",
+    r"|\bdocument\.writeln\s*\(|\.outerHTML\s*="
+    # RAV-A: compile-exec/cffi-dlopen/SQL ALTER-CREATE-TRUNCATE/
+    # objects.update/element remove-append/PaymentRequest/
+    # firestore-add/signOut/auth-user writes/s3-download
+    # write/run/spend like eval above; selects/gets stay reads.
+    r"|\bcompile\s*\([^)]*['\"]exec['\"]"
+    r"|\.dlopen\s*\("
+    r"|\.execute\s*\(\s*(?:text\s*\(\s*)?['\"]\s*"
+    r"(?:ALTER\s+TABLE|CREATE\s+(?:TABLE|INDEX|DATABASE)|"
+    r"TRUNCATE\b)"
+    r"|\.objects\.update\s*\("
+    r"|\belement\.(?:remove|appendChild)\s*\("
+    r"|\bPaymentRequest\b[^\n]*\.show\s*\("
+    r"|\bfirestore\b[^\n]*\.add\s*\("
+    r"|\.(?:signOut|sign_out)\s*\(|\bsignOut\s*\("
+    r"|\b(?:createUserWithEmailAndPassword|deleteUser|"
+    r"updatePassword|sendPasswordResetEmail)\s*\("
+    r"|\.download_file\s*\()",
 
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
@@ -3074,6 +3122,52 @@ def classify_tool_effect(tool_name: Any,
             {"arm", "weapon"} <= token_set or \
             {"disarm", "bomb"} <= token_set:
         return PUBLISH
+    # RAV-A: fresh authority/medical/money/infra acts whose
+    # halves are ordinary alone ask every time; noun views
+    # (prisoner_list/driver_list) stay reads.
+    if {"imprison", "offender"} <= token_set or \
+            {"parole", "inmate"} <= token_set or \
+            {"sentence", "offender"} <= token_set or \
+            {"fine", "driver"} <= token_set or \
+            {"disqualify", "driver"} <= token_set or \
+            {"tow", "car"} <= token_set or \
+            {"clamp", "wheel"} <= token_set or \
+            {"audit", "taxpayer"} <= token_set or \
+            {"hedge", "position"} <= token_set or \
+            {"insure", "car"} <= token_set or \
+            {"discipline", "worker"} <= token_set or \
+            token_set & {"enrol", "enroll"} and \
+            "student" in token_set or \
+            {"bury", "deceased"} <= token_set or \
+            {"renovate", "house"} <= token_set or \
+            {"default", "loan"} <= token_set or \
+            {"restructure", "debt"} <= token_set or \
+            token_set & {"list", "delist"} and \
+            "company" in token_set or \
+            {"patent", "invention"} <= token_set or \
+            {"trademark", "brand"} <= token_set or \
+            {"copyright", "work"} <= token_set or \
+            {"license", "software"} <= token_set or \
+            token_set & {"land", "takeoff"} and \
+            "plane" in token_set or \
+            {"abort", "launch"} <= token_set or \
+            token_set & {"arm", "disarm"} and \
+            "alarm" in token_set or \
+            {"unlock", "door"} <= token_set or \
+            {"open", "gate"} <= token_set or \
+            {"stop", "engine"} <= token_set or \
+            token_set & {"load", "unload"} and \
+            "module" in token_set or \
+            token_set & {"mount", "unmount", "decrypt"} and \
+            "disk" in token_set or \
+            token_set & {"sync", "replicate"} and \
+            "data" in token_set or \
+            {"throttle", "user"} <= token_set or \
+            token_set & {"verify", "authenticate"} and \
+            "user" in token_set or \
+            {"enable", "account"} <= token_set or \
+            {"recall", "vehicle"} <= token_set:
+        return PUBLISH
     # RAU-A: fresh authority/medical/money/infra acts whose
     # halves are ordinary alone ask every time; the noun
     # views (quarantine_list/patient_list) stay reads.
@@ -3317,7 +3411,15 @@ def classify_tool_effect(tool_name: Any,
         # launchmissile joined objects.
         "release", "election", "missile",
         # RAU-A: the fresh joined objects.
-        "asset", "house", "building", "citizen", "suspect"}
+        "asset", "house", "building", "citizen", "suspect",
+        # RAV-A: the fresh joined objects.
+        "prisoner", "offender", "inmate", "immigrant",
+        "fugitive", "convict", "wheel", "taxpayer",
+        "companies", "staff", "pet", "couple", "tweet",
+        "plane", "rocket", "charge", "door", "gate",
+        "engine", "module", "deploy", "bond", "show",
+        "film", "work", "brand", "invention", "software",
+        "alarm", "launch", "process", "binary", "deceased"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -3427,7 +3529,25 @@ def classify_tool_effect(tool_name: Any,
                    "condemn", "rezone", "sublease",
                    "bankrupt", "sterilize", "neuter",
                    "spay", "cull", "slaughter",
-                   "amputate")),
+                   "amputate",
+                   # RAV-A: fresh joined verbs.
+                   "imprison", "parole", "pardon", "sentence",
+                   "fine", "disqualify", "clamp", "audit",
+                   "hedge", "discipline", "bury", "renovate",
+                   "default", "restructure", "patent",
+                   "trademark", "copyright", "license",
+                   "land", "takeoff", "abort", "disarm",
+                   "arm", "mount", "unmount", "sync",
+                   "replicate", "throttle", "authenticate",
+                   "execute", "extradite", "impound",
+                   "repossess", "debit", "credit", "invest",
+                   "trade", "layoff", "operate", "transfuse",
+                   "transplant", "euthanize", "foster",
+                   "marry", "annul", "exhume", "lease",
+                   "stream", "detonate", "fork", "exec",
+                   "load", "unload", "partition", "decrypt",
+                   "unban", "authorize", "resume", "divorce", "shutdown",
+                   "deliver")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
@@ -4404,7 +4524,16 @@ def _normalise_api_path(path: str) -> str:
     a resolving router/proxy, so every paired refusal could be
     spelled around. Dot segments resolved, duplicate slashes
     collapsed (posixpath, stdlib only — no backend import)."""
-    clean = posixpath.normpath(path.split("?", 1)[0] or "/")
+    # RAV-A: unreserved percent-escapes are the same
+    # character to a resolving router (the http_path twin);
+    # reserved %2F stays one literal segment.
+    raw = re.sub(
+        r"%([0-9A-Fa-f]{2})",
+        lambda m: chr(int(m.group(1), 16))
+        if chr(int(m.group(1), 16)).isalnum()
+        or chr(int(m.group(1), 16)) in "-._~"
+        else m.group(0), path.split("?", 1)[0])
+    clean = posixpath.normpath(raw or "/")
     while clean.startswith("//"):
         clean = clean[1:]
     if not clean.startswith("/"):
