@@ -1,5 +1,19 @@
 # Sangam changelog
 
+- Round AZ lane A (2026-12-28, local `raz/a`, base RAY
+  seam `560c9320e`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_raz_a 6 failed-first
+  then 6 passed; RAZ+RAY+RAX+RAW+RAV+RAU+RAT+RAS A
+  neighbours 60 passed isolated) — consequential
+  dynamic/joined verbs ask (noun views/chores ordinary),
+  paired/PAT settings door refuses raised chunk/full-text/
+  image-width caps, restore quarantines raised chunk/
+  full-text caps, secret chat/mail/sync/home/media/
+  torrent stores closed (public configs readable), Auto
+  local engines/needs, MCP display scrubbed. No frontend
+  change, first-load unchanged 419,958/455,000 B gz.
+  Rejects in test docstring. Gate not passed, not
+  perfect.
 - Round AY judge (2026-12-28, local `ray/judge`, seam
   `fb6c1afeb`; no file/push/merge): fresh benign stranger
   variants fixed failing-first (test_ray_judge 10 failed/
