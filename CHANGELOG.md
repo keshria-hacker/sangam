@@ -70,6 +70,24 @@
   ::ffff:7f00:1 refused) like Python. test_rap_c 8
   failed-first then passed; lane-C neighbours + RAO judge
   96 passed isolated. Gate not passed, not perfect.
+- Round AP lane D (2026-12-28, local `rap/d` only, base
+  `35ad17781`, no file/push/merge; blocked
+  rai-d/raj-c/ral-a/ral-b/ram-c untouched): create journeys
+  fresh variants fixed failing-first — writing clean polish
+  check named earlier after edits + stale Copy feedback,
+  data edit-back clears false stale + CSV/name edit names
+  earlier run, motion snapshot before render POST +
+  step add/remove stale note, diagram name typed while
+  saving kept/named, poster delete-undo keeps post-delete
+  edits unsaved + title-only download named earlier title,
+  research plan draft keep-failure said + double-check
+  re-run labels earlier check, studio generation edited
+  after landing named, slides picture/artwork onto a
+  since-filled slide refused + block-delete owner captured
+  before confirm. test_rap_d 8 failed-first then passed;
+  lane + prior D neighbours 54 passed, broader neighbours
+  70 passed isolated; first-load unchanged 422,667/455,000
+  B gz (32,333 headroom). Gate not passed, not perfect.
 - Round AO seam complete (2026-12-28, local only): lanes
   A-F + judge merged serially, evidence 56/browser 562
   PASS/PoC/secret 0, first-load 422,667/455,000 B gz.

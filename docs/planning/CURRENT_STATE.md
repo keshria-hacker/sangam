@@ -42,6 +42,19 @@ optimove/goatcounter/simpleanalyticscdn blocked; SSRF
 driver judges hex mapped IPv6 by its embedded IPv4.
 test_rap_c 8 failed-first then passed, lane-C neighbours
 96 passed isolated. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AP lane D, local `rap/d` only,
+base `35ad17781`, unmerged, no file/push/merge; blocked
+rai-d/raj-c/ral-a/ral-b/ram-c untouched: create journeys
+fresh variants -- writing clean-check/stale-copy honesty,
+data edit-back/CSV stale words, motion pre-POST snapshot
++ step add/remove note, diagram save-time name kept,
+poster delete-undo/title download honesty, research plan
+draft keep-failure + double-check re-run label, studio
+generation post-landing edits named, slides full-slide
+picture refusal + block-delete owner. test_rap_d 8
+failed-first then passed; neighbours 54 + 70 passed
+isolated; first-load unchanged 422,667/455,000 B gz.
+Details in CHANGELOG. Gate not passed, not perfect.)
 
 Updated 2026-12-28 (Round AO seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged

@@ -547,16 +547,22 @@ export async function renderDiagramsSection(bodyEl) {
         openedVersion = data.version || 1;
       }
       openedTitle = name;
+      // RAP-D: a name typed while saving was not counted as
+      // newer, so the toast said plain "saved" and the kept
+      // draft holding that name was forgotten below.
+      const newerName = nameInput.value !== typedName;
       if (nameInput.value === typedName) nameInput.value = name;
       savedSource = snapshot; syncSource();
-      const newer = editor.value !== snapshot;
+      const newer = editor.value !== snapshot || newerName;
       if (newer) syncFormDraft(bodyEl);
       else forgetFormDraft(bodyEl);
       showToast({ type: 'success',
         title: asNew ? 'Saved as a new diagram' : 'Diagram saved',
-        message: newer
-          ? 'Saved as it was when you pressed Save — your newer changes are not saved yet.'
-          : 'Find it under "Open a saved diagram" here, and in Create → Documents.' });
+        message: newerName && editor.value === snapshot
+          ? 'Saved under the earlier name — your newer name is not saved yet. Press Save again to keep it.'
+          : newer
+            ? 'Saved as it was when you pressed Save — your newer changes are not saved yet.'
+            : 'Find it under "Open a saved diagram" here, and in Create → Documents.' });
       savedSearch.value = '';
       await refreshSaved();
       if (openedId) savedSel.value = openedId;
