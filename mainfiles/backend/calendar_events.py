@@ -485,7 +485,30 @@ def _natural_recurrence(raw: str) -> dict | None:
               "once every week": "weekly",
               "once every month": "monthly",
               "once every year": "yearly",
-              "each calendar day": "daily"}
+              "each calendar day": "daily",
+              # RAZ-E: once each/per day/week/month/year,
+              # daily/weekly/monthly/yearly once, each
+              # and every day, every day of the week and
+              # all seven/seven/7 days a week are those
+              # repeats ("every few days" stays refused
+              # — vague).
+              "once each day": "daily",
+              "once each week": "weekly",
+              "once each month": "monthly",
+              "once each year": "yearly",
+              "once per day": "daily",
+              "once per week": "weekly",
+              "once per month": "monthly",
+              "once per year": "yearly",
+              "daily once": "daily",
+              "weekly once": "weekly",
+              "monthly once": "monthly",
+              "yearly once": "yearly",
+              "each and every day": "daily",
+              "every day of the week": "daily",
+              "all seven days": "daily",
+              "seven days a week": "daily",
+              "7 days a week": "daily"}
     if text in simple:
         return {"freq": simple[text], "interval": 1}
     # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
@@ -513,7 +536,15 @@ def _natural_recurrence(raw: str) -> dict | None:
                 # RAY judge: only weekdays, office/school
                 # days are the weekdays repeat.
                 "only weekdays", "office days",
-                "school days"):
+                "school days",
+                # RAZ-E: every/each single weekday,
+                # mondays to fridays, working/office/
+                # school day and every/each office day.
+                "every single weekday",
+                "each single weekday",
+                "mondays to fridays",
+                "working day", "office day", "school day",
+                "every office day", "each office day"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     # RAV-E: "sat-sun" beside "mon-fri" above.
@@ -530,13 +561,19 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "saturday to sunday", "sat to sun",
                 "every sat to sun",
                 "on weekends",  # RAX judge
-                "weekends only", "only weekends"):  # RAY-E/judge
+                "weekends only", "only weekends",  # RAY-E/judge
+                # RAZ-E: only saturday and sunday, every
+                # single weekend, each single weekend day.
+                "only saturday and sunday",
+                "every single weekend",
+                "each single weekend day"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [5, 6]}
     if text in ("fortnightly", "every fortnight",
                 "each fortnight", "every two weeks",
                 "once a fortnight",  # RAX-E
-                "every single fortnight"):  # RAY-E
+                "every single fortnight",  # RAY-E
+                "once per fortnight"):  # RAZ-E
         return {"freq": "weekly", "interval": 2}
     # RAY-E: three/six times a year are the exact
     # four/two-month repeats beside twice/four-times.
@@ -544,12 +581,20 @@ def _natural_recurrence(raw: str) -> dict | None:
         return {"freq": "monthly", "interval": 4}
     if text == "six times a year":
         return {"freq": "monthly", "interval": 2}
+    # RAZ-E: digit times a year beside the word forms
+    # (2/3/4/6 divide the year exactly).
+    digit_times = re.fullmatch(r"([2346]) times a year", text)
+    if digit_times:
+        return {"freq": "monthly",
+                "interval": 12 // int(digit_times.group(1))}
     # RAS-E: "every other week/day/month/year" refused while
     # "fortnightly" worked — same stated repeat.
     if text in ("quarterly", "every quarter",
                 "four times a year",  # RAX-E
                 "once a quarter",  # RAY-E
-                "each quarter"):  # RAY judge
+                "each quarter",  # RAY judge
+                # RAZ-E: once per quarter / quarterly once.
+                "once per quarter", "quarterly once"):
         return {"freq": "monthly", "interval": 3}
     if text in ("half yearly", "half-yearly", "biannual",
                 "semiannually", "every six months",
@@ -561,7 +606,11 @@ def _natural_recurrence(raw: str) -> dict | None:
                 # a year are the same six-month repeat
                 # ("half year" alone states no repeat).
                 "every half-year", "twice a year",
-                "twice yearly", "two times a year"):
+                "twice yearly", "two times a year",
+                # RAZ-E: twice per year and once every
+                # six months are the same repeat.
+                "twice per year",
+                "once every six months"):
         return {"freq": "monthly", "interval": 6}
     if text in ("biweekly", "bi-weekly"):
         return {"freq": "weekly", "interval": 2}
@@ -643,6 +692,15 @@ def _natural_recurrence(raw: str) -> dict | None:
         return {"freq": "weekly", "interval": 2,
                 "by_weekday": [
                     _WEEKDAY_WORDS[alternate_day.group(1)]]}
+    # RAZ-E: "every monday morning" / "monday mornings"
+    # are the weekly weekday repeat (the event's own
+    # start time carries the morning).
+    morning_day = re.fullmatch(
+        r"(?:every )?([a-z]+) mornings?", text)
+    if morning_day and morning_day.group(1) in _WEEKDAY_WORDS:
+        return {"freq": "weekly", "interval": 1,
+                "by_weekday": [
+                    _WEEKDAY_WORDS[morning_day.group(1)]]}
     each_day = re.fullmatch(
         r"(?:each|weekly on) ([a-z]+?)s?", text)
     if each_day and each_day.group(1) in _WEEKDAY_WORDS:

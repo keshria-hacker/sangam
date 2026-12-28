@@ -217,7 +217,66 @@ def validate_entry(kind: object, title: object, amount: object,
               "favorite place": "place",
               "remind": "reminder",
               "checkup": "health",
-              "medical": "health"}.get(kind_s, kind_s)
+              "medical": "health",
+              # RAZ-E: paid money/money-amount paid out/
+              # spent-expense amount/total spent, money-
+              # cash-amount came in, earned/got money,
+              # received amount, payment/amount got,
+              # things/items needed, market/sabzi/
+              # vegetable/daily/home/ration items,
+              # grocery needed, to purchase/purchase
+              # list/buying items, health visit, doctor/
+              # medical checkup, doctor/clinic/hospital/
+              # health appointment, saved place address,
+              # my/important place, place location,
+              # remind later, reminder for me/list,
+              # remember this, don't/do not forget and
+              # note reminder are those kinds ("bought"/
+              # "purchase" could be shopping or spent).
+              "paid money": "expense",
+              "money paid out": "expense",
+              "amount paid out": "expense",
+              "spent amount": "expense",
+              "expense amount": "expense",
+              "total spent": "expense",
+              "money came in": "income",
+              "cash came in": "income",
+              "amount came in": "income",
+              "earned money": "income",
+              "money got": "income", "got money": "income",
+              "amount got": "income",
+              "received amount": "income",
+              "payment got": "income",
+              "things needed": "shopping",
+              "items needed": "shopping",
+              "market items": "shopping",
+              "sabzi items": "shopping",
+              "vegetable items": "shopping",
+              "daily items": "shopping",
+              "home items": "shopping",
+              "ration items": "shopping",
+              "grocery needed": "shopping",
+              "to purchase": "shopping",
+              "purchase list": "shopping",
+              "buying items": "shopping",
+              "health visit": "health",
+              "doctor checkup": "health",
+              "medical checkup": "health",
+              "doctor appointment": "health",
+              "clinic appointment": "health",
+              "hospital appointment": "health",
+              "health appointment": "health",
+              "saved place address": "place",
+              "my place": "place",
+              "important place": "place",
+              "place location": "place",
+              "remind later": "reminder",
+              "reminder for me": "reminder",
+              "reminder list": "reminder",
+              "remember this": "reminder",
+              "don't forget": "reminder",
+              "do not forget": "reminder",
+              "note reminder": "reminder"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
@@ -238,7 +297,9 @@ def validate_entry(kind: object, title: object, amount: object,
     # their short code — "dollars" stays refused).
     if currency_s in ("RS", "RS.", "RUPEE", "RUPEES",
                       # RAT-E: "INR." / "Indian rupees".
-                      "INR.", "INDIAN RUPEE", "INDIAN RUPEES"):
+                      "INR.", "INDIAN RUPEE", "INDIAN RUPEES",
+                      # RAZ-E: "Rs/-" / "₹/-" cheque style.
+                      "RS/-", "₹/-"):
         currency_s = "INR"
     if len(currency_s) > 8:
         raise ValueError(
@@ -280,6 +341,17 @@ def validate_entry(kind: object, title: object, amount: object,
             # currency still refuse — never a silent cut.
             text = amount.strip()
             rupee = False
+            # RAZ-E: "exactly ₹500" / "₹500 exactly" /
+            # "exactly 500" / "500 exactly", "total ₹500"
+            # / "₹500 total" and "amount ₹500" /
+            # "amount: ₹500" state that exact amount
+            # ("nearly/approx/up to ₹500" still refuse —
+            # totals stay exact).
+            text = re.sub(r"\s+(?:exactly|total)$", "",
+                          text, flags=re.IGNORECASE).strip()
+            text = re.sub(
+                r"^(?:exactly|total|amount:?)[ ]+",
+                "", text, flags=re.IGNORECASE).strip()
             # RAW-E: "500 rupees only" / "Rs 500 only" /
             # "500/- only" — the cheque-style "only" after a
             # rupee amount is that amount ("500 only" with
