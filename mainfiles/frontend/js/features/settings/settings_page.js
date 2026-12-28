@@ -329,7 +329,7 @@ const CUSTOM_CONTROLS = {
     ['Review diagnostics', 'Review connection check results before copying or downloading.', '#docReviewDiag', 'copy download'],
   ],
   'model-fit': [
-    ['Ollama and local models', 'Free models on this computer — download one, or check a local server is running.', '[data-fit-engines]', 'ollama local free download on this computer'],
+    ['Ollama and local models', 'Free models on this computer — download one, or check a local server is running.', '[data-fit-engines]', 'ollama local free download on this computer no money without internet offline'],
     ['Local model use case', 'Choose the kind of work a local model should handle.', '[data-fit-usecase]', 'task category'],
     ['Local model context limit', 'Filter recommendations by how much text the model can take in.', '[data-fit-context]', 'maximum context window'],
     ['Benchmark model', 'Measure the selected model’s response time on this Sangam instance.', '[data-fit-bench-model]', 'speed latency'],
@@ -566,6 +566,8 @@ const CUSTOM_CONTROLS = {
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name emoji'],
     ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out login'],
+    // RAO-B: "change username" / "forgot username" dead-ended.
+    ['Change or forgot username', 'Your username itself cannot be changed — it is shown at the top of Profile & password (Signed in as). The name on your messages is your display name, which you can change here.', '[data-profile-name]', 'change username forgot username rename username username change'],
     // RAN-B: "sign up" / "create account" dead-ended; a new
     // account is made on the sign-in screen, not in Settings.
     ['Sign up / create account', 'You are already signed in. A new account is created on the sign-in screen — sign out here first, then choose Create account there. This guide is in Profile & password.', '[data-profile-signout]', 'sign up signup create account register new account join'],

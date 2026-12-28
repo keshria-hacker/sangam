@@ -169,16 +169,24 @@ def clean_pair_code(presented: str | None) -> str:
     text = unicodedata.normalize(
         "NFKC", presented or "").strip()
     # RAN judge: a quote marker ("> 123456") is paste too.
-    text = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+", "", text)
+    # RAO-B: heading/checkbox/emoji-bullet lines and an
+    # italic/underscore-bold label are the same paste shape.
+    text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
+                  r"|[-*+•·→➜>]|\d+[.)]"
+                  r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
+                  "", text)
+    text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
+                  r"\1 ", text, flags=re.DOTALL)
+    text = text.strip()
     changed = True
     while changed and len(text) >= 2:
         changed = False
         for opener, closer in (("**", "**"), ('"', '"'),
                                ("'", "'"), ("`", "`"),
                                ("“", "”"), ("(", ")"),
-                               ("[", "]"), ("{", "}"),
-                               # RAN judge: <123456> angle wrap.
-                               ("<", ">")):
+                               ("[", "]"), ("{", "}"), ("<", ">"),
+                               ("__", "__"), ("«", "»"),
+                               ("【", "】")):
             if text.startswith(opener) \
                     and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
@@ -194,14 +202,15 @@ def clean_pair_code(presented: str | None) -> str:
         # sentence comma glued on are paste shape too.
         r"(?:your\s+)?(?:pair(?:ing)?\s+code"
         r"|verification\s+code|code|otp|pin|passcode)\s*"
-        r"(?:is\s+|[:=]\s*|\s+-\s+)?(\d{3})[-. ]?(\d{3})[.!]?,?",
+        r"(?:is\s+|[:=：]\s*|\s+[-–—]\s+)?(\d{3})[-. ]?(\d{3})"
+        r"(?:[.!?…]+,?)?",
         text, re.IGNORECASE)
     if labelled:
         return labelled.group(1) + labelled.group(2)
-    grouped = re.fullmatch(r"(\d{3})[-. ](\d{3})[.!]?,?", text)
+    grouped = re.fullmatch(r"(\d{3})[-. ](\d{3})(?:[.!?…]+,?)?", text)
     if grouped:
         return grouped.group(1) + grouped.group(2)
-    bare = re.fullmatch(r"(\d{6})[.!]?,?", text)
+    bare = re.fullmatch(r"(\d{6})(?:[.!?…]+,?)?", text)
     return bare.group(1) if bare else text
 
 

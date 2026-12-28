@@ -65,13 +65,19 @@ function validDrafts(drafts) {
   const valid = drafts.filter((entry) => Array.isArray(entry) && (entry.length === 2 || entry.length === 3)
     && (entry[0] === null || (typeof entry[0] === 'string' && entry[0].length <= 128))
     && typeof entry[1] === 'string' && entry[1].length > 0);
-  return valid.map(([id, text, policy]) => {
+  const mapped = valid.map(([id, text, policy]) => {
     const skipModelTools = policy?.skipModelTools === true;
     const toolNames = readModelToolSelection(policy?.toolNames);
     const webSearch = typeof policy?.webSearch === 'boolean' ? policy.webSearch : undefined;
     return skipModelTools || toolNames !== null || webSearch !== undefined
       ? [id, text, { skipModelTools, toolNames, ...(webSearch !== undefined ? { webSearch } : {}) }] : [id, text];
   }).slice(-MAX_DRAFTS);
+  // RAO-B: a snapshot over the storage cap read back as zero
+  // drafts. Keep the newest that fit, never none.
+  while (mapped.length > 1
+      && mapped.reduce((sum, [, text]) => sum + text.length, 0)
+        > MAX_STORAGE_LENGTH - 100_000) mapped.shift();
+  return mapped;
 }
 
 function validPolicy(policy) {
@@ -85,7 +91,8 @@ function validPolicy(policy) {
 function validPending(entries) {
   // FIX6-CHAT: an over-long list kept nothing at all; keep the newest.
   if (!Array.isArray(entries)) return [];
-  entries = entries.slice(-64);
+  // RAO-B: filter first, then cap — slicing first let invalid
+  // newest entries push a valid submitted prompt out.
   const valid = [];
   for (const entry of entries) {
     if (!Array.isArray(entry) || entry.length !== 5) continue;
@@ -96,18 +103,18 @@ function validPending(entries) {
     if (originTab !== 'main' && !(typeof originTab === 'string' && WORKSPACE_ID.test(originTab))) continue;
     valid.push([chatId, id, text, validPolicy(policy) || {}, originTab]);
   }
-  return valid;
+  return valid.slice(-64);
 }
 
 function parseSnapshot(raw) {
   try {
-    if (!raw || raw.length > MAX_STORAGE_LENGTH) return null;
+    if (!raw) return null; // RAO-B: over-cap salvages, not zero
     const saved = JSON.parse(raw);
     const drafts = saved?.version === 1 ? validDrafts(saved.drafts) : null;
     if (!drafts) return null;
     const workspaces = new Map();
     if (Array.isArray(saved.workspaces)) {
-      for (const entry of saved.workspaces.slice(-MAX_DRAFTS * 2)) {
+      for (const entry of saved.workspaces) {
         if (!Array.isArray(entry) || entry.length !== 3) continue;
         const [tabId, chatId, entries] = entry;
         const valid = validDrafts(entries);
@@ -118,6 +125,10 @@ function parseSnapshot(raw) {
           // keying by workspace alone let one erase the other's.
           workspaces.set(workspaceScope(tabId, chatId), { tabId, chatId, drafts: valid });
         }
+      }
+      // RAO-B: cap after filtering, keeping the newest scopes.
+      while (workspaces.size > MAX_DRAFTS * 2) {
+        workspaces.delete(workspaces.keys().next().value);
       }
     }
     return { drafts, workspaces, interrupted: validInterrupted(saved.interrupted),
@@ -338,7 +349,7 @@ export function serialiseInterruptedRecovery(recovery) {
 function validInterrupted(entries) {
   if (!Array.isArray(entries)) return [];
   const valid = [];
-  for (const entry of entries.slice(-MAX_DRAFTS)) {
+  for (const entry of entries) {
     if (!Array.isArray(entry) || entry.length !== 2) continue;
     const [chatId, snapshot] = entry;
     if (chatId !== null && !(typeof chatId === 'string' && CHAT_ID.test(chatId))) continue;
@@ -357,7 +368,7 @@ function validInterrupted(entries) {
     valid.push([chatId, { prompt: snapshot.prompt, partial: snapshot.partial,
       modelId: snapshot.modelId, baseLength: snapshot.baseLength, recovery, tabId }]);
   }
-  return valid;
+  return valid.slice(-MAX_DRAFTS);
 }
 
 // Entries are keyed by chat id; a no-chat entry is additionally keyed by

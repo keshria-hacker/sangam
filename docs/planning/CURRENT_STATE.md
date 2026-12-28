@@ -1,5 +1,15 @@
 # Sangam — current state (single source of truth)
 
+Round AO lane B (2026-12-28, local `rao/b`, base RAN seam
+4c31cbe0d; no file/push/merge): beginner fresh variants —
+fullwidth/dash/heading/checkbox/italic/guillemet/CJK/
+ellipsis/emoji paste shapes across login/setup/folder/
+codes with page mirrors, labelled-paste input caps, forgot
+Back keeps typed username, draft caps keep newest valid,
+settings no-money/offline/username words. test_rao_b 7
+passed isolated; neighbours in CHANGELOG. First-load
+423,581/455,000 B gz. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AN seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c

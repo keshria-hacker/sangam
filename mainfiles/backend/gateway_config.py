@@ -106,8 +106,14 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     # "Your gateway is …" labels and a trailing " # local"
     # comment refused an exact address. Only known label shapes
     # come off, and a real http(s) address must still follow.
-    ep = re.sub(r"^(?:[-*+•·→]|\d+[.)])\s+"
-                r"(?=[\"'`*(\[]?https?://)", "", ep)
+    # RAO-B: heading/checkbox/emoji-bullet lines and an
+    # italic/underscore-bold label are the same paste shape.
+    ep = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
+                r"\1 ", ep, flags=re.DOTALL)
+    ep = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
+                r"|[-*+•·→➜>]|\d+[.)]"
+                r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+"
+                r"(?=[\"'`*(\[«【]?https?://)", "", ep)
     ep = re.sub(r"^(?:your\s+gateway\s+is\s+"
                 # RAN judge: "API endpoint: …" / "Host: …"
                 # labels from setup docs; a real http(s)
@@ -115,7 +121,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 # named host:8080 stays an address.
                 r"|(?:url|uri|address|base\s+url|server|ollama"
                 r"|api\s+endpoint|host"
-                r"|gateway(?:\s+address)?|server\s+address)\s*:\s*)"
+                r"|gateway(?:\s+address)?|server\s+address)"
+                r"\s*(?:[:：]\s*|\s+[-–—]\s*))"
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
     ep = re.sub(r"^(?:url|uri)\s*=\s*(?=[\"']?https?://)",
                 "", ep, flags=re.IGNORECASE)
@@ -132,19 +139,20 @@ def clean_gateway_endpoint(endpoint: str) -> str:
             ep = ep[1:-1].strip()
         # RAG judge: (addr) / [addr] / *addr* chat wrapping.
         elif len(ep) >= 2 and (ep[0], ep[-1]) in (
-                ("(", ")"), ("[", "]"), ("*", "*")):
+                ("(", ")"), ("[", "]"), ("*", "*"),
+                ("«", "»"), ("【", "】")):
             ep = ep[1:-1].strip()
         if ep == before:
             break
     # RAG judge: a sentence full stop / comma glued to the
     # copied address is wrapping, not part of the path.
     if "://" in ep:
-        ep = ep.rstrip(".,;")
+        ep = ep.rstrip(".,;…。")
         # RAI judge: a sentence closing bracket glued to the
         # copied address (…/v1) in a chat message) is wrapping
         # when no opening bracket balances it.
         while ep.endswith(")") and ep.count(")") > ep.count("("):
-            ep = ep[:-1].rstrip(".,;")
+            ep = ep[:-1].rstrip(".,;…。")
     # RAI-B: a query/fragment copied with the address
     # (…/chat/completions?api-version=…, …/v1#frag) is not part
     # of the base address — Sangam appends /models itself, so
