@@ -1,5 +1,25 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AY lane F, local `ray/f`, base
+RAX seam `fcdc41a42`; no file/push/merge): fresh beyond AX
+fixed failing-first (test_ray_f 5 failed-first then 6
+passed; neighbours 73 passed isolated, scratch
+`/dev/shm/sangam-ray-f`, 2 pre-existing stale pins in
+rav/rau F on base) — coarse hub-goal title/link width
+floor 44 (13.5/34.3 wide, heights already 44), pressed
+Keep/Undo, Favourite and Voice/Temporary toggle pills
+gain the FIX11 inset line (colour-only before, line
+>=3:1 both themes), settings assignment/viva/hall-ticket,
+carpenter/painter/maid/shifting, jewellery/gift/flowers/
+cake and lawyer/contract/property-registry guides;
+lib/kn section panels, hub header/grid/form-check and
+lib-card reserve deferred to the lazy sheet (duplicate
+lib-kind/sp-quick-label/sp-row-group/calendar/slide
+fragments dropped, margins re-asserted), first-load
+419,884 -> 419,460/455,000 B gz (35,540 headroom, pins +
+AGENTS re-pinned truthfully). Rejects in test docstring.
+Gate not passed, not perfect; Windows/live/phone/laptop
+owed.
 Updated 2026-12-28 (Round AX seam complete, local only:
 lanes A-F + judge merged; target file at 5,100).
 Evidence: RAX A-F+judge+docs-drift 56 passed isolated,
