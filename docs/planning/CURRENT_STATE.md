@@ -4248,3 +4248,5 @@ in the snapshot. Always use a unique scratch directory inside
 the workspace per run (parallel runs must not share one).
 Test the built/frozen app first-open and main journeys before
 any ZIP or ready claim.
+
+- **Round AY seam evidence (2026-12-28, local only):** A-F plus benign judge serially merged; isolated **57 passed** (RAY A-F + judge + docs-drift), browser release exact CI command **EXIT 0, 562 PASS** (two flake reruns at 387/517), PoC changed-files **PASS no new HIGH** (80 files, 2 known baseline), secret grep **0**, first-load **419,958 / 455,000 B gz** (35,042 headroom), budget unchanged. No file/package/push/merge; CI green needs GitHub rerun after owner push; Windows/phone/laptop/provider proof owed; not perfect/gate-passed.
