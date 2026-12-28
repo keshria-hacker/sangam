@@ -1,5 +1,21 @@
 # Sangam changelog
 
+- Round AY judge (2026-12-28, local `ray/judge`, seam
+  `fb6c1afeb`; no file/push/merge): fresh benign stranger
+  variants fixed failing-first (test_ray_judge 10 failed/
+  1 passed first, then 11 passed; neighbours 153 passed
+  isolated) — dingbat paste wraps + plain labels, RAY-F
+  settings guides restored + fresh everyday guides,
+  automation/calendar/life spellings born off at 9am IST,
+  email draft recipients never auto-sent, export {detail}
+  refusals, kept-link secret parts stripped, preview
+  nested/user destinations named, fill identity values
+  hidden, robots delays + fix-verify annotations, coarse
+  44px width + pressed/feedback inset lines, dead eager
+  CSS reclaimed. RAT-C Sangam* delay pin corrected (7.0;
+  SangamBot stays different). First-load 419,963 ->
+  419,958/455,000 B gz (35,042 headroom). Rejects in test
+  docstring. Gate not passed, not perfect.
 - Round AY lane A (2026-12-28, local `ray/a`, base RAX
   seam `fcdc41a42`; no file/push/merge): fresh benign
   variants fixed failing-first (test_ray_a 6 failed-first
