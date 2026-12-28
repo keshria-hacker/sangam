@@ -20,6 +20,16 @@ keeps newest (was zero). test_ran_b 6 failed-first then
 passed, neighbours 175 + 4 pin tests passed isolated,
 first-load 423,717/455,000 B gz (31,283 headroom).
 Details in CHANGELOG. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AN lane D, local `ran/d`,
+unmerged, no file/push/merge: create journeys — studio
+subtitle/diagram stale-while-building named, motion history
+pick + revert stale words, guarded media downloads named,
+data download/insert name earlier run, document export
+stale title/language named, draft keep-failure said
+plainly; test_ran_d 7 failed-first then passed, neighbours
+63 passed + 1 pre-existing stale CSS pin isolated.
+Blocked folders rai-d/raj-c/ral-a/ral-b/ram-c untouched.
+Gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AM seam complete, local only, no
 Updated 2026-12-28 (Round AN lane C on `ran/c`, base
