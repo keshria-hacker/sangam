@@ -67,7 +67,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_headroom_at_least_3kb_budget_unchanged():
     total = _first_load_gz()
-    assert total == 420_388, total  # RAY-B re-pin (budget 455,000, headroom 34,612 B)
+    assert total == 419_963, total  # RAY-B re-pin (budget 455,000, headroom 35,037 B)
     assert 455_000 - total >= 3_000, total
 
 
