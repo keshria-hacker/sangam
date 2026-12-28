@@ -128,16 +128,20 @@ def clean_folder_path_input(raw: Any) -> str:
     # is ..." — only when a full path follows, as before.
     text = re.sub(
         r"^(?:\*\*|__|\*)((?:folder(?:\s+path)?|path|directory"
-        r"|dir|location)\s*[:=：]?)(?:\*\*|__|\*)\s*",
+        r"|dir|location|workspace|project\s+folder"
+        r"|chosen\s+folder|folder\s+location)"
+        r"\s*[:=：]?)(?:\*\*|__|\*)\s*",
         r"\1 ", text, flags=re.IGNORECASE)
     for _shape in (r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                   r"|[-*+•·→➜>]|\d+[.)]"
+                   r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
                    r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+(.+)$",
                    # RAP-B: a markdown table row, "Folder is …",
                    # "Use this folder: …" and "open /path" —
                    # only when a full path follows, as before.
                    r"^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$",
-                   r"^(?:(?:your|my)\s+)?(?:folder|directory|path)"
+                   r"^(?:(?:your|my)\s+)?(?:folder|directory|path"
+                   # RAQ-B: "location is /path" sentence too.
+                   r"|location|workspace)"
                    r"\s+is\s+(.+)$",
                    r"^use\s+this\s+(?:folder|directory|path)"
                    r"\s*(?:\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*)(.+)$",
@@ -146,10 +150,14 @@ def clean_folder_path_input(raw: Any) -> str:
                    # numbered label line and label|/arrow
                    # shapes — full path must still follow.
                    r"^\((?:folder(?:\s+path)?|path|directory"
-                   r"|dir|location)\s*[:=：;|]?\s*(.+)\)$",
-                   r"^(?:[-*+•·→➜>]|\d+[.)])\s+"
+                   r"|dir|location|workspace|project\s+folder"
+                   r"|chosen\s+folder|folder\s+location)"
+                   r"\s*[:=：;|]?\s*(.+)\)$",
+                   r"^(?:[-*+•·→➜>▶⇒»›◦▪]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
-                   r"|location)\s*(?:[:=：;|]\s*|\s*"
+                   r"|location|workspace|project\s+folder"
+                   r"|chosen\s+folder|folder\s+location)"
+                   r"\s*(?:[:=：;|]\s*|\s*"
                    r"(?:->|=>|→|➜|⇒)\s*)(.+)$",
                    r"^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH"
                    r"\s*=\s*(.+)$"):
@@ -190,7 +198,11 @@ def clean_folder_path_input(raw: Any) -> str:
     label = re.match(
         # RAN judge: a "Location: /path" label copied from a
         # file manager/note; a full path must still follow.
-        r"^(?:folder\s+path|path|folder|directory|dir|location)"
+        # RAQ-B: "workspace:"/"project folder:" labels too;
+        # a full path must still follow.
+        r"^(?:folder\s+path|path|folder|directory|dir|location"
+        r"|workspace|project\s+folder|chosen\s+folder"
+        r"|folder\s+location)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
         r"|[-–—]\s+)(.+)$",
@@ -215,6 +227,9 @@ def clean_folder_path_input(raw: Any) -> str:
     # comes off when what is inside already looks like a full
     # path, so a folder really named **x** is untouched and
     # every refusal still runs on the cleaned path.
+    # RAQ-B: "(/path)." / "[/path]," sentence wrapping; a
+    # bare trailing mark stays (legal in a folder name).
+    text = re.sub(r"([)\]])[.,;]+$", r"\1", text)
     for _round in range(6):
         before = text
         while len(text) >= 2 and \
@@ -222,7 +237,12 @@ def clean_folder_path_input(raw: Any) -> str:
             text = text[1:-1].strip()
         for opener, closer in (("**", "**"), ("__", "__"),
                                ("<", ">"), ("(", ")"), ("[", "]"),
-                               ("«", "»"), ("【", "】")):
+                               ("«", "»"), ("【", "】"),
+                               # RAQ-B: strikethrough/spoiler/
+                               # highlight, CJK brackets.
+                               ("~~", "~~"), ("||", "||"),
+                               ("==", "=="), ("「", "」"),
+                               ("『", "』"), ("〈", "〉")):
             if len(text) > len(opener) + len(closer) \
                     and text.startswith(opener) \
                     and text.endswith(closer):
@@ -239,7 +259,10 @@ def clean_folder_path_input(raw: Any) -> str:
                     for op2, cl2 in (("**", "**"), ("__", "__"),
                                      ("<", ">"), ("(", ")"),
                                      ("[", "]"), ("«", "»"),
-                                     ("【", "】")):
+                                     ("【", "】"), ("~~", "~~"),
+                                     ("||", "||"), ("==", "=="),
+                                     ("「", "」"), ("『", "』"),
+                                     ("〈", "〉")):
                         if len(stripped) > len(op2) + len(cl2) \
                                 and stripped.startswith(op2) \
                                 and stripped.endswith(cl2):
