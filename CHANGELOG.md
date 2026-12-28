@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Round BA lane C (2026-12-28, local `rba/c`, base
+  `00ebb0a37`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_rba_c 10
+  failed-first then 10 passed isolated, scratch
+  `/dev/shm/sangam-rba-c`; neighbours 112 passed,
+  122 total; PoC gate PASS no new HIGH on 6 changed
+  files) — preview nested *_route/dest/target/link/
+  page/address/host landings and fresh user/package
+  hosts named, script/fetch destinations named, fresh
+  lab/financial/education/property query values
+  redacted and fill values hidden, robots literal
+  percent/control rules and fresh delay/rate spellings
+  honoured, fix-verify remedied/mitigated/handled and
+  verified-fixed/fix-complete annotations honest,
+  fresh tracker hosts blocked, batch literal-percent/
+  control spellings dedupe. Backend only, first-load
+  unchanged 420,317/455,000 B gz. Rejects in test
+  docstring. Gate not passed, not perfect;
+  Windows/live/phone/laptop owed.
+
 - Round AZ judge (2026-12-28, local `raz/judge`, seam
   `a699f7c6b`; no file/push/merge): fresh benign
   stranger variants fixed failing-first (test_raz_judge
