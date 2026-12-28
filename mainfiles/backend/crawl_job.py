@@ -491,6 +491,21 @@ def _parse_robots_groups(
                         match.group(1).replace(",", ".")) \
                         * unit_seconds[match.group(2) or ""]
                 else:
+                    # RAV-C: a range pause ("5-10") states a
+                    # pause too — honour its slowest end,
+                    # never none.
+                    ranged = re.match(
+                        rf"[\"']?\+?{number}\s*{unit}\s*-\s*"
+                        rf"\+?{number}\s*{unit}\.?;?[\"']?$",
+                        value.strip().lower())
+                    if ranged:
+                        delay = max(
+                            float(ranged.group(1)
+                                  .replace(",", "."))
+                            * unit_seconds[ranged.group(2) or ""],
+                            float(ranged.group(3)
+                                  .replace(",", "."))
+                            * unit_seconds[ranged.group(4) or ""])
                     # RAQ judge: a compound pause ("1m30s")
                     # states the same delay in two parts.
                     compound = re.match(

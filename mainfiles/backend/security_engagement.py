@@ -416,6 +416,14 @@ def fix_verification_record(*, before_validated: int,
             r":L?\d+(?::\d+)?"
             r"(?:\s*(?:[-–—,]|\.\.)\s*L?\d+(?::\d+)?)*"
             r"\s*-?\s*:?$", "", text, flags=re.IGNORECASE)
+        # RAV-C: an edit annotation ("src/app.py (modified)",
+        # "[fixed]", "- updated") is state, not which file;
+        # "(copy)"/"(1)" stay a different file.
+        text = re.sub(
+            r"\s*(?:[\(\[]\s*(?:modified|fixed|updated|new|"
+            r"changed|edited)\s*[\)\]]|[-–—]\s*"
+            r"(?:modified|fixed|updated|changed|edited))$",
+            "", text, flags=re.IGNORECASE)
         # RAL judge: trailing colon / unmatched paren too.
         text = text.rstrip(".,;:!)]}")
         cleaned = posixpath.normpath(unicodedata.normalize(
@@ -428,8 +436,20 @@ def fix_verification_record(*, before_validated: int,
         # different file and refused an honest re-check.
         return "" if cleaned == "." else cleaned.casefold()
 
-    checked = _norm(checked_file) if isinstance(
-        checked_file, str) else ""
+    # RAV-C: a checked list naming several files
+    # ("src/app.py, src/other.py" / "… and …") re-checks
+    # each of them; one of several stays not-fully-checked.
+    _split = [part for part in re.split(
+        r"\s*[,;]\s*|\s+and\s+", checked_file)
+        if part.strip()] if isinstance(checked_file, str) else []
+    # A comma line list ("src/app.py:10,20,30") is one file:
+    # only split when every part names a file-like path.
+    if len(_split) > 1 and not all(
+            re.search(r"[./\\]", part) for part in _split):
+        _split = [checked_file]
+    checked_parts = [_norm(part) for part in _split]
+    checked_set = {part for part in checked_parts if part}
+    checked = ", ".join(sorted(checked_set))
     # RAR-C: a placeholder filename ("unknown"/"paste"/"-")
     # names no file — unnamed honesty, not a different file.
     placeholders = (
@@ -450,7 +470,8 @@ def fix_verification_record(*, before_validated: int,
         "above", "previous", "file", "filename", "path",
         "the above file", "the previous file", "your file",
         "my file", "a file", "any file")
-    if checked in placeholders:
+    if checked_set and checked_set <= set(placeholders):
+        checked_set = set()
         checked = ""
     known_files = {_norm(f) for f in baseline_files
                    if isinstance(f, str) and f.strip()} \
@@ -465,7 +486,7 @@ def fix_verification_record(*, before_validated: int,
     # RAD-C: re-checking one of several baseline files clean
     # claimed "verified-fixed" for all of them — the other
     # files' confirmed problems were never re-checked.
-    unchecked = sorted(known_files - {checked}) if checked else []
+    unchecked = sorted(known_files - checked_set) if checked else []
     if before_validated > 0 and checked and not known_files:
         # RAH-C: baseline findings with no file on record (the
         # file field is optional when a finding is planted) plus
@@ -480,7 +501,7 @@ def fix_verification_record(*, before_validated: int,
             "which file each problem was found in and check that "
             "file again.")
     elif before_validated > 0 and checked and known_files \
-            and checked not in known_files:
+            and not checked_set <= known_files:
         verdict = "different-file"
         summary = (
             f"The confirmed problem(s) were found in "
