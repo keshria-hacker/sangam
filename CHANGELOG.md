@@ -51,6 +51,24 @@
   sheet/document print name what they leave out or
   hold earlier. First-load unchanged 420,989/455,000
   B gz. Gate not passed, not perfect.
+- Round AV lane E (2026-12-28, local `rav/e`, base RAU
+  seam `48a5ad9d4`; no file/push/merge): fresh plain
+  spellings beyond AU fixed failing-first (test_rav_e 5
+  failed-first then 5 passed; neighbours 27 passed
+  isolated) — each-weekday/weekday-mornings/monday-
+  morning/9am-on-weekdays/monthly-first triggers born
+  off (IST 9am = 03:30 UTC, undo restores OFF), today's-
+  briefing/backup/dependency/chat/agent actions,
+  meetings/action-items/mail/recent/workflow-runs
+  sections, calendar through/each-list/third-week/
+  alternate/sat-sun, currently-doing/still-to-do +
+  priority spellings, cash/shopping-items/health-notes/
+  saved-location life kinds + Rs.500/- amounts, bracket/
+  quoted/numbered/To-label draft recipients (never
+  auto-sends). Misspelt/unknown/repeated keys refuse
+  saving nothing; exact totals/paging. No frontend
+  change, first-load unchanged 420,989/455,000 B gz.
+  Gate not passed, not perfect.
 
 - Round AU seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + judge merged serially;

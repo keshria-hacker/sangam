@@ -108,7 +108,18 @@ BRIEFING_SECTION_ALIASES = {
     "today's schedule": "calendar",
     "todays schedule": "calendar", "my agenda": "calendar",
     "action needed": "telling", "things to do": "tasks",
-    "my to-do list": "tasks", "my todo list": "tasks"}
+    "my to-do list": "tasks", "my todo list": "tasks",
+    # RAV-E: today's/upcoming meetings, my action items,
+    # unread mails/my mail, recent chats/files and workflow
+    # runs are those sections ("automation runs"/"things
+    # waiting"/"my reminders" stay unknown).
+    "today's meetings": "calendar",
+    "todays meetings": "calendar",
+    "upcoming meetings": "calendar",
+    "my action items": "tasks", "action items": "tasks",
+    "unread mails": "email", "my mail": "email",
+    "recent chats": "chats", "recent files": "files",
+    "workflow runs": "workflows"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -268,6 +279,49 @@ def _canonical_trigger(trigger: Any) -> Any:
             lambda m: (f"every {m.group(3).lower()} at "
                        f"{m.group(1)}{m.group(2) or ''}"),
             text, flags=re.IGNORECASE)
+        # RAV-E: "each weekday at 9am", "weekday mornings
+        # at 9", "every monday morning at 9", "9am on
+        # weekdays" and the monthly-first spellings below
+        # are the stated schedules ("every other morning"
+        # stays refused — no alternate-day interval).
+        text = re.sub(
+            r"^each\s+(weekday|weekend)s?(\s+at\s+.+)$",
+            r"every \1\2", text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(weekday|weekend)s?\s+"
+            r"(morning|evening|afternoon|night)s?\s+at\s+"
+            r"(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?$",
+            lambda m: (
+                f"every {m.group(1).lower()} at "
+                f"{m.group(3)}"
+                + (m.group(4) or (
+                    "am" if m.group(2).lower() == "morning"
+                    else "pm"))),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:every|each)\s+([a-z]+?)\s+"
+            r"(morning|evening|afternoon|night)\s+at\s+"
+            r"(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?$",
+            lambda m: (
+                f"every {m.group(1)} at {m.group(3)}"
+                + (m.group(4) or (
+                    "am" if m.group(2).lower() == "morning"
+                    else "pm"))),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:at\s+)?(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?"
+            r"\s+on\s+(weekdays|weekends)$",
+            lambda m: (f"{m.group(3).lower()}@"
+                       f"{m.group(1)}{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:(?:every|each)\s+month|monthly)\s+on\s+"
+            r"(?:the\s+)?(?:first|1st)(?:\s+at)?\s+(.+)$",
+            r"monthly 1st \1", text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^on\s+the\s+first\s+of\s+(?:every|each)\s+"
+            r"month(?:\s+at)?\s+(.+)$",
+            r"monthly 1st \1", text, flags=re.IGNORECASE)
         # RAT judge: "mon-fri at 9am" / "monday to friday at
         # 9am", "daily at 9 in the morning", "monday morning
         # at 9" and "every week monday 9am" are the stated
@@ -578,6 +632,21 @@ def canonical_automation_action(action: Any) -> Any:
             "show me the briefing": "briefing",
             "do backup": "backup",
             "send a message in chat": "chat",
+            # RAV-E: today's briefing, make my/run a/start
+            # a backup, dependency updates, message on
+            # chat and run/ask my agent are the same
+            # choices ("chat me"/"email me" stay refused).
+            "show today's briefing": "briefing",
+            "give today's briefing": "briefing",
+            "send today's briefing": "briefing",
+            "prepare today's briefing": "briefing",
+            "make my backup": "backup",
+            "run a backup": "backup",
+            "start a backup": "backup",
+            "dependency updates": "dependency-brief",
+            "message me on chat": "chat",
+            "run my agent": "agent",
+            "ask my agent": "agent",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",
