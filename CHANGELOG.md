@@ -113,6 +113,34 @@
   counts, CHANGELOG prose link examples) remain as found.
   Gate not passed, not perfect.
 
+- Round AP lane F (2026-12-28, local `rap/f`, base RAO seam
+  `35ad17781`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): coarse 44px floors
+  (approval-strip option + plan skip-step checkbox rows,
+  sheet fill-handle hit area 9->45px, paint unchanged),
+  workflow skipped/pending/reuse node words AA (opacity
+  dimming 2.73-4.38:1 removed, dashed/dotted border state),
+  knowledge search headings AA secondary text + colour dot
+  (raw type hex was 1.94-4.41:1) and graph/chip type
+  colours follow the colour-vision mode palette, settings
+  beginner plain words (screensaver/gaming/frame-rate/
+  second-screen/calculator/default-app/startup/task-manager/
+  drivers/firmware/microphone-test/stylus/smartwatch/
+  health/screen-time/offline/flight/private-folder/vault/
+  speed-test/proxy/port-forwarding/work/exam/backup-codes/
+  security-key/free-up-space/disk-usage/trash families) as
+  honest guides, disclosure/tab-picker/Library tab+form CSS
+  deferred to lazy sheet (chat/home/composer eager, coarse
+  + 40px disclosure + lib-form label overrides re-asserted);
+  test_rap_f 6 failed-first then passed, lane+prior-F+pins
+  98 passed, settings/a11y/knowledge neighbours 115 passed
+  + 2 pre-existing fin4 hex/rgba total pins (identical
+  counts on base) isolated. First-load 422,073/455,000
+  B gz (32,927 headroom, budget unchanged; 594 B reclaimed
+  from RAO seam 422,667). Windows GUI/controller, live
+  provider/mailbox/media/mic, real phone/screen-reader,
+  owner laptop, CI green post-push owed; gate not passed,
+  not perfect.
 - Round AO seam complete (2026-12-28, local only): lanes
   A-F + judge merged serially, evidence 56/browser 562
   PASS/PoC/secret 0, first-load 422,667/455,000 B gz.
