@@ -36,6 +36,24 @@ overflow, 4 Show toggles, caret kept, no page errors
 gz (+462, 34,673 headroom, budget unchanged), 23 pins +
 AGENTS re-pinned truthfully. Gate not passed, not
 perfect; Windows/live-provider/phone/laptop owed.
+Updated 2026-12-28 (Round AW lane C, local `raw/c` on
+`1039259a4`, no file/push/merge; defensive only, no
+anti-detect): fresh variants beyond RAV-C/judge fixed
+failing-first (test_raw_c 8 failed-first, then 8 passed;
+RAW+RAV/RAU/RAT/RAS/RAQ/RAR-C + RAV judge neighbours 86
+passed isolated, scratch `/dev/shm/sangam-raw-c`) — meta
+content/manifest/codebase/data-link, camelCase/short and
+semicolon/protocol-relative nested-redirect, entity href,
+shortcut reference, CSS image-set and invite/room/user
+preview destinations named; fresh family/health/legal/
+financial query secrets redacted; banking/login-id fill
+values hidden; robots range/approx delays and per-minute
+request rates honoured slowest; fix-verify patched/
+resolved/reviewed annotations and newline/pipe checked
+lists honest; 18 tracker hosts blocked; batch UTF-8/
+space/backslash canonical dedupe. Rejects pinned in test
+docstring. First-load unchanged (backend only). Gate not
+passed, not perfect; Windows/live-provider/phone owed.
 Updated 2026-12-28 (Round AV seam complete, local only,
 no file/push/merge: lanes A-F + judge merged serially;
 owner target file at 5,100 commits, fixing continues).

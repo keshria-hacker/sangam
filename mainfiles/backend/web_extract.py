@@ -8104,6 +8104,13 @@ async def extract_urls(urls: list[str], *,
     # the spelling the caller gave; userinfo stays in the key
     # so a credentialed spelling keeps its own refusal.
     def _page_key(target: str) -> str:
+        # RAW-C: a browser reads a backslash in an
+        # http(s) address as a slash — that spelling
+        # fetched the same page beside the slash one.
+        if re.match(r"(?i)https?://", target):
+            head, sep, tail = target.partition("?")
+            head = head.replace("\\", "/")
+            target = head + (sep + tail if sep else "")
         parsed = urlparse(target)
         if parsed.scheme.lower() not in ("http", "https") \
                 or not parsed.hostname:
@@ -8153,6 +8160,18 @@ async def extract_urls(urls: list[str], *,
             in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                "abcdefghijklmnopqrstuvwxyz0123456789-._~"
             else "%" + m.group(1).upper(), raw_query)
+        # RAW-C: a UTF-8 or space spelling of a path/query
+        # is the percent-encoded page a browser fetches —
+        # fetched twice beside the encoded spelling.
+        def _encode(text: str) -> str:
+            return "".join(
+                char if ord(char) < 128 and char != " "
+                else "".join(f"%{byte:02X}" for byte
+                             in char.encode("utf-8"))
+                for char in text)
+
+        path = _encode(path)
+        raw_query = _encode(raw_query)
         pairs = [pair for pair in raw_query.split("&") if pair]
         # RAO-C: sorting repeated keys merged ?x=1&x=2 with
         # ?x=2&x=1 — a server may answer the first value, so
