@@ -667,7 +667,18 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 ("retrievalRerankerTopK", 3,
                  "retrieval_reranker_top_k_restored"),
                 ("imageMaxWidth", 1600,
-                 "image_max_width_restored")):
+                 "image_max_width_restored"),
+                # RAZ-A: retrieval chunk size/overlap and
+                # the full-text threshold above the default
+                # are context/spend authority (the
+                # retrievalTopK twin); separator text and
+                # weight/hybrid tuning stay for review.
+                ("chunkSize", 1200,
+                 "chunk_size_restored"),
+                ("chunkOverlap", 200,
+                 "chunk_overlap_restored"),
+                ("retrievalFullTextThreshold", 2000,
+                 "retrieval_full_text_threshold_restored")):
             _value = blob.get(_key)
             if isinstance(_value, (int, float)) \
                     and not isinstance(_value, bool) \

@@ -680,7 +680,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       // REF-13 (M-P31/D-REF-7): the toast names the thing by its type, so a
       // document template says "Document created" — the same name the
       // Documents view and its heading use.
-      showToast({ type: 'success', title: `${TYPE_META[type].label} created` });
+      // RAZ-D: typing more while it created left the new
+      // document unopened under a plain "created" — name
+      // the earlier words kept here and where it lives.
+      const keptHere = startedRevision !== revision;
+      showToast({ type: 'success', title: `${TYPE_META[type].label} created`,
+        ...(keptHere ? { message: 'It was made from the earlier words — your newer words here are kept, so the new document was not opened. Find it in Saved outputs.' } : {}) });
       if (request === navigationRequest && startedRevision === revision && root.isConnected) {
         await openEditor(data.id, request, { focusTitle: true });
       }
@@ -974,7 +979,15 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               || blob.type.startsWith('application/xhtml+xml')
               || blob.type.startsWith('application/xml')
               || blob.type.startsWith('text/xml')
-              || /\+xml(;|$)/.test(blob.type)) {
+              || /\+xml(;|$)/.test(blob.type)
+              // RAZ-D: a text/plain error body saved as the
+              // PDF/Word/Excel/slides/HTML file (plain is
+              // genuine only for Markdown/Text/CSV), and a
+              // type-less body saved as any of them.
+              || (blob.type.startsWith('text/plain')
+                && !['md', 'txt', 'csv'].includes(
+                  b.dataset.export))
+              || blob.type === '') {
             throw new Error('The export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
           }
           const disposition = res.headers.get('Content-Disposition') || '';

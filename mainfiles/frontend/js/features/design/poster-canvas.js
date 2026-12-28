@@ -1864,6 +1864,10 @@ export async function renderPosterSection(bodyEl) {
         .replace(/^-+|-+$/g, '').toLowerCase() || 'poster';
       const name = `${base}.${kind}`;
       // RAV-D: a 200 error page saved as the poster file.
+      // RAZ-D: image/svg+xml is the genuine poster SVG —
+      // the +xml guard refused every SVG download whole;
+      // a text/plain or type-less error body saved as the
+      // PNG/JPG/SVG beside it.
       if (blob.type.startsWith('text/html')
           || blob.type.startsWith('application/json')
           || blob.type.startsWith('application/problem+json')
@@ -1871,9 +1875,15 @@ export async function renderPosterSection(bodyEl) {
           || blob.type.startsWith('application/xhtml+xml')
           || blob.type.startsWith('application/xml')
           || blob.type.startsWith('text/xml')
+          || blob.type.startsWith('text/plain')
+          || blob.type === ''
               || blob.type.startsWith('text/json')  // RAX judge +json/+xml suffix error pages
               || /\+json(;|$)/.test(blob.type)
-              || /\+xml(;|$)/.test(blob.type)) {
+              || (/\+xml(;|$)/.test(blob.type)
+                && !(kind === 'svg'
+                  && blob.type.startsWith('image/svg+xml')))
+              || (kind !== 'svg'
+                && blob.type.startsWith('image/svg+xml'))) {
         throw new Error('The download came back as an error page, so nothing was saved to your device. Sign in again, then retry.');
       }
       downloadBlob(blob, name);

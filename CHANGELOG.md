@@ -1,5 +1,123 @@
 # Sangam changelog
 
+- Round AZ judge (2026-12-28, local `raz/judge`, seam
+  `a699f7c6b`; no file/push/merge): fresh benign
+  stranger variants fixed failing-first (test_raz_judge
+  11 failed-first, then 11 passed; neighbours 66 + 65
+  passed isolated) — fullwidth/small/halfwidth paste
+  wraps + plain labels, RAZ-F settings guides restored
+  after B+F seam drop + fresh guides, automation/
+  calendar/life/email spellings born off at 9am IST,
+  email never auto-sends, preview user hosts named,
+  health query/fill hidden, robots delay spellings,
+  fix-verify healed/solved/closed, problem+json/xml
+  refused under any name, known download names refuse
+  error bodies, kept-link secret parts stripped, coarse
+  44px settings rows, selected tab inset line.
+  First-load 420,123 -> 420,317/455,000 B gz (34,683
+  headroom), budget unchanged. Rejects in test
+  docstring. Gate not passed, not perfect.
+- Round AZ lane A (2026-12-28, local `raz/a`, base RAY
+  seam `560c9320e`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_raz_a 6 failed-first
+  then 6 passed; RAZ+RAY+RAX+RAW+RAV+RAU+RAT+RAS A
+  neighbours 60 passed isolated) — consequential
+  dynamic/joined verbs ask (noun views/chores ordinary),
+  paired/PAT settings door refuses raised chunk/full-text/
+  image-width caps, restore quarantines raised chunk/
+  full-text caps, secret chat/mail/sync/home/media/
+  torrent stores closed (public configs readable), Auto
+  local engines/needs, MCP display scrubbed. No frontend
+  change, first-load unchanged 419,958/455,000 B gz.
+  Rejects in test docstring. Gate not passed, not
+  perfect.
+- Round AZ lane C (2026-12-28, local `raz/c`, base
+  development `560c9320e`; no file/push/merge): fresh
+  benign variants fixed failing-first (test_raz_c 10
+  failed-first then 10 passed isolated, scratch
+  `/dev/shm/sangam-raz-c`; neighbours 101 passed) —
+  preview nested *_path/returnPath landings and fresh
+  user/package hosts named, script/fetch destinations
+  named, fresh lab/financial query values redacted and
+  fill values hidden, robots bracket-escape rules and
+  fresh delay/rate spellings honoured, fix-verify
+  addressed/corrected/improved and PATCHED/RESOLVED
+  annotations honest, fresh tracker hosts blocked,
+  batch bracket-escape/triple-slash spellings dedupe.
+  Backend only, first-load unchanged 419,958/455,000 B
+  gz. Rejects in test docstring. Gate not passed, not
+  perfect; Windows/live/phone/laptop owed.
+- Round AZ lane D (2026-12-28, local `raz/d`, base
+  development `560c9320e`; no file/push/merge): fresh
+  create journeys fixed failing-first (test_raz_d 6
+  failed-first then 6 passed; D + judge neighbours 121
+  passed isolated) — genuine diagram/poster/gallery SVG
+  exports land whole (the +xml guard refused them);
+  text/plain and type-less error bodies refused under
+  known export/download names, plain text names kept;
+  one confirm at a time, model-delete confirm guarded;
+  kept-link plural/acronym/dotted/bracket/dsn/hmac/
+  connection-string/jsessionid/nested-credential secrets
+  stripped; diagram Open and create stale-earlier naming.
+  First-load unchanged 419,958/455,000 B gz. Rejects in
+  test docstring. Gate not passed, not perfect.
+- Round AZ lane E (2026-12-28, local `raz/e`, base
+  development `560c9320e`; no file/push/merge): fresh
+  plain spellings fixed failing-first (test_raz_e 5
+  failed-first then 5 passed; neighbours 39 passed
+  isolated, scratch `/dev/shm/sangam-raz-e`, 2
+  pre-existing stale pins raw_e/rav_e) — automation
+  working-days-only/single-day/seven-days/saturdays-
+  sundays/weekday-9am/monthly-1st triggers born off at
+  9am IST exact 03:30 UTC, brief/backup/dependency/
+  message/agent actions and pending/inbox/today/chat/
+  file/run/approval sections, calendar once-each/per,
+  daily-once, seven-days, single-weekday/weekend,
+  digit-times-a-year and monday-morning repeats,
+  goal/task ongoing/begun/upcoming/dropped/checking/
+  stuck and do-first/asap/no-hurry/importance priority
+  spellings, life came-in/got/needed/items/appointment/
+  place/reminder kinds (kind cap 16 -> 32) and
+  exactly/total/amount amounts (approx refuse, totals
+  exact), email draft plus/caret/bracket-note/trailing-
+  name/math-wrap recipients stored plain, never
+  auto-sent. No frontend change, first-load unchanged
+  419,958/455,000 B gz. Rejects in test docstring. Gate
+  not passed, not perfect.
+- Round AZ lane B (2026-12-28, local `raz/b`, base
+  development `560c9320e`; no file/push/merge): fresh
+  benign variants fixed failing-first (test_raz_b 10
+  failed/1 passed first, then 11 passed; RAZ+RAY+RAX+RAW
+  B + RAY judge + RAW-F neighbours 53 passed isolated,
+  scratch `/dev/shm/sangam-raz-b`) — editorial paste
+  wraps (⸢⸣ ⸤⸥ ⸨⸩ ⟬⟭ ❛❜) and plain labels on every
+  beginner surface with page mirrors (bank/upi pin, wifi
+  code, surname, computer folder stay out), draft
+  duplicate version/tombstone rows collapse to newest
+  (no newest-draft eviction, sent-word resurrection, or
+  cap-eating duplicates), settings everyday guides
+  (flight/train booking, certificates/police
+  verification/consumer court/grievance, insurance,
+  epf/pf/uan/esic/gratuity/fd/rd, first aid/snake/dog
+  bite, repair/ro/inverter/solar, laundry/pest/deep
+  cleaning/cobbler/key maker; honest, no live data),
+  Show/Hide touch caret at 0 kept + Caps Lock note on
+  click/tap before typing. First-load 419,958 ->
+  420,123/455,000 B gz (34,409 headroom), pins + AGENTS
+  re-pinned truthfully, budget unchanged. Rejects in
+  test docstring. Gate not passed, not perfect.
+- Round AZ lane F (2026-12-28, local `raz/f`, base
+  development `560c9320e`; no file/push/merge):
+  tweaks-panel coarse 44px floor, checkbox boundary AA
+  (border-control >=3:1), pressed Speak + selected
+  poster layer inset line, everyday settings guides
+  (backlog/counselling, bijli/cyber-crime, mehndi/
+  recipe, pension/trademark), tool/settings CSS
+  deferred to lazy sheet. Failing-first 5/1, then lane +
+  neighbours 74 passed isolated. First-load 419,958 ->
+  419,490/455,000 B gz (35,510 headroom), budget
+  unchanged. Rejects in test docstring. Gate not passed,
+  not perfect.
 - Round AY judge (2026-12-28, local `ray/judge`, seam
   `fb6c1afeb`; no file/push/merge): fresh benign stranger
   variants fixed failing-first (test_ray_judge 10 failed/

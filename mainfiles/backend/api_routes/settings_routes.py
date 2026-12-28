@@ -270,6 +270,16 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     "webSearchMaxResults", "responseCacheTtlMinutes",
     "customThemeTokens", "savedThemes", "surfaceTweaks",
     "retrievalTopK", "retrievalRerankerTopK",
+    # RAZ-A: chunkSize/chunkOverlap/chunkSeparator raise
+    # how much retrieved text is sent to the model,
+    # retrievalFullTextThreshold sends whole documents
+    # instead of passages (the retrievalTopK twin), and
+    # imageMaxWidth is restore-quarantined detail/spend
+    # authority a paired phone/PAT could still raise in
+    # the blob. Retrieval weight/hybrid/threshold tuning
+    # stays ordinary.
+    "chunkSize", "chunkOverlap", "chunkSeparator",
+    "retrievalFullTextThreshold", "imageMaxWidth",
 })
 
 

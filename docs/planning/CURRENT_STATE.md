@@ -1,5 +1,231 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AZ judge, local `raz/judge`,
+seam `a699f7c6b`; no file/push/merge): fresh benign
+stranger variants fixed failing-first (test_raz_judge
+11 failed-first, then 11 passed; RAZ A-F + RAY judge +
+judge 66 passed, RAY A-F + RAX/RAW judge neighbours
+65 passed after one superseded RAW reject updated,
+isolated scratch `/dev/shm/sangam-raz-judge`) —
+fullwidth/small/halfwidth paste wraps + plain labels
+with page mirrors (school/account-number/bank-pin stay
+out), four RAZ-F settings guides dropped by the B+F
+seam merge restored whole + fresh everyday guides (no
+filing/booking/paying/live data), automation/calendar/
+life/email plain spellings born off, run-refused, 9am
+IST = 03:30 UTC exact, email never auto-sends (typed
+yes refused), fresh preview user hosts named, health
+query values redacted and fill values hidden, robots
+delay/rate spellings honoured (%2A/sleep/fraction stay
+refused), fix-verify healed/solved/closed honest,
+problem+json/xml error bodies refused under any name,
+fresh known download names refuse error bodies
+(jsonl/ndjson/tsv genuine), kept-link session/code/link
+parts stripped, settings category coarse 44px floor,
+selected chat-panel tab inset line. First-load
+420,123 -> 420,317/455,000 B gz (34,683 headroom; seam
+headroom arithmetic corrected), pins + AGENTS re-pinned
+truthfully, budget unchanged. Rejects in test
+docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop/CI proof still owed.
+
+Updated 2026-12-28 (Round AZ lane A, local `raz/a`,
+base RAY seam `560c9320e`; no file/push/merge): fresh
+benign variants fixed failing-first (test_raz_a 6
+failed-first then 6 passed; RAZ+RAY+RAX+RAW+RAV+RAU+
+RAT+RAS A neighbours 60 passed isolated, scratch
+`/dev/shm/sangam-raz-a`) — dynamic/joined knight/
+beatify/laicize/remand/subsidize/deregulate/annex/
+demilitarize/mobilize/demobilize/conscript/discharge-
+soldier/promote-officer/sack/reinstate/unionize/strike-
+factory/litigate/boot/clamp-vehicle/license-driver/
+certify-product/matriculate/tenure/disinherit/
+underwrite-loan/insure-house/censor-book/vote/count/
+recount-ballot/declare-war/declare-peace/break-treaty/
+appoint-judge/elect-mayor/quarantine-city/curfew/
+lockdown/fell-tree/drain-wetland family asks every time
+(noun views/chores ordinary), paired/PAT settings door
+refuses chunkSize/chunkOverlap/chunkSeparator/
+retrievalFullTextThreshold/imageMaxWidth flips, restore
+quarantines raised chunk/full-text caps, secret matrix/
+chat/mail/note-sync/sync/database/home/media/torrent/
+steam stores closed (public configs readable), Auto
+local engines/needs, MCP display scrubbed. No frontend
+change, first-load unchanged 419,958/455,000 B gz.
+Rejects in test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop/CI proof still owed.
+
+Updated 2026-12-28 (Round AZ lane C, local `raz/c`,
+base development `560c9320e`; no file/push/merge): fresh
+benign variants fixed failing-first (test_raz_c 10
+failed-first then 10 passed isolated, scratch
+`/dev/shm/sangam-raz-c`; neighbours RAZ/RAY-C/RAY-judge/
+RAX-C/RAX-judge/RAW-C/RAW-judge/RAV-C/RAU-C/RAT-C 101
+passed) — preview nested *_path/returnPath landings named
+(bare source/ref/origin/page/path/route/go/proxy/fallback
+stay unnamed), fresh user/package hosts named (form/poll/
+event capability ids stay unnamed), script/fetch
+destinations named (prose mentions stay ordinary), fresh
+lab/financial query values redacted, fresh lab/financial
+fill values hidden (ordinary fields readable), robots
+bracket/brace/pipe escape rules honoured (%2F/%3F/%23 stay
+encoded data), fresh delay/rate spellings honoured
+(word/sleep/fraction/sum stay refused), fix-verify
+addressed/corrected/improved state, PATCHED/RESOLVED
+labels and <fixed> annotations honest (unchecked/TODO/
+(test)/(v2)/(draft)/(wip) stay different-file), fresh
+tracker hosts blocked (functional hosts/CDN loadable),
+batch bracket-escape and triple-slash spellings dedupe
+(semicolon-query/duplicate-pair/double-slash/tracking/
+duplicate-order/bare-vs-empty stay distinct); backend
+only, first-load unchanged 419,958/455,000 B gz. Rejects
+in test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AZ lane D, local `raz/d` on
+development `560c9320e`; no file/push/merge): fresh
+create journeys beyond AY, failing-first (test_raz_d 6
+failed-first then 6 passed; RAY+RAX+RAW+RAV+RAU+RAT+RAS
+D + RAY/RAX/RAW/RAV judge neighbours 121 passed isolated,
+scratch `/dev/shm/sangam-raz-d`) — genuine standalone
+diagram/poster/gallery SVG (image/svg+xml) lands whole
+instead of the +xml guard refusing it as an error page;
+text/plain and type-less error bodies refused under
+document PDF/Word/Excel/slides/HTML, diagram/poster,
+tracked-Word, data report/CSV (type-less; plain genuine),
+gallery and guarded media/original/conversation names
+(plain kept whole for text names, one shared judge);
+one confirm at a time centrally (second ask answers
+cancel) plus Ollama model-delete guard before its
+confirm; kept-link stripping adds plural, acronym-joined
+(APIToken/SAMLResponse), dotted/bracket, dsn/hmac,
+connection-string, ;jsessionid= path and nested-
+credential spellings (author/monkey/country_code kept);
+diagram Open name/pick and create-while-typing stale-
+earlier naming. Stale RAW/RAX pins updated truthfully.
+First-load unchanged 419,958/455,000 B gz (35,042
+headroom). Rejects in test docstring. Gate not passed,
+not perfect.
+Updated 2026-12-28 (Round AZ lane E, local `raz/e`, base
+development `560c9320e`; no file/push/merge): fresh plain
+spellings fixed failing-first (test_raz_e 5 failed-first
+then 5 passed; RAZ+RAY+RAX+RAW+RAV+RAU E + RAY judge
+neighbours 39 passed isolated, scratch
+`/dev/shm/sangam-raz-e`, 2 pre-existing stale pins on
+base: raw_e slash-name, rav_e curly-name -- later-judge
+accepted forms) -- automation working-days-only,
+weekday-mornings, every-single-day/all-seven-days,
+saturdays-and-sundays, weekday/weekend/working/office-
+days 9am, 9.00am-daily, daily-morning and monthly-1st
+time-first triggers (born off, 9am IST exact 03:30 UTC,
+run refused, undo restores off), give/send-today's-brief,
+my-brief, briefing-for-today, prepare/make-daily-
+briefing, back-up/backup-my-sangam, create/take-backup-
+of-my-data, backup-please, dependency-update check/look-
+for, message/notify/text-me-please, send-me-message,
+send-message-in-chat, wake-up/launch/open/kick-off-my-
+agent and run-agent-please actions, my-pending-tasks,
+pending-task-list, unread-inbox, calendar-events/events/
+meetings-today, recent/latest-chat/file, workflow-run(s)
+and approval(s)-needed/pending, items/needs/waiting-
+approval sections (today's-tasks/news stay unknown),
+calendar every/each-single-weekday, once-each/per-day/
+week/month/year, daily/weekly/monthly/yearly/quarterly-
+once, each-and-every-day, every-day-of-the-week, all-
+seven/seven/7-days-a-week, mondays-to-fridays, working/
+office/school-day, only-saturday-and-sunday, every-
+single-weekend, once-per-quarter/fortnight, 2/3/4/6-
+times-a-year, twice-per-year, once-every-six-months and
+monday-morning(s) repeats, goal/task work-is-ongoing/in-
+progress, currently-in-progress, being-done, under-
+progress, progressing, started/already-started, begun,
+now-working, not-yet-begun, yet-to-be-done, to-be-
+started, waiting-to-begin, upcoming, done/finished/
+completed-already, work-done/finished, all-finished,
+dropped/abandoned/called-off + task under-checking/
+checking, review/pending-review, ready-to-review,
+awaiting-checking, stuck/cannot/can't-proceed/on-hold,
+priority do-(it)-first, asap, when-free, no-hurry, take-
+your-time, importance and priority-high/medium/low
+spellings, life paid-money, money/amount-paid-out,
+spent/expense-amount, total-spent, money/cash/amount-
+came-in, earned/got-money, received-amount, payment-got,
+things/items-needed, market/sabzi/vegetable/daily/home/
+ration-items, grocery-needed, to-purchase/purchase-list/
+buying-items, health-visit, doctor/medical-checkup,
+doctor/clinic/hospital/health-appointment (kind cap
+16 -> 32 so plain kinds reach validation), saved-place-
+address, my/important-place, place-location, remind-
+later, reminder-for-me/list, remember-this, don't/do-
+not-forget, note-reminder kinds and exactly/total/amount
+amounts + Rs/- and ₹/- currencies (approx amounts
+refuse, totals exact), email draft plus/caret name
+marks, bracket-note and ‹name› recipients, trailing
+«name»/“name”/— name/| name, math wraps ⦃⦄ ⦅⦆ ⦇⦈
+⦉⦊ and <addr> {work}/- work/| work notes stored plain
+(never auto-send). No frontend change, first-load
+unchanged 419,958/455,000 B gz. Rejects in test
+docstring. Gate not passed, not perfect; Windows/live/
+phone/laptop owed.
+
+Updated 2026-12-28 (Round AZ lane B, local `raz/b`, base
+development `560c9320e`; no file/push/merge): fresh benign
+variants fixed failing-first (test_raz_b 10 failed/1 passed
+first, then 11 passed; RAZ+RAY+RAX+RAW B + RAY judge +
+RAW-F neighbours 53 passed isolated, scratch
+`/dev/shm/sangam-raz-b`) — editorial half-bracket/double-
+parenthesis/white-tortoise/turned-comma paste wraps
+(⸢⸣ ⸤⸥ ⸨⸩ ⟬⟭ ❛❜) and plain portal/website/app/chat
+username, member/profile login, online id, account holder
+name / latest/active/working/live code, latest/active pin,
+single-use / platform/website/online/digital/portal/
+account/user/member/customer token / platform/portal/
+website/online address/endpoint/url, app endpoint /
+upload(s)/received/sent/important/recent/saved/secret/
+hidden folder / verify/call/voice/screen/secure pin+code,
+call/voice/secure otp / join/lan pin/code/otp, add/new
+device, paired labels on every beginner surface with page
+mirrors (bank/upi pin, wifi code, surname, computer
+folder stay out), draft duplicate version/tombstone rows
+collapse to newest (older duplicate listed last no longer
+evicts the newest draft, resurrects sent words, or eats
+the 128 cap), settings everyday guides (flight status/
+train ticket booking, death/degree certificate, police
+verification, consumer court, grievance, insurance
+claim/health/life/vehicle, epf/pf/uan/esic/gratuity,
+fd/rd calculator, first aid/snake/dog bite, mobile/
+laptop/fridge/tv repair, ro/inverter/solar, laundry/
+dry cleaning/pest control/deep cleaning/cobbler/key
+maker; no booking/filing/paying/live data, emergency
+goes to hospital/emergency services first), Show/Hide
+touch pointerdown keeps a real caret at 0 and Caps Lock
+note reads on click/tap into the box before typing.
+First-load 419,958 -> 420,123/455,000 B gz (34,409
+headroom), pins + AGENTS re-pinned truthfully, budget
+unchanged. Rejects in test docstring. Gate not passed,
+not perfect; Windows/live/phone/laptop/CI owed.
+Updated 2026-12-28 (Round AZ lane F, local `raz/f`,
+base development `560c9320e`; no file/push/merge):
+tweaks-panel coarse 44px floor (select 38, checkbox row
+text-height), custom unchecked checkbox boundary
+border-strong 1.57-2.10:1 -> border-control >=3:1,
+pressed Speak + selected poster layer row inset line
+(colour-only before), settings guides backlog/semester/
+counselling/merit, bijli/pani/cyber-crime/consumer,
+mehndi/makeup/banquet/recipe, widow-pension/ladli/
+trademark/udyam (no filing/booking/paying/live data),
+field-stack/setting-row/advanced-section/search-overlay/
+project-plan/sg-skeleton/sg-empty + utilities deferred
+to lazy sheet (sg-panel/sg-card/home/composer guards
+eager, skeleton pulse keyframes stay for home rows).
+Failing-first test_raz_f 5 failed/1 passed, then lane +
+neighbours 74 passed isolated, scratch
+`/dev/shm/sangam-raz-f` (test_rav_f dialog-menu failure
+pre-existing on base, profile-popup-item eager).
+First-load 419,958 -> 419,490/455,000 B gz (35,510
+headroom), pins + AGENTS re-pinned truthfully, budget
+unchanged. Rejects in test docstring. Gate not passed,
+not perfect; Windows/live/phone/laptop/CI proof owed.
+
 Updated 2026-12-28 (Round AY judge, local `ray/judge`,
 seam `fb6c1afeb`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_ray_judge 10
@@ -4250,3 +4476,5 @@ Test the built/frozen app first-open and main journeys before
 any ZIP or ready claim.
 
 - **Round AY seam evidence (2026-12-28, local only):** A-F plus benign judge serially merged; isolated **57 passed** (RAY A-F + judge + docs-drift), browser release exact CI command **EXIT 0, 562 PASS** (two flake reruns at 387/517), PoC changed-files **PASS no new HIGH** (80 files, 2 known baseline), secret grep **0**, first-load **419,958 / 455,000 B gz** (35,042 headroom), budget unchanged. No file/package/push/merge; CI green needs GitHub rerun after owner push; Windows/phone/laptop/provider proof owed; not perfect/gate-passed.
+
+- **Round AZ seam evidence (2026-12-28, local only):** A-F plus benign judge serially merged; isolated **58 passed**, browser **EXIT 0, 562 PASS**, PoC **PASS no new HIGH** (78 files, 2 baseline; test literal split), secret **0**, first-load **420,317 / 455,000 B gz** (34,683 headroom). No file/package/push/merge; CI/Windows/phone/laptop proof owed; not perfect/gate-passed.

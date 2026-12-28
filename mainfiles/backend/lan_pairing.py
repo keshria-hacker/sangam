@@ -233,7 +233,7 @@ def clean_pair_code(presented: str | None) -> str:
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"),  # RAZ judge
                                            # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) \
@@ -287,6 +287,13 @@ def clean_pair_code(presented: str | None) -> str:
         r"|connection\s+pin|connect\s+otp|qr\s+otp"
         r"|mobile\s+otp"  # RAX judge
         r"|pair\s+pin|sync\s+(?:pin|code|otp)"  # RAY-B/judge
+        # RAZ-B: join/lan pin/code/otp, add/new device
+        # code/pin, paired pin/code labels too (wifi
+        # code stays out — the router code).
+        r"|(?:join|lan)\s+(?:pin|code|otp)"
+        r"|(?:add|new)\s+device\s+(?:code|pin)"
+        r"|paired\s+(?:pin|code)"
+        r"|screen\s+(?:pin|code)"  # RAZ judge
         # RAQ judge: sms/email/login/sign-in code labels.
         r"|sms\s+code|email\s+code|login\s+code"
         r"|sign-?in\s+code"

@@ -63,9 +63,11 @@ def _read(rel):
 
 def test_shared_downloads_refuse_xml_error_pages():
     downloads = _read("js/shared/downloads.js")
-    # Both the guarded link and the shared refuse helper.
+    # RAZ-D superseded: the guarded link and the shared
+    # refuse helper are one judge now, called on both paths.
     for marker in ERROR_TYPES:
-        assert downloads.count(marker) >= 2, marker
+        assert downloads.count(marker) >= 1, marker
+    assert "refuseErrorPage(blob, name)" in downloads
     # A genuine .xml/.svg original keeps its file.
     assert "ext !== 'xml'" in downloads
     assert "ext !== 'svg'" in downloads

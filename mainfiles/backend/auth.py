@@ -320,6 +320,15 @@ def _clean_reset_code(raw: str) -> str:
             # phone/device/app/authenticator/2fa/mfa code.
             r"|(?:security|backup|sms|whatsapp|mobile|phone"
             r"|device|app|authenticator|2fa|mfa)\s+code"
+            # RAZ-B: latest/active/working/live code,
+            # latest/active pin, single-use labels too.
+            r"|(?:latest|active|working|live)\s+code"
+            r"|(?:latest|active)\s+pin"
+            r"|single[-\s]use\s+(?:code|pin)"
+            # RAZ judge: current/valid/given/sent/received/
+            # message/text/verify/activation/invite/join code.
+            r"|(?:current|valid|given|sent|received|message"
+            r"|text|verify|activation|invite|join)\s+code"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -358,7 +367,7 @@ def _clean_reset_code(raw: str) -> str:
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"),  # RAZ judge
                                            # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

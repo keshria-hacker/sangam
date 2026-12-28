@@ -41,7 +41,11 @@ class LifeIn(BaseModel):
     # silently dropped; refuse plainly instead.
     model_config = ConfigDict(extra="forbid")
 
-    kind: str = Field(max_length=16)
+    # RAZ-E: plain kinds ("hospital appointment", 20)
+    # must reach validate_entry, which maps them to the
+    # stored kind or refuses plainly; a 16-char cap
+    # refused them as a raw field error first.
+    kind: str = Field(max_length=32)
     title: str = Field(min_length=1, max_length=200)
     note: str = Field(default="", max_length=2000)
     category: str = Field(default="", max_length=60)

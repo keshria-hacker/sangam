@@ -2348,6 +2348,27 @@ def is_secret_file_path(path: str) -> bool:
                 ".ghci_history", ".ocaml_history",
                 ".duckdb_history"):
         return True
+    # RAZ-A: matrix/chat identity, mail, note-sync, sync,
+    # database, home, media-server and torrent credential
+    # stores by location/name, like the stores above;
+    # public/ordinary configs beside them (nginx.conf,
+    # Caddyfile, haproxy/traefik/envoy/kong, prometheus.yml,
+    # loki config, .sops.yaml) stay readable.
+    if {"fractal", "nheko", "gomuks", "cinny",
+         "fluffychat", "viber", "line", "wechat", "qq",
+         "skype", "teams", "thunderbird", ".thunderbird",
+         ".mutt", "neomutt", "aerc", "alpine",
+         "standard-notes", "joplin", "logseq",
+         "syncthing", "nextcloud", "postgresql",
+         "memcached", "homeassistant", "zigbee2mqtt",
+         "plex", "jellyfin", "emby", "qbittorrent",
+         "transmission", "deluge", "rtorrent",
+         "steam"} & set(lowered[:-1]):
+        return True
+    if name in (".ruby_history", ".sh_history",
+                ".gnuplot_history", ".octave_hist",
+                ".maxima_history"):
+        return True
     if name in _SECRET_FILE_BASENAMES:
         return True
     if name == ".env" or name.startswith(".env."):

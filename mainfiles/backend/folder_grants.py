@@ -105,7 +105,9 @@ _QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                 "〔": "〕", "〖": "〗", "❝": "❞",
                 "⟨": "⟩", "〝": "〞", "〚": "〛", "〘": "〙",
              "❮": "❯", "⟦": "⟧", "⟪": "⟫", "❰": "❱", "❴": "❵", "❲": "❳", "❬": "❭", "❨": "❩", "❪": "❫",
-             "⦃": "⦄", "⦅": "⦆", "⁅": "⁆"}  # RAY-B
+             "⦃": "⦄", "⦅": "⦆", "⁅": "⁆",
+             "⸢": "⸣", "⸤": "⸥", "⸨": "⸩", "⟬": "⟭",
+             "❛": "❜", "（": "）", "［": "］", "｛": "｝", "﹙": "﹚", "﹛": "﹜", "﹝": "﹞", "｢": "｣"}  # RAZ judge  # RAY-B, RAZ-B
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -242,7 +244,7 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"\s*[:=：;|]?\s*(.+)«$",
                    # RAX-B: fresh-wrap whole label + new labels;
                    # a full path must still follow.
-                   r"^[〔〖❝⟨〝〚〘❮⟦⟪❰❴⦃⦅⁅❲❬❨❪](?:folder(?:\s+path)?|path"
+                   r"^[〔〖❝⟨〝〚〘❮⟦⟪❰❴⦃⦅⁅❲❬❨❪⸢⸤⸨⟬❛（［｛﹙﹛﹝｢](?:folder(?:\s+path)?|path"
                    r"|directory|dir|location|workspace"
                    r"|project\s+folder|chosen\s+folder"
                    r"|folder\s+location|documents"
@@ -261,8 +263,13 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|(?:document|private|media|library|archive"
                    r"|drive|target|destination|source|output"
                    r"|input)\s+folder"
+                   # RAZ-B: upload(s)/received/sent/
+                   # important/recent/saved/secret/hidden.
+                   r"|(?:uploads?|received|sent|important"
+                   r"|recent|saved|secret|hidden)\s+folder"
+                   r"|(?:common|team|group)\s+folder"  # RAZ judge
                    r"|app\s+folder|sangam\s+folder)"
-                   r"\s*[:=：;|]?\s*(.+?)[〕〗❞⟩〞〛〙❯⟧⟫❱❵⦄⦆⁆❳❭❩❫]$",
+                   r"\s*[:=：;|]?\s*(.+?)[〕〗❞⟩〞〛〙❯⟧⟫❱❵⦄⦆⁆❳❭❩❫⸣⸥⸩⟭❜）］｝﹚﹜﹞｣]$",
                    r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
@@ -364,7 +371,13 @@ def clean_folder_path_input(raw: Any) -> str:
         # drive/target/destination/source/output/input folder.
         r"|(?:document|private|media|library|archive|drive"
         r"|target|destination|source|output|input)"
-        r"\s+folder)"
+        r"\s+folder"
+        # RAZ-B: upload(s)/received/sent/important/
+        # recent/saved/secret/hidden folder labels;
+        # a full path must still follow.
+        r"|(?:uploads?|received|sent|important|recent"
+        r"|saved|secret|hidden)\s+folder"
+        r"|(?:common|team|group)\s+folder)"  # RAZ judge
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
         r"|[-–—]\s+)(.+)$",
@@ -417,7 +430,7 @@ def clean_folder_path_input(raw: Any) -> str:
                                ("『", "』"), ("〈", "〉"), ("‹", "›"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"),  # RAZ judge
                                            ("{", "}"),
                                # RAS judge: ~/path~ and */path*.
                                ("~", "~"), ("*", "*")):
@@ -450,7 +463,7 @@ def clean_folder_path_input(raw: Any) -> str:
                                      ("〈", "〉"), ("‹", "›"),
                                      ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"),  # RAZ judge
                                                  ("\u201e", "\u201c"),
                                      ("\u201a", "\u2018")):
                         if len(stripped) > len(op2) + len(cl2) \

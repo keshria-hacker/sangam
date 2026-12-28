@@ -714,6 +714,95 @@ _SECRET_IN_TEXT_RES = (
                r"|sample[_-]?id|specimen[_-]?id"
                r"|accession[_-]?number|pathology[_-]?id"
                r"|radiology[_-]?id|dicom[_-]?uid|study[_-]?uid"
+               # RAZ-C: lab/financial query secrets rode
+               # verbatim like study_uid.
+               r"|spo2|oxygen[_-]?level|pulse[_-]?rate"
+               r"|heart[_-]?rate|respiratory[_-]?rate"
+               r"|body[_-]?temperature|blood[_-]?glucose"
+               r"|random[_-]?sugar|lipid[_-]?profile"
+               r"|triglycerides|ldl|hdl|vldl"
+               r"|sodium[_-]?level|potassium[_-]?level"
+               r"|calcium[_-]?level|magnesium[_-]?level"
+               r"|phosphate|chloride|bicarbonate|albumin"
+               r"|globulin|protein[_-]?level|sgpt|sgot|alp"
+               r"|ggt|amylase|lipase|troponin|ck[_-]?mb"
+               r"|d[_-]?dimer|procalcitonin|lactate"
+               r"|blood[_-]?culture|urine[_-]?culture"
+               r"|stool[_-]?test|semen[_-]?volume"
+               r"|sperm[_-]?motility|sperm[_-]?morphology"
+               r"|amh|lh[_-]?level|fsh[_-]?level|estradiol"
+               r"|dhea|insulin[_-]?level|c[_-]?peptide"
+               r"|cortisol[_-]?level|acth|renin|aldosterone"
+               r"|growth[_-]?hormone|igf1|prolactin[_-]?level"
+               r"|parathyroid|calcitonin|bone[_-]?density"
+               r"|dexa[_-]?scan|audiometry|spirometry"
+               r"|bronchoscopy|angiography|echocardiogram"
+               r"|holter[_-]?monitor|stress[_-]?test"
+               r"|treadmill[_-]?test|pulmonary[_-]?function"
+               r"|nerve[_-]?conduction|emg[_-]?test"
+               r"|eeg[_-]?report|pet[_-]?scan|bone[_-]?scan"
+               r"|mammography[_-]?result|pap[_-]?result"
+               r"|hpv[_-]?result|hiv[_-]?result|hbsag"
+               r"|anti[_-]?hcv|vdrl|widal[_-]?test"
+               r"|dengue[_-]?ns1|malaria[_-]?antigen"
+               r"|covid[_-]?antigen|rtpcr[_-]?result"
+               r"|gene[_-]?panel|brca[_-]?result"
+               r"|carrier[_-]?screen|newborn[_-]?screen"
+               r"|hearing[_-]?screen|vision[_-]?screen"
+               r"|dental[_-]?record|orthodontic|periodontal"
+               r"|implant[_-]?record|root[_-]?canal"
+               r"|crown[_-]?record|bridge[_-]?record"
+               r"|denture[_-]?record|cataract[_-]?surgery"
+               r"|lasik[_-]?record|retina[_-]?exam"
+               r"|optic[_-]?nerve|intraocular[_-]?pressure"
+               r"|visual[_-]?field|audiogram|tympanometry"
+               r"|tax[_-]?refund|refund[_-]?amount"
+               r"|cashback[_-]?amount|reward[_-]?points"
+               r"|loyalty[_-]?points|gift[_-]?balance"
+               r"|store[_-]?credit|account[_-]?status"
+               r"|kyc[_-]?status|kyc[_-]?level|risk[_-]?score"
+               r"|risk[_-]?rating|credit[_-]?utilization"
+               r"|debt[_-]?ratio|income[_-]?ratio"
+               r"|expense[_-]?ratio|savings[_-]?rate"
+               r"|investment[_-]?return|portfolio[_-]?value"
+               r"|asset[_-]?value|liability[_-]?value"
+               r"|net[_-]?income|gross[_-]?income"
+               r"|taxable[_-]?income|deduction[_-]?amount"
+               r"|exemption[_-]?amount|rebate[_-]?amount"
+               r"|subsidy[_-]?amount|grant[_-]?amount"
+               r"|scholarship[_-]?value|stipend[_-]?amount"
+               r"|honorarium|royalty[_-]?amount"
+               r"|commission[_-]?amount|brokerage[_-]?amount"
+               r"|stamp[_-]?duty|registration[_-]?fee"
+               r"|processing[_-]?fee|late[_-]?fee"
+               r"|penalty[_-]?amount|interest[_-]?amount"
+               r"|principal[_-]?amount|outstanding[_-]?amount"
+               r"|overdue[_-]?amount|minimum[_-]?due"
+               r"|total[_-]?due|credit[_-]?used"
+               r"|credit[_-]?available|cash[_-]?limit"
+               r"|atm[_-]?limit|pos[_-]?limit|online[_-]?limit"
+               r"|daily[_-]?limit|monthly[_-]?limit"
+               r"|transaction[_-]?limit|transfer[_-]?limit"
+               r"|beneficiary[_-]?limit|payee[_-]?limit"
+               # RAZ judge: fresh health query secrets rode
+               # verbatim like payee_limit.
+               r"|systolic|diastolic|waist|circumference"
+               r"|height[_-]?cm|weight[_-]?kg|body[_-]?fat"
+               r"|muscle[_-]?mass|bone[_-]?mass"
+               r"|water[_-]?percent|visceral[_-]?fat"
+               r"|basal[_-]?metabolic|heart[_-]?variability"
+               r"|sleep[_-]?score|step[_-]?count"
+               r"|calories[_-]?burned|distance[_-]?walked"
+               r"|floors[_-]?climbed|active[_-]?minutes"
+               r"|resting[_-]?heart|max[_-]?heart|vo2[_-]?max"
+               r"|respiratory[_-]?oxygen|glucose[_-]?fasting"
+               r"|glucose[_-]?postprandial"
+               r"|cholesterol[_-]?total|uric[_-]?acid"
+               r"|platelet[_-]?count|hemoglobin[_-]?level"
+               r"|hematocrit|folate|calcium[_-]?serum"
+               r"|phosphorus|zinc[_-]?level|copper[_-]?level"
+               r"|lead[_-]?level|mercury[_-]?level"
+               r"|arsenic[_-]?level|cadmium[_-]?level"
                r"))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
@@ -1026,16 +1115,32 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             # fetch/axios call name their destination; prose
             # mentioning an address stays ordinary (whole
             # value only).
+            # RAZ-C: script/fetch spellings (window.location=,
+            # location.replace(), $.get(), WebSocket,
+            # sendBeacon, Refresh:, curl/wget) name their
+            # destination like fetch does; prose stays ordinary.
             labelled = re.fullmatch(
                 r"(?i)(?:href|src|action|location|url|"
-                r"destination)\s*[:=]\s*(\S+)", text) \
+                r"destination|window\.location|location\.href|"
+                r"form\.action|img\.src|a\.href)"
+                r"\s*[:=]\s*['\"]?(\S+?)['\"]?", text) \
+                or re.fullmatch(
+                    r"(?i)refresh\s*:\s*\d+\s*;\s*url=(\S+)",
+                    text) \
                 or re.fullmatch(
                     r"(?i)(?:fetch|axios\.(?:get|post)|"
-                    r"requests\.get|httpx\.get)\(\s*"
+                    r"requests\.get|httpx\.get|"
+                    r"location\.(?:replace|assign)|window\.open|"
+                    r"redirect|navigate|\$\.(?:ajax|get|post)|"
+                    r"new\s+WebSocket|EventSource|"
+                    r"navigator\.sendBeacon|"
+                    r"urllib\.request\.urlopen)\(\s*"
                     r"['\"]([^'\"]+)['\"]\s*\)", text) \
                 or re.fullmatch(
                     r"(?i)(?:fetch|axios\.(?:get|post))\("
-                    r"\s*(\S+?)\s*\)", text)
+                    r"\s*(\S+?)\s*\)", text) \
+                or re.fullmatch(
+                    r"(?i)(?:curl|wget)\s+(\S+)", text)
             if labelled:
                 text = labelled.group(1).strip()
                 continue
@@ -1514,7 +1619,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # page/path/route/go/proxy/fallback stay
                 # ambiguous/internal, RAX judge).
                 r"[A-Za-z][A-Za-z0-9]*"
-                r"(?:[_-](?:url|uri|href|endpoint)|Url|URI)"
+                # RAZ-C: *_path/-path/Path landings likewise
+                # (bare path= stays ambiguous/internal).
+                r"(?:[_-](?:url|uri|href|endpoint|path)"
+                r"|Url|URI|Path)"
                 r"|returnTo|"
                 # RAY judge: jump_to and bare notify/ping/
                 # whatsapp/telegram/signal/discord/slack/
@@ -1796,16 +1904,33 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 for _ in range(4):
                     # RAY-C: labelled/fetch spellings read
                     # as the address they name.
+                    # RAZ-C: script/fetch spellings read as
+                    # the address they name (see above).
                     labelled = re.fullmatch(
                         r"(?i)(?:href|src|action|location|"
-                        r"url|destination)\s*[:=]\s*(\S+)",
+                        r"url|destination|window\.location|"
+                        r"location\.href|form\.action|"
+                        r"img\.src|a\.href)"
+                        r"\s*[:=]\s*['\"]?(\S+?)['\"]?",
                         cleaned) or re.fullmatch(
+                            r"(?i)refresh\s*:\s*\d+\s*;"
+                            r"\s*url=(\S+)", cleaned) \
+                        or re.fullmatch(
                             r"(?i)(?:fetch|axios\.(?:get|post)"
-                            r"|requests\.get|httpx\.get)\(\s*"
+                            r"|requests\.get|httpx\.get|"
+                            r"location\.(?:replace|assign)|"
+                            r"window\.open|redirect|navigate|"
+                            r"\$\.(?:ajax|get|post)|"
+                            r"new\s+WebSocket|EventSource|"
+                            r"navigator\.sendBeacon|"
+                            r"urllib\.request\.urlopen)\(\s*"
                             r"['\"]([^'\"]+)['\"]\s*\)",
                             cleaned) or re.fullmatch(
                             r"(?i)(?:fetch|axios\.(?:get|post))"
-                            r"\(\s*(\S+?)\s*\)", cleaned)
+                            r"\(\s*(\S+?)\s*\)", cleaned) \
+                        or re.fullmatch(
+                            r"(?i)(?:curl|wget)\s+(\S+)",
+                            cleaned)
                     if labelled:
                         cleaned = labelled.group(1).strip()
                         continue
@@ -2181,16 +2306,33 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                         "udemy.com", "edx.org",
                         "duolingo.com", "wikipedia.org",
                         "openstreetmap.org", "komoot.com",
-                        "geocaching.com"):
+                        "geocaching.com",
+                        # RAZ-C: user/package hosts name the
+                        # segment after their known prefix.
+                        "upwork.com", "freelancer.com",
+                        "crunchbase.com", "indeed.com"):
                     _parts = [q for q in
                               parsed.path.strip("/")
                               .split("/") if q]
-                    if len(_parts) > 1 and _parts[0].lower() \
+                    if len(_parts) > 2 and \
+                            _parts[0].lower() == "users" and \
+                            _parts[1].lower() == "show":
+                        # RAZ-C: users/show/<user> names the
+                        # user, not the "show" segment.
+                        _special = (f"{host}/users/show/"
+                                    f"{_parts[2]}")
+                    elif len(_parts) > 1 and _parts[0].lower() \
                             in ("u", "users", "profiles",
                                 "profile", "user", "member",
                                 "@", "p", "in", "company",
                                 "file", "design", "package",
-                                "project"):
+                                "project",
+                                # RAZ-C: projects/gems/crates/
+                                # packages/r/freelancers/
+                                # organization/cmp prefixes.
+                                "projects", "gems", "crates",
+                                "packages", "r", "freelancers",
+                                "organization", "cmp"):
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
                     elif len(_parts) > 1 and \
@@ -2249,7 +2391,21 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               "dailymotion.com", "zomato.com",
                               "cal.com", "meetup.com",
                               "luma.com", "unsplash.com",
-                              "pexels.com", "gamejolt.com"):
+                              "pexels.com", "gamejolt.com",
+                              # RAZ-C: user/team hosts name
+                              # their first segment too.
+                              "fiverr.com",
+                              "peopleperhour.com",
+                              "toptal.com", "linear.app",
+                              # RAZ judge: user hosts name
+                              # their first segment too.
+                              "rottentomatoes.com",
+                              "crunchyroll.com",
+                              "slideshare.net", "scribd.com",
+                              "academia.edu", "orcid.org",
+                              "justdial.com", "indiamart.com",
+                              "tradeindia.com", "meesho.com",
+                              "flipkart.com", "myntra.com"):
                     # RAW judge: the user is the recipient
                     # judged, not only the host.
                     _chan = parsed.path.strip("/").split("/")[0]
@@ -2272,7 +2428,15 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               # RAX judge: add/profile/shop
                               # rooms too.
                               "snapchat.com", "bsky.app",
-                              "etsy.com"):
+                              "etsy.com",
+                              # RAZ judge: prefix/user hosts
+                              # name their second segment.
+                              "angel.co", "wellfound.com",
+                              "imdb.com", "myanimelist.net",
+                              "anilist.co", "bitchute.com",
+                              "researchgate.net",
+                              "librarything.com",
+                              "mapmyrun.com", "yelp.com"):
                     # RAW judge: r/<sub> and user/<user>
                     # name the room/person judged.
                     _parts = [p for p in
@@ -2287,9 +2451,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                             "team", "u", "artists", "athletes",
                             "photos", "id", "c", "people",
                             "usr", "o", "members", "p",
-                            "channels", "users"):
+                            "channels", "users", "channel",
+                            "user_details"):  # RAZ judge
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
+                    elif _bare_host == "genius.com" and _parts:
+                        # RAZ judge: genius.com/<user> names
+                        # the user (artists/<user> above).
+                        _special = f"{host}/{_parts[0]}"
                 elif _bare_host in ("linkedin.com",
                               "quora.com", "figma.com",
                               "canva.com", "npmjs.com",

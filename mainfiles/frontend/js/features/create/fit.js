@@ -607,12 +607,28 @@ export function renderModelFitSection(container) {
       return;
     }
     if (deleting) {
+      // RAZ-D: guard before the confirm — a double-click
+      // opened two delete confirms and could delete twice;
+      // and a name changed while deciding deleted the
+      // earlier model unnamed.
+      modelAction = { model };
+      syncActions();
       const approvedDelete = await showConfirmDialog({
         title: `Delete the installed Ollama model ${model}?`,
         message: 'This model will be permanently removed from Ollama.',
         confirmLabel: 'Delete',
       });
-      if (!approvedDelete) return;
+      if (!approvedDelete) {
+        modelAction = null;
+        syncActions();
+        return;
+      }
+      if (ollamaModel.value.trim() !== model) {
+        modelAction = null;
+        syncActions();
+        ollamaStatus.textContent = `The model name changed while you were deciding, so the earlier model ${model} was not deleted. Press Delete again for the name now in the box.`;
+        return;
+      }
     }
     modelAction = { model };
     syncActions();

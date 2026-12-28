@@ -1178,6 +1178,12 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                     and "@" in parts[1] \
                     and " " not in parts[1]:
                 pass
+            elif len(parts) == 2 and "@" in parts[0] \
+                    and " " not in parts[0] \
+                    and "@" not in parts[1]:
+                # RAZ judge: "friend@… ; Friend" trailing
+                # name, not a two-person list.
+                pass
             elif len(parts) > 1 and all(parts):
                 expanded.extend(parts)
                 continue
@@ -1233,6 +1239,12 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # RAY judge: "Eighth <eighth@…> [work]" square
             # note after the shown address too.
             value = re.sub(r">\s*\[[^\[\]]*\]$", ">", value)
+            # RAZ-E: "Friend <friend@…> {work}" / "- work"
+            # / "| work" notes after the shown address
+            # too.
+            value = re.sub(r">\s*\{[^{}]*\}$", ">", value)
+            value = re.sub(r">\s*[-|]\s+[^<>]*$", ">",
+                           value)
             shown = re.fullmatch(
                 r"[^<>]*<([^<>]+)>", value)
             if shown:
@@ -1290,13 +1302,21 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # RAY-E: "Friend; friend@…" / "Friend #
             # friend@…" name marks beside the separators.
             named = re.fullmatch(
-                r"[^@<>]+?(?:\s+[-|=/~#\\*\u2022\u2014\u2013]\s+|;\s+|,\s+)(\S+@\S+)",  # RAW/RAX/RAY judge name sep
+                r"[^@<>]+?(?:\s+[-|=/~#+^\\*\u2022\u2014\u2013]\s+|;\s+|,\s+)(\S+@\S+)",  # RAW/RAX/RAY/RAZ judge name sep
                 value)
             if named:
                 value = named.group(1)
             named = re.fullmatch(
                 r"[^@<>]+?\s*[\u2014\u2013]\s*(\S+@\S+)",
                 value)
+            if named:
+                value = named.group(1)
+            # RAZ-E: "Friend (work) friend@…" / "{work}" /
+            # "[work]" — a bracket note between the name
+            # and the shown address is that recipient.
+            named = re.fullmatch(
+                r"[^@<>]+?\s+(?:\([^()]*\)|\{[^{}]*\}"
+                r"|\[[^\[\]]*\])\s+(\S+@\S+)", value)
             if named:
                 value = named.group(1)
             # RAX-E: a {curly}/«guillemet»/smart-quoted name
@@ -1306,7 +1326,8 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"(?:\([^()]*\)|\[[^\[\]]*\]|\{[^{}]*\}"
                 r"|\u00ab[^\u00ab\u00bb]*\u00bb"
                 r"|\u201c[^\u201c\u201d]*\u201d"
-                r"|\u2018[^\u2018\u2019]*\u2019)"
+                r"|\u2018[^\u2018\u2019]*\u2019"
+                r"|\u2039[^\u2039\u203a]*\u203a)"  # RAZ-E
                 r"\s*(\S+@\S+)",
                 value)
             if named:
@@ -1324,6 +1345,29 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 value = named.group(1)
             named = re.fullmatch(
                 r"(\S+@\S+)\s+-\s+[^@<>]+", value)
+            if named:
+                value = named.group(1)
+            # RAZ-E: "friend@… «Friend»" / "“Friend”" /
+            # "— Friend" / "| Friend" trailing names are
+            # that recipient ("friend@… / Friend" stays
+            # refused — slash pin).
+            named = re.fullmatch(
+                r"(\S+@\S+)\s*(?:\u00ab[^\u00ab\u00bb]*\u00bb"
+                r"|\u201c[^\u201c\u201d]*\u201d"
+                r"|\u2018[^\u2018\u2019]*\u2019"
+                r"|\u2039[^\u2039\u203a]*\u203a)", value)
+            if named:
+                value = named.group(1)
+            named = re.fullmatch(
+                r"(\S+@\S+)\s+[\u2014\u2013|]\s+[^@<>]+",
+                value)
+            if named:
+                value = named.group(1)
+            # RAZ judge: "friend@… ~ Friend" / "= Friend" /
+            # ": Friend" / "; Friend" trailing names too
+            # ("friend@… / Friend" stays refused).
+            named = re.fullmatch(
+                r"(\S+@\S+)\s+[~=;:]\s+[^@<>]+", value)
             if named:
                 value = named.group(1)
             # RAV-E: a numbered list line ("1. a@x"), a
@@ -1362,7 +1406,22 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 # literally as wrong addresses too.
                 r"|\u2770(\S+@\S+)\u2771"
                 r"|\u2772(\S+@\S+)\u2773"
-                r"|\u27e8(\S+@\S+)\u27e9)", value)
+                r"|\u27e8(\S+@\S+)\u27e9"
+                # RAZ-E: math bracket wraps stored
+                # literally as wrong addresses too.
+                r"|\u2983(\S+@\S+)\u2984"
+                r"|\u2985(\S+@\S+)\u2986"
+                r"|\u2987(\S+@\S+)\u2988"
+                r"|\u2989(\S+@\S+)\u298a"
+                # RAZ judge: fullwidth/small/halfwidth
+                # wraps stored literally as wrong addresses.
+                r"|\uff08(\S+@\S+)\uff09"
+                r"|\uff3b(\S+@\S+)\uff3d"
+                r"|\uff5b(\S+@\S+)\uff5d"
+                r"|\ufe59(\S+@\S+)\ufe5a"
+                r"|\ufe5b(\S+@\S+)\ufe5c"
+                r"|\ufe5d(\S+@\S+)\ufe5e"
+                r"|\uff62(\S+@\S+)\uff63)", value)
             if smart:
                 value = next(g for g in smart.groups() if g)
             bracketed = re.fullmatch(
@@ -1405,7 +1464,10 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                    "\u3010\u3011\u301a\u301b\u3018\u3019"
                    "\u276e\u276f\u27e6\u27e7"
                    "\u27ea\u27eb\u2770\u2771"
-                   "\u2772\u2773\u27e8\u27e9"):
+                   "\u2772\u2773\u27e8\u27e9"
+                   "\uff08\uff09\uff3b\uff3d\uff5b\uff5d"
+                   "\ufe59\ufe5a\ufe5b\ufe5c\ufe5d\ufe5e"
+                   "\uff62\uff63"):
                 raise EmailError(
                     f"A valid {label} email address is "
                     "required")
