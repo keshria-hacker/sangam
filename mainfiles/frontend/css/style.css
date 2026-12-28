@@ -565,8 +565,9 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.85; 
 }
 .icon-btn:hover{background:var(--bg-hover); color:var(--text-primary);}
 .icon-btn:active{transform:scale(.92); color:var(--text-primary);}
-/* RAN-F: .7 put disabled icon words at 3.29:1 light. */
-.icon-btn:disabled{opacity:.85; cursor:not-allowed; transform:none;}
+/* RAN-F: .7 put disabled icon words at 3.29:1 light.
+   RAV-F: .85 still fell to 4.15:1 light on elevated-2. */
+.icon-btn:disabled{opacity:.9; cursor:not-allowed; transform:none;}
 .icon-btn.ghost:hover{background:var(--bg-hover);}
 .icon-btn.ghost:active{background:var(--bg-active);}
 
@@ -683,7 +684,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 }
 .sidebar-search-filter:hover{background:var(--bg-hover); color:var(--text-primary);}
 .sidebar-search-filter:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
-.sidebar-search-filter:disabled{opacity:.85; cursor:not-allowed;}
+.sidebar-search-filter:disabled{opacity:.9; /* RAV-F: AA on elevated-2 */ cursor:not-allowed;}
 .sidebar-search-filter.has-filters{color:var(--accent-text); border-color:var(--accent);}
 .sidebar-search-filter-count{
   background:var(--accent); color:var(--on-accent); font-size:var(--text-label); font-weight:700;
@@ -920,28 +921,6 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .message-labels{display:flex; flex-wrap:wrap; gap:var(--space-2); margin-block:var(--space-3); color:var(--text-secondary);}
 .message-labels span{border:1px solid var(--border-soft); border-radius:var(--radius-12); padding:var(--space-px) var(--space-3); font-size:var(--text-xs);}
 .chat-compare-bar[hidden], .chat-compare-dialog [hidden]{display:none;}
-.chat-compare-dialog{
-  width:min(900px, calc(100% - 24px)); max-height:calc(100dvh - 24px); overflow:auto;
-  border:1px solid var(--border); border-radius:var(--radius-lg); padding:var(--space-9);
-  background:var(--surface-panel); color:var(--text-primary);
-}
-.chat-compare-dialog::backdrop{background:rgba(0,0,0,.55);}
-.chat-compare-dialog header,.chat-compare-controls{display:flex; gap:var(--space-6); flex-wrap:wrap; align-items:center; margin-block-end:var(--space-6);}
-.chat-compare-dialog header{justify-content:space-between;}
-.chat-compare-controls label{display:flex; align-items:center; gap:var(--space-4);}
-.chat-compare-controls select{width:min(320px,70vw); min-height:40px; font-size:var(--text-sm); border:1px solid var(--border);}
-.chat-compare-grid{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-6); margin-block-start:var(--space-6);}
-.chat-compare-grid section{min-width:0; border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--space-6);}
-.chat-compare-grid ol{position:relative; max-height:54vh; overflow:auto; margin:var(--space-4) 0 0; padding-inline-start:var(--space-14);}
-.chat-compare-grid li{padding:var(--space-4); margin-block-end:var(--space-2); overflow-wrap:anywhere;}
-.chat-compare-grid li[data-first-difference]{background:var(--bg-hover); border-inline-start:2px solid var(--accent);}
-.chat-compare-grid li p{white-space:pre-wrap;}
-.chat-compare-metadata{margin-block-start:var(--space-3);}
-.chat-compare-evidence{display:grid; gap:var(--space-4); margin-block:var(--space-4); min-inline-size:0;}
-.chat-compare-evidence details{border:1px solid var(--border); border-radius:var(--radius-sm); padding:var(--space-4);}
-.chat-compare-evidence summary{cursor:pointer;}
-.chat-compare-evidence pre{max-block-size:18rem; overflow:auto; margin-block:var(--space-4);}
-.chat-compare-evidence [role="status"]{margin-block:var(--space-4);}
 .chat-file-actions{display:flex; flex-wrap:wrap; gap:var(--space-3); margin-block-start:var(--space-3);}
 .chat-file-actions .msg-action-btn,.media-item>.msg-action-btn{overflow-wrap:anywhere; text-align:start;}
 /* P1 escalation chip (SG-0469/SG-0470): one-tap offer under a reply the
@@ -978,10 +957,6 @@ server auto-selected for the Code path or the artifact workspace. */
 .chat-attachment-download{display:table; margin-top:var(--space-4);}
 .chat-attachment-view [data-attachment-retry]{justify-self:start;}
 .chat-attachment-view pre{margin:0; padding:var(--space-6); border:1px solid var(--border); border-radius:var(--radius-sm);}
-@media (max-width:680px){
-  .chat-compare-grid{grid-template-columns:1fr;}
-  .chat-compare-grid ol{max-height:34vh;}
-}
 .chat-view.hidden{display:none;}
 .tool-split-close{position:absolute; top:var(--space-4); right:var(--space-4); z-index:var(--z-raised-2); box-shadow:var(--shadow-2);}
 .tool-view-body{flex:1; overflow-y:auto; padding:var(--space-10); min-height:0; scroll-padding-top:var(--space-6);}
@@ -1031,6 +1006,10 @@ server auto-selected for the Code path or the artifact workspace. */
 .model-selector-btn .status-dot.online{background:var(--success);}
 .model-selector-btn .status-dot.local{background:var(--warning);}
 .model-selector-btn .status-dot.offline{background:var(--text-tertiary);}
+/* RAV-F: online/local/offline by shape, not tint alone, eager
+   at first paint (filled circle / square / hollow ring). */
+:root[data-colour-vision] .status-dot.local{border-radius:2px;}
+:root[data-colour-vision] .status-dot.offline{background:transparent;border:1.5px solid var(--text-tertiary);}
 
 .model-selector-btn .reasoning-effort{
   display:inline-flex; align-items:center; gap:var(--space-2); margin-left:var(--space-2);
@@ -1373,12 +1352,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .project-plan-lists li span{margin-inline-start:var(--space-4); color:var(--text-secondary);}
 [data-plan-editor] label{display:block; margin-block:var(--space-4);}
 [data-plan-editor] .provider-key-input{display:block; width:100%; max-width:440px;}
-.project-source-settings-dialog form{display:grid; justify-content:stretch; gap:var(--space-4);}
-.project-source-settings-dialog [data-source-name]{overflow-wrap:anywhere;}
 .artifact-share-dialog [hidden]{display:none;}
-.artifact-share-dialog [data-artifact-title]{overflow-wrap:anywhere;}
-.artifact-share-dialog input{display:block; width:100%;}
-.artifact-share-dialog .dialog-actions{display:flex; flex-wrap:wrap; justify-content:flex-end; gap:var(--space-4);}
 
 .assistant-response .table-scroll table, .msg-reasoning-content .table-scroll table { min-width: 100%; }
 .assistant-response .table-scroll, .msg-reasoning-content .table-scroll{max-width:100%; overflow-x:auto;}
@@ -1417,7 +1391,6 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 .citation-item:focus{outline:2px solid var(--focus-ring);}
 /* P4-G1 (G-08): jump-to-passage viewer — the cited chunk highlighted
    inside its neighbouring context, existing accent token only. */
-.citation-passage-dialog .passage-view mark{background:color-mix(in srgb, var(--accent) 28%, transparent); color:inherit; border-radius:var(--radius-xs); padding:0 var(--space-1);}
 .citation-passage-btn{flex:0 0 auto;}
 /* P4-G1 (G-17): offline boundary line in the composer — one plain
    line, secondary text, no banner chrome. */
@@ -2557,8 +2530,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
    tool-tab surface, never the first screen. */
 /* RAJ-F: command palette + shortcuts CSS moved to
    surfaces.css (opens only after sign-in). */
-.chat-budget-dialog ul{padding-inline-start:1.5em; margin-block:var(--space-6);}
-.chat-budget-dialog li+li{margin-top:var(--space-3);}
 .loading{display:flex; align-items:center; justify-content:center; height:200px; color:var(--text-tertiary);}
 /* ---------- Auth ---------- */
 .auth-loading{display:flex;flex-direction:column;align-items:center;gap:var(--space-8);padding:var(--space-24) var(--space-16);text-align:center;}
@@ -2897,15 +2868,10 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .setup-paths .setup-path { width: 100%; text-align: left; }
 .setup-step-actions { display: flex; gap: var(--space-4); margin-top: var(--space-6); flex-wrap: wrap; }
 .setup-skip { margin-top: var(--space-7); }
-.slash-menu { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; max-height: 280px; overflow-y: auto; background: var(--bg-elevated); border: 1px solid var(--border); border-radius:var(--radius-10); box-shadow: var(--shadow-2); z-index:var(--z-dropdown); padding: var(--space-3); }
+/* RAV-F: slash/trigger menus, approval strip, profile popup,
+   notebook source picker and chat dialogs moved to
+   surfaces.css (interaction-only); hidden guards stay eager. */
 .slash-menu.hidden { display: none; }
-.slash-item { display: flex; justify-content: space-between; align-items: center; gap: var(--space-6); width: 100%; text-align: left; background: none; border: none; border-radius:var(--radius-sm); padding: var(--space-4) var(--space-5); cursor: pointer; color: var(--text-primary); }
-.slash-item.active { background: var(--bg-hover); }
-.slash-item span { display: flex; flex-direction: column; }
-.slash-item small { color: var(--text-tertiary); font-size: var(--text-meta); }
-.slash-item-label { font-size: var(--text-meta); color: var(--text-tertiary); flex-shrink: 0; }
-.slash-item[aria-disabled="true"]{cursor:default; color:var(--text-secondary);}
-.slash-hint { font-size: var(--text-xs); color: var(--text-tertiary); padding: var(--space-3) var(--space-5) var(--space-1); }
 
 /* ---------- UI-simplify Batch A ---------- */
 
@@ -2934,20 +2900,10 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 
 
 /* Approval strip + plan pill (P3-72). Token-based only. */
-.approval-strip{display:flex; gap:var(--space-4); align-items:flex-start; padding:var(--space-3) var(--space-6); background:var(--bg-secondary); border-bottom:1px solid var(--border-soft);}
 .approval-strip[hidden]{display:none;}
-.approval-strip-list{display:flex; flex-direction:column; gap:var(--space-3); flex:1; min-width:0;}
-.approval-strip-item{display:flex; gap:var(--space-4); align-items:flex-start; justify-content:space-between; flex-wrap:wrap;}
-.approval-strip-main{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
 /* REQ-LAWS: long argument previews must wrap, and the fixed sidebar
    toggle (top:56px when closed) sat on top of the strip's first
    words — reserve its lane while the sidebar is closed. */
-.approval-strip-main .settings-hint{overflow-wrap:anywhere; margin:0;}
-.app-shell.sidebar-closed .approval-strip{padding-left:calc(var(--space-24) + var(--space-4));}
-.approval-strip-actions{display:flex; gap:var(--space-2); flex-wrap:wrap;}
-.approval-question{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3); margin:var(--space-2) 0 0; display:flex; flex-direction:column; gap:var(--space-2);}
-.approval-option{display:flex; gap:var(--space-2); align-items:center;}
-.approval-strip-pill{display:flex; gap:var(--space-2); flex-wrap:wrap;}
 /* P47-TELLING: same calm strip family; 44px touch targets on phones. */
 .telling-strip .btn-sm{min-height:44px;}
 @media (max-width:760px){
@@ -2958,9 +2914,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 /* P4-G3: quota pills take one scrolling row on small screens — wrapping
    ate ~25% of a 390px viewport. Approvals (separate list) unaffected. */
 @media (max-width:760px){
-  .approval-strip{padding:var(--space-2) var(--space-4);}
-  .approval-strip-pill{flex-wrap:nowrap; overflow-x:auto; max-width:100%; scrollbar-width:none;}
-  .approval-strip-pill::-webkit-scrollbar{display:none;}
   .plan-pill{white-space:nowrap; flex:0 0 auto;}
 }
 
@@ -3158,10 +3111,6 @@ body[data-pref-chat-background^="god-"] .chat-view::before{background-image:line
 .chat-hover-preview{position:fixed;z-index:var(--z-hover);max-width:340px;padding:var(--space-5) var(--space-6);border-radius:var(--radius-10);background:var(--bg-elevated);border:1px solid var(--border);box-shadow:var(--shadow-2);font-size:var(--text-meta);pointer-events:none;}
 .floating-quick-actions{position:fixed;z-index:var(--z-quick-actions);display:flex;gap:var(--space-2);padding:var(--space-2);border-radius:var(--radius-10);background:var(--bg-elevated);border:1px solid var(--border);box-shadow:var(--shadow-2);}
 .floating-quick-actions button{background:none;border:none;color:var(--text-primary);cursor:pointer;padding:var(--space-3) var(--space-5);border-radius:var(--radius-xs);font-size:var(--text-meta);}
-.trigger-menu{position:absolute;bottom:100%;left:0;right:0;max-height:280px;overflow:auto;z-index:var(--z-trigger);background:var(--bg-elevated);border:1px solid var(--border);border-radius:var(--radius-12);padding:var(--space-3);box-shadow:var(--shadow-2);}
-.trigger-menu .slash-item{display:flex;justify-content:space-between;width:100%;text-align:left;background:none;border:none;color:var(--text-primary);padding:var(--space-4) var(--space-5);border-radius:var(--radius-sm);cursor:pointer;}
-.trigger-menu .slash-item.active{background:var(--bg-hover);}
-.trigger-menu small{display:block;color:var(--text-tertiary);}
 
 .search-overlay-row{display:flex;gap:var(--space-4);align-items:center;}
 .search-overlay-row .provider-key-input{flex:1;}
@@ -3196,19 +3145,6 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 .msg-version-label{font-size:var(--text-meta);color:var(--text-tertiary);}
 .msg-edited{font-size:var(--text-meta);color:var(--text-tertiary);}
 .msg-avatar-photo{width:100%;height:100%;object-fit:cover;border-radius:var(--radius-sm);}
-.chat-panel-dialog{max-width:680px;width:94vw;max-height:88vh;overflow:auto;text-align:left;}
-.chat-panel-dialog label{display:block;margin:var(--space-4) 0;}
-.chat-panel-dialog textarea{width:100%;box-sizing:border-box;}
-.chat-panel-actions{display:flex;gap:var(--space-3);justify-content:flex-end;margin-top:var(--space-5);flex-wrap:wrap;}
-.chat-panel-answer{border:1px solid var(--border);border-radius:var(--radius-sm);padding:var(--space-4) var(--space-5);margin:var(--space-4) 0;overflow:auto;}
-.chat-panel-models{display:flex;flex-wrap:wrap;gap:var(--space-3) var(--space-5);border:1px solid var(--border);border-radius:var(--radius-sm);padding:var(--space-4);}
-.chat-overview-cards{list-style:none;margin:var(--space-4) 0;padding:0;display:grid;gap:var(--space-3);}
-.chat-overview-card{border:1px solid var(--border);border-radius:var(--radius-sm);padding:var(--space-4) var(--space-5);}
-.chat-overview-card p{margin:var(--space-2) 0;color:var(--text-secondary);}
-.chat-overview-card [aria-pressed="true"]{border-color:var(--accent);color:var(--accent-text);}
-.chat-panel-tabs{display:flex;gap:var(--space-2);flex-wrap:wrap;margin:var(--space-4) 0 var(--space-2);}
-.chat-panel-tabs [role="tab"]{background:var(--bg-elevated);border:1px solid var(--border);color:var(--text-secondary);border-radius:var(--radius-xs);padding:var(--space-3) var(--space-5);cursor:pointer;min-height:36px;}
-.chat-panel-tabs [role="tab"][aria-selected="true"]{color:var(--text-primary);border-color:var(--accent);}
 .citation-paragraph-row{display:flex;gap:var(--space-4);align-items:flex-start;justify-content:space-between;border-bottom:1px solid var(--border);padding:var(--space-3) 0;}
 .citation-paragraph-row p{margin:0;flex:1;}
 .code-run-output{white-space:pre-wrap;border-top:1px solid var(--border);padding:var(--space-4);margin:0;font-size:var(--text-meta);}
@@ -4337,8 +4273,6 @@ body[data-code-theme="github-dark"]{
 .sg-field-error{display:block;flex:1 1 100%;color:var(--danger);
   font-size:var(--text-sm);line-height:1.4;margin-top:var(--space-2);}
 /* FIX10-UI */
-.nb-source-picker{border:1px solid var(--border);border-radius:var(--radius-sm);
-  padding:var(--space-6);margin-bottom:var(--space-5);background:var(--bg-surface);}
 body[data-code-theme] .code-block{color:var(--hljs-color);}
 
 /* FIX11-UI: non-text contrast (WCAG 1.4.11). Measured form-control
@@ -4543,9 +4477,6 @@ input[type="range"]{accent-color:var(--accent);}
 /* 6. Slash/trigger menus stretched the full 818px composer width with
    the label stranded at the far edge. A compact anchored menu, like
    Claude's, with the label beside the command. */
-.slash-menu,.trigger-menu{right:auto;width:min(560px,100%);max-height:320px;}
-.slash-item{padding:var(--space-3) var(--space-5);}
-.slash-item small{line-height:1.4;}
 
 /* 7. Attachment chip truncated the name at ~15 chars inside a 220px
    chip with dead space before the remove button. */
@@ -4617,12 +4548,6 @@ input[type="range"]{accent-color:var(--accent);}
 }
 
 /* 6. Sources panel grew the composer to 415px and its hint text overlapped the note-search input (settings-hint */
-.nb-source-picker{max-height:min(46dvh,420px);overflow:auto;
-  border-radius:var(--radius-md);padding:var(--space-7);}
-.nb-source-picker .settings-hint{margin-top:0;}
-.nb-source-picker [data-note-picker-search]{display:block;width:100%;
-  margin-bottom:var(--space-4);}
-.nb-source-picker [data-note-picker-list] .settings-hint{margin:0;}
 
 /* 7. Reference sizes for the small chrome: follow-up chips were
    21px, message actions 27px, code header a 49px band. */
@@ -4691,8 +4616,6 @@ input[type="range"]{accent-color:var(--accent);}
 .sidebar-footer{border-top:none;padding-top:var(--space-3);}
 .profile-section{margin-top:0;}
 /* Menus: one row rhythm everywhere (36px, 13px), radius 12px card. */
-.profile-popup{width:min(260px,calc(100vw - 20px));}
-.profile-popup-card{width:100%;}
 /* P51B100-C: menu rows keep the 44px coarse floor (this block's
    36px rhythm above otherwise wins over the earlier coarse rule). */
 @media (pointer:coarse){.tab-context-menu button{min-height:44px;}}
@@ -4825,15 +4748,6 @@ input[type="range"]{accent-color:var(--accent);}
 .auth-retry-btn{min-height:48px;padding:var(--space-6) var(--space-10);
   border-radius:var(--radius-10);font-size:var(--text-base);font-weight:600;}
 
-.profile-popup-card{padding:var(--space-4);border-radius:var(--radius-md);}
-.profile-popup-header{gap:var(--space-6);margin-bottom:var(--space-3);
-  padding:var(--space-5) var(--space-5) var(--space-6);}
-.profile-popup-header .profile-avatar{width:36px;height:36px;}
-.profile-popup-name{font-size:var(--text-body);}
-.profile-popup-email{font-size:var(--text-meta);}
-.profile-popup-item{min-height:40px;gap:var(--space-6);
-  padding:var(--space-4) var(--space-5);font-size:var(--text-sm);margin:0;}
-.profile-popup-divider{margin:var(--space-3) var(--space-5);}
 
 .pair-card-page [data-pair-body]{display:flex;flex-direction:column;}
 .pair-card-page .auth-field{margin-top:var(--space-10);}
@@ -4859,18 +4773,13 @@ input[type="range"]{accent-color:var(--accent);}
 
 /* FIX14-UI: premium reference-based placement (docs/planning/f */
 
-.profile-popup,.profile-popup-card{width:min(260px,calc(100vw - 20px));}
-.profile-popup-item{min-height:36px;}
 @media (pointer:coarse){.profile-popup-item{min-height:44px;}}
 /* Model name was 12px beside 13px More/Format in the same control row. One control size. (Composer text itself a */
 .composer-controls .model-selector-btn{font-size:var(--text-sm);}
 /* Slash/trigger menu: shared menu radius/type, viewport cap,
    scrolls inside itself. */
-.slash-menu,.trigger-menu{border-radius:var(--radius-md);
-  max-height:min(320px,calc(100dvh - 180px));}
 /* FIX27-A: fade only while more sits below (JS class). */
 
-.slash-item{font-size:var(--text-sm);line-height:1.45;min-height:40px;}
 /* Attachment chips sat 4px inside the composer's inner edge (file-chips inline padding) with an 8px radius and 1 */
 .file-chips{padding-inline:0;}
 .file-chip{border-radius:var(--radius-12);font-size:var(--text-sm);}
@@ -5055,10 +4964,6 @@ input[type="range"]{accent-color:var(--accent);}
   .tab-picker-search{border-radius:var(--radius-sm);}
   /* Status dot kept (FIX19 seam): it carries Key linked / local /
      not-linked per row; hiding it lost that meaning (smoke). */
-  .slash-menu .slash-item-label{display:none;}
-  .nb-source-picker select,.nb-source-picker .btn-sm,
-  .nb-source-picker [data-note-picker-search]{font-size:var(--text-sm);}
-  .nb-source-picker [data-note-picker-search]{min-height:36px;}
   #nbPickerDone{background:var(--accent);color:var(--on-accent);
     border-color:var(--accent);}
   .chat-compare-bar{border-bottom:1px solid var(--border-soft);
@@ -5094,10 +4999,6 @@ input[type="range"]{accent-color:var(--accent);}
     padding-inline-start:calc(var(--space-5) + var(--space-12));}
   .msg-more-menu .feedback-btn::after{content:attr(aria-label);}
 @media (min-width:641px){
-  .nb-source-picker{position:absolute;left:0;right:0;
-    bottom:calc(100% + 8px);z-index:var(--z-overlay-low);
-    margin-bottom:0;background:var(--surface-raised);
-    box-shadow:var(--shadow-3);}
   .sidebar-search{height:40px;}
   .sidebar-search input{min-height:0;}
   .sidebar-search-filter{height:32px;min-width:32px;}
@@ -5157,11 +5058,6 @@ input[type="range"]{accent-color:var(--accent);}
   .model-dropdown{width:min(360px,calc(100vw - 24px));}
   .model-option{padding-inline-end:var(--space-7);}
   .model-group-label{padding-top:var(--space-4);}
-  .slash-menu,.trigger-menu{width:min(440px,100%);}
-  .slash-item{min-height:44px;}
-  .slash-item>span:first-child{min-width:0;}
-  .slash-item small{white-space:nowrap;overflow:hidden;
-    text-overflow:ellipsis;}
   /* 5. Format bar a slim strip (44px coarse floor kept). */
   .format-bar{padding-block:var(--space-1);}
   /* 6. Quiet focus: AA border stays, 2px ring names focus. */
@@ -5198,17 +5094,9 @@ input[type="range"]{accent-color:var(--accent);}
     flex:0 0 auto;}
   .model-provider-filters button{min-height:32px;}
   /* 3. Budget dialog on the chosen type scale, one left edge. */
-  .chat-budget-dialog h3{font-size:var(--text-body);
-    margin:var(--space-7) 0 var(--space-3);}
-  .chat-budget-dialog p{margin:0 0 var(--space-4);}
-  .chat-budget-dialog ul{margin:0;padding-inline-start:var(--space-9);}
-  .chat-budget-dialog li{margin-bottom:var(--space-2);}
   /* 4. Floating panels share the composer outer edge (461/788 at
      1440px, not 462/786); sources inner text joins the 21px
      composer text axis. */
-  .nb-source-picker{left:-1px;right:-1px;
-    padding-inline:calc(var(--space-6) + var(--space-4));}
-  .slash-menu,.trigger-menu{left:-1px;}
   /* 5. Tune controls on the 36px control height, Reset readable. */
   .composer-more .composer-popover select{min-height:36px;}
   .composer-more .composer-popover .btn-sm{min-height:36px;
@@ -5219,8 +5107,6 @@ input[type="range"]{accent-color:var(--accent);}
 .shortcuts-grid{overflow-y:auto;min-height:0;}
 @media (min-width:641px){
   /* 1. Budget dialog: one footer row, Compact left, Close right. */
-  .chat-budget-dialog form{gap:var(--space-4);}
-  .chat-budget-dialog .chat-budget-compact{margin-right:auto;}
   /* 2. Message edit: hint quiet left, Cancel then Save (primary
      in the corner, like every dialog) on the edit-box edge,
      36px/13px control rhythm. */
@@ -5957,7 +5843,6 @@ body .composer-controls>[data-format-toggle].pill-control{min-height:36px}}
 .chat-group-export-btn{width:44px;height:44px;min-width:44px;min-height:44px}
 .sg-segment,.design-control .sg-segment{min-height:44px}
 .announcement-banner button{min-width:44px;min-height:44px}
-.chat-panel-tabs [role="tab"]{min-height:44px}
 .palette-modes button.btn-sm{min-height:44px}
 .composer-more .composer-popover .btn-sm{min-height:44px}
 .sp-custom-section .btn-sm{min-height:44px}
@@ -6001,8 +5886,6 @@ input[type="color"]{min-width:44px;min-height:44px}}
    switch label 40 wide). Last, coarse only. */
 @media (pointer:coarse){
 .new-chat-btn,.chat-find-dialog li button,
-.chat-compare-controls select,.slash-item,
-.nb-source-picker [data-note-picker-search]{min-height:44px}
 .chat-instructions-dialog :is(textarea,select,input[type="number"]),
 .chat-find-dialog :is(input[type="search"],select),
 .chat-history-filter-dialog :is(input:not([type="checkbox"]),select){min-height:44px}

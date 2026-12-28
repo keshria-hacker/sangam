@@ -165,5 +165,5 @@ def test_first_load_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 420_989, total  # RAU judge re-pin (sangam-username mirror eager) (budget 455,000, headroom 34,011 B)
+    assert total == 419_418, total  # RAV-F re-pin (dialog/menu CSS deferred) (budget 455,000, headroom 35,582 B)
     assert total <= 455_000

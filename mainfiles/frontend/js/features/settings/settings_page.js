@@ -807,6 +807,17 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'voice note shopping list lyrics song words'],
     ['QR code generator, coin toss & dice', 'There is no qr-code-generator, coin-toss or dice switch in Sangam — ask in chat for a random pick or a coin toss, and pairing your phone by QR code is in Devices & LAN access. This guide is in Data overview.',
       '[data-camera-guide]', 'qr code generator coin toss dice random pick'],
+    // RAV-F: everyday words that dead-ended; honest guides
+    // naming the real chat/Create/official home, no fake
+    // switch and no promise of filing, paying or live data.
+    ['Calculators — age, BMI, SIP, EMI & CGPA', 'There is no calculator switch in Sangam — just ask in chat with your numbers and Sangam will work it out with you, showing the steps. This guide is in Data overview.',
+      '[data-camera-guide]', 'age bmi sip emi cgpa calculator loan gst percentage salary attendance gpa fd'],
+    ['Birth, marriage certificate & rent agreement', 'There is no birth-certificate, marriage-certificate or rent-agreement switch in Sangam — ask in chat to draft or explain one, and the official certificate or registration itself stays with the official service. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'birth certificate marriage certificate rent agreement'],
+    ['Jobs, scholarship, admission & exam practice', 'There is no job-search, scholarship, admission, mock-test, typing-test or spoken-english switch in Sangam — ask in chat to practise, prepare a resume, or explain a topic, and applying itself stays on the official service. This guide is in Data overview.',
+      '[data-camera-guide]', 'job search scholarship admission mock test typing spoken english previous year notes download essay letter application anchoring'],
+    ['Wishes, photo editing, PPT & poster maker', 'There is no birthday-wishes, good-morning, photo-editing, ppt, poster or invitation switch in Sangam — ask in chat for the words, make pictures in the Image tool and slides or documents in Create, and the editing itself stays in your photo app. This guide is in Data overview.',
+      '[data-camera-guide]', 'birthday wishes good morning photo editing ppt poster invitation card anniversary status video background remover image compressor pdf word presentation visiting certificate maker'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
