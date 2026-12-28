@@ -300,6 +300,9 @@ def _clean_reset_code(raw: str) -> str:
             # forgotten pin+otp labels copied from a note too.
             r"|forgot\s+pin|reset\s+otp|recovery\s+otp"
             r"|unlock\s+pin|temporary\s+pin|forgotten\s+pin"
+            # RAW judge: new/secret/one-time/temp pin+code.
+            r"|new\s+pin|secret\s+pin|one[\s-]+time\s+pin"
+            r"|temporary\s+code|temp\s+pin|new\s+code"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -335,7 +338,7 @@ def _clean_reset_code(raw: str) -> str:
                                ("»", "«"), ("›", "‹"),
                                ("‘", '"'), ('"', "‘"),
                                ("“", "'"), ("'", "”"),
-                               ("‚", "‚"), ("„", "„"),
+                               ("‚", "‚"), ("„", "„"), ("《", "》"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

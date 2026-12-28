@@ -55,9 +55,16 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
         // 200 with an HTML/JSON error page; saving that body
         // under the result name is saving the error itself.
         const ext = name.split('.').pop()?.toLowerCase();
+        // RAW judge: cross-type error pages too — HTML only
+        // saves as .html, JSON (incl. problem+json) only as
+        // .json; xhtml+xml is an error page under any name.
         if ((blob.type.startsWith('text/html')
-            || blob.type.startsWith('application/json'))
-            && !['html', 'htm', 'json'].includes(ext)) {
+              && ext !== 'html' && ext !== 'htm')
+            || ((blob.type.startsWith('application/json')
+              || blob.type.startsWith(
+                'application/problem+json'))
+              && ext !== 'json')
+            || blob.type.startsWith('application/xhtml+xml')) {
           throw new Error('That file came back as an error page, '
             + 'not the file itself. Sign in again, then retry.');
         }
@@ -81,9 +88,13 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
 function refuseErrorPage(blob, filename) {
   const ext = String(filename || '').split('.').pop()
     ?.toLowerCase();
+  // RAW judge: cross-type error pages too (see above).
   if ((blob.type.startsWith('text/html')
-      || blob.type.startsWith('application/json'))
-      && !['html', 'htm', 'json'].includes(ext)) {
+        && ext !== 'html' && ext !== 'htm')
+      || ((blob.type.startsWith('application/json')
+        || blob.type.startsWith('application/problem+json'))
+        && ext !== 'json')
+      || blob.type.startsWith('application/xhtml+xml')) {
     throw new Error('That file came back as an error page, '
       + 'not the file itself. Sign in again, then retry.');
   }

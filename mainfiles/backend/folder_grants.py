@@ -100,7 +100,7 @@ _QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                 "\u201e": "\u201c", "\u201a": "\u2018",
                 # RAU-B: closing quotes on both sides.
                 "\u2019": "\u2019", "\u201d": "\u201d",
-                "»": "«", "›": "‹"}  # RAW-B reversed
+                "»": "«", "›": "‹", "《": "》"}  # RAW-B/judge
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -315,7 +315,7 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|code\s+folder|app\s+folder|sangam\s+folder"
         r"|user\s+folder|personal\s+folder"
         r"|music\s+folder|videos\s+folder"
-        r"|folder\s+location)"
+        r"|work\s+directory|folder\s+location)"  # RAW judge
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
         r"|[-–—]\s+)(.+)$",

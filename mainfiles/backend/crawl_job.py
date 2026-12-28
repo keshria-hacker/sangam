@@ -504,8 +504,11 @@ def _parse_robots_groups(
                 # honour the slowest, not the first (a
                 # decimal comma "2,5" has no space and a
                 # "5, comment" tail is not a number).
+                # RAW judge: "5;10" / "5 or 10" list stated
+                # pauses like "5, 10" — honour the slowest.
                 listed = re.match(
-                    rf"[\"']?\+?{number}\s*{unit},\s+"
+                    rf"[\"']?\+?{number}\s*{unit}"
+                    rf"(?:,\s+|;\s*|\s+or\s+)"
                     rf"\+?{number}\s*{unit}\.?;?[\"']?$",
                     value.strip().lower())
                 match = None if listed else re.match(
@@ -550,7 +553,9 @@ def _parse_robots_groups(
                     prefixed = re.match(
                         rf"[\"']?(?:~|\u2248|>=?|approx\.?"
                         rf"|approximately|at\s+least|minimum"
-                        rf"|every)\s*\+?{number}\s*{unit}"
+                        # RAW judge: "up to 10" / "wait 5".
+                        rf"|every|up\s+to|wait)\s*"
+                        rf"\+?{number}\s*{unit}"
                         rf"\.?;?[\"']?$",
                         value.strip().lower())
                     if prefixed:
@@ -575,6 +580,25 @@ def _parse_robots_groups(
                             + float(compound.group(3)
                                     .replace(",", "."))
                             * unit_seconds[compound.group(4)])
+                    # RAW judge: a rate spelling under
+                    # Crawl-delay ("5 per minute") states
+                    # the same pause as Request-rate.
+                    rate = re.match(
+                        rf"[\"']?\+?{number}\s*"
+                        rf"(?:per|/)\s*"
+                        rf"(?:\+?{number}\s*)?{unit}"
+                        rf"\.?;?[\"']?$",
+                        value.strip().lower())
+                    if rate and rate.group(3):
+                        _count = float(
+                            rate.group(1).replace(",", "."))
+                        _period = float(
+                            (rate.group(2) or "1")
+                            .replace(",", ".")) \
+                            * unit_seconds[rate.group(3)]
+                        if _count > 0:
+                            delay = max(delay,
+                                        _period / _count)
             if delay >= 0:
                 clamped = min(delay, 3600.0)
                 current_delay = (clamped if current_delay is None

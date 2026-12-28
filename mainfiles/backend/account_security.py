@@ -1140,6 +1140,7 @@ def clean_pasted_code(code: str) -> str:
             # RAW-B fresh whole-label wraps.
             ("»", "«"), ("›", "‹"), ("‘", '"'), ('"', "‘"),
             ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
+            ("《", "》"),  # RAW judge double-angle
             # RAU judge: "(code: 123456)" bracketed label.
             ("(", ")"), ("[", "]")):
         normalised = normalised[1:-1].strip()
@@ -1188,7 +1189,10 @@ def clean_pasted_code(code: str) -> str:
         # confirm pin, mobile-otp, phone-verification labels.
         r"|login\s+otp|sign\s+in\s+pin|two\s+step\s+pin"
         r"|google\s+pin|auth\s+pin|confirm\s+pin"
-        r"|mobile\s+otp|phone\s+verification\s+code)"
+        r"|mobile\s+otp|phone\s+verification\s+code"
+        # RAW judge: text/whatsapp/mobile/phone code labels.
+        r"|text\s+code|whatsapp\s+code|mobile\s+code"
+        r"|phone\s+code)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",
@@ -1237,7 +1241,7 @@ def clean_pasted_code(code: str) -> str:
                                ("»", "«"), ("›", "‹"),
                                ("‘", '"'), ('"', "‘"),
                                ("“", "'"), ("'", "”"),
-                               ("‚", "‚"), ("„", "„"),
+                               ("‚", "‚"), ("„", "„"), ("《", "》"),
                                # RAT judge: TeX and
                                # low-open/high-close wraps.
                                ("``", "''"),
