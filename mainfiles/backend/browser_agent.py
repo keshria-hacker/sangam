@@ -784,7 +784,9 @@ def consequential_action(action: dict) -> dict | None:
                        "offers",
                        # RAK judge: Refund policy reads like
                        # Order history.
-                       "policy"}
+                       "policy",
+                       # RAP-A: Credit score reads.
+                       "score"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -853,7 +855,9 @@ def consequential_action(action: dict) -> dict | None:
                          "insurance", "ride",
                          # RAO-A: cancelling a policy/hotel
                          # ends a paid thing likewise.
-                         "policy", "hotel"}
+                         "policy", "hotel",
+                         # RAP-A: cancelling a flight likewise.
+                         "flight"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -1400,7 +1404,49 @@ def consequential_action(action: dict) -> dict | None:
                 ({"stop", "sip"}, "form"),
                 ({"pause", "sip"}, "form"),
                 ({"rotate", "api"}, "form"),
-                ({"drop", "course"}, "form")):
+                ({"drop", "course"}, "form"),
+                # RAP-A: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"unfreeze", "card"}, "form"),
+                ({"place", "fraud", "alert"}, "form"),
+                ({"complete", "kyc"}, "form"),
+                ({"export", "workspace"}, "form"),
+                ({"restore", "workspace"}, "form"),
+                ({"enable", "firewall"}, "form"),
+                ({"reroute", "package"}, "form"),
+                ({"schedule", "pickup"}, "form"),
+                ({"apply", "job"}, "form"),
+                ({"schedule", "interview"}, "form"),
+                ({"onboard", "employee"}, "form"),
+                ({"offboard", "employee"}, "form"),
+                ({"claim", "benefit"}, "purchase"),
+                ({"create", "will"}, "form"),
+                ({"sign", "will"}, "form"),
+                ({"prepay", "loan"}, "purchase"),
+                ({"place", "bet"}, "purchase"),
+                ({"cast", "vote"}, "form"),
+                ({"delegate", "vote"}, "form"),
+                ({"appeal", "claim"}, "form"),
+                ({"resolve", "complaint"}, "form"),
+                ({"provision", "user"}, "form"),
+                ({"scale", "service"}, "form"),
+                ({"e", "sign"}, "form"),
+                ({"update", "billing"}, "purchase"),
+                ({"start", "trial"}, "purchase"),
+                ({"end", "trial"}, "form"),
+                ({"reschedule", "appointment"}, "form"),
+                ({"join", "meeting"}, "form"),
+                ({"start", "meeting"}, "form"),
+                ({"end", "meeting"}, "form"),
+                ({"record", "meeting"}, "form"),
+                ({"turn", "microphone"}, "form"),
+                ({"enable", "location"}, "form"),
+                ({"allow", "notifications"}, "form"),
+                ({"discard", "draft"}, "form"),
+                ({"export", "chat"}, "form"),
+                ({"tip"}, "purchase"),
+                ({"backup", "now"}, "form"),
+                ({"restore", "defaults"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

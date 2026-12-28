@@ -1,5 +1,18 @@
 # Sangam — current state (single source of truth)
 
+Round AP lane A (2026-12-28, local `rap/a`, base RAO seam
+35ad17781; no file/push/merge; blocked rai-d/raj-c/ral-a/
+ral-b/ram-c untouched): controller/agent/browser/MCP/
+model/file safety fresh variants fixed failing-first
+(dynamic/joined, shell/code, label alignment, refusal
+apps + already-open windows, MCP junk/env/display, PAT
+eval attestation doors, restore autocomplete/auto-copy
+quarantine, secret stores, Auto local/needs; reads
+ordinary); test_rap_a 9 passed, neighbours 66+41 passed
+isolated with 1 pre-existing lane-B failure
+(test_ran_judge beginner paste, untouched here). Details
+in CHANGELOG. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AO seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c

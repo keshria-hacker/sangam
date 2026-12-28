@@ -963,6 +963,21 @@ def pat_allows(scopes: list[str], method: str, path: str) -> bool:
     if method == "DELETE" and re.match(
             r"^/eval-suites/[^/]+/proposals/[^/]+$", rel):
         return False
+    # RAP-A: editing a suite and adding/editing cases or
+    # proposals rewrites the same attestation record the
+    # paired-phone floor already refuses; creating a suite
+    # and reads stay ordinary.
+    if method == "PATCH" and re.match(
+            r"^/eval-suites/[^/]+$", rel):
+        return False
+    if method in ("POST", "PUT", "PATCH") and re.match(
+            r"^/eval-suites/[^/]+/(cases(/from-feedback)?|"
+            r"proposals(/draft-from-failures)?)$", rel):
+        return False
+    if method in ("PUT", "PATCH") and re.match(
+            r"^/eval-suites/[^/]+/(cases|proposals)/[^/]+$",
+            rel):
+        return False
 
     # P7-4 ONE SANGAM KEY gateway (/v1 at the app root, not /api):
     # deliberate scope rules — a read-bearing scope may list models,

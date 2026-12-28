@@ -1,5 +1,34 @@
 # Sangam changelog
 
+- Round AP lane A (2026-12-28, local `rap/a`, base RAO seam
+  `35ad17781`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): controller/agent/browser/
+  MCP/model/file safety fresh variants fixed failing-first
+  (test_rap_a 9) — dynamic + joined fraud/travel/KYC/
+  biometric/workspace/device/firewall/domain/flight/
+  package/job/HR/benefit/will/document/license/car/loan/
+  bet/vote/agreement/tenant/rental/property/claim/data/
+  user/queue/service/database/plugin acts ask (credit
+  score/track package stay reads), shell IaC/migration/
+  VM/container/package/filesystem destroys and code file/
+  db/task/thread/archive/export writes ask, browser/
+  computer labels aligned (E-sign/tip/trial/meeting/
+  location/billing/draft/chat-export/defaults), refusal
+  RMM/vault/cloud-console/domain/crypto/broker/bank/
+  accounting/payroll/identity/system hosts plus already-
+  open refused windows, MCP identity/financial query keys,
+  hijack env pointers and display labels, PAT eval-suite
+  edit + case/proposal add/edit refused (suite create/
+  reads ordinary), restore quarantines promptAutocomplete
+  + autoCopyResponse, secret infra/provider/wallet/
+  identity stores, Auto local spellings + office/scan/
+  chart/signature/podcast/movie part needs. Neighbours:
+  RAO/RAN/RAK/RAJ lanes 66 passed with 1 pre-existing
+  lane-B failure (test_ran_judge beginner paste "123456,",
+  in code this lane did not touch), MCP/auto/
+  restore/computer 41 passed isolated. Gate not passed,
+  not perfect.
+
 - Round AO seam complete (2026-12-28, local only): lanes
   A-F + judge merged serially, evidence 56/browser 562
   PASS/PoC/secret 0, first-load 422,667/455,000 B gz.

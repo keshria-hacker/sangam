@@ -544,7 +544,16 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 # default-off opt-in consent switch too.
                 # Default-on memory/voice switches stay.
                 ("filesFastSearch", "files_fast_search_off"),
-                ("emailFastSearch", "email_fast_search_off")):
+                ("emailFastSearch", "email_fast_search_off"),
+                # RAP-A: prompt autocomplete (default-off,
+                # spends the system model) and auto-copy
+                # (default-off clipboard overwrite) are
+                # consent switches too. Default-on title/
+                # memory switches stay.
+                ("promptAutocomplete",
+                 "prompt_autocomplete_off"),
+                ("autoCopyResponse",
+                 "auto_copy_response_off")):
             if blob.get(key) is True:
                 blob[key] = False
                 counts[count_key] = counts.get(count_key, 0) + 1

@@ -146,7 +146,13 @@ _LABELLED_SECRET_RE = re.compile(
     r"card expiry|ein|employer id|passport number|"
     r"driving licence|driving license|bank account|"
     r"account number|swift code|ifsc|iban|"
-    r"wallet address|seed|passphrase)"
+    r"wallet address|seed|passphrase|"
+    # RAP-A: pin/otp code, gpg/gcp key, identity/insurance
+    # number and bare service-account labels rode whole
+    # beside totp code/ssn; guides stay readable.
+    r"pin code|otp code|gpg key|gcp key|ssn number|"
+    r"license number|national insurance|nhs number|"
+    r"insurance number|policy number|service account)"
     r"(\s*[:=]\s*|\s+is\s+)"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
@@ -505,7 +511,23 @@ class MCPClient:
                         "ANSIBLE_CONFIG", "DOCKER_TLS_VERIFY",
                         "DOCKER_CERT_PATH", "SSH_ASKPASS",
                         "SUDO_ASKPASS", "GPG_AGENT_INFO",
-                        "SSH_AGENT_PID"}
+                        "SSH_AGENT_PID",
+                        # RAP-A: JDK options, app-server/
+                        # Android/Go/Node/Python/Ruby/Bun/Deno
+                        # homes, ICEauthority, Kubernetes host,
+                        # Ansible private-key file, Vagrant
+                        # home and etcd endpoints redirect
+                        # code/credentials the same way.
+                        "JDK_JAVA_OPTIONS", "JBOSS_HOME",
+                        "WILDFLY_HOME", "TOMCAT_HOME",
+                        "CATALINA_HOME", "M2_HOME",
+                        "GRADLE_HOME", "ANDROID_HOME",
+                        "ANDROID_SDK_ROOT", "GOROOT", "NVM_DIR",
+                        "PYENV_ROOT", "RBENV_ROOT", "VOLTA_HOME",
+                        "BUN_INSTALL", "DENO_DIR", "ICEAUTHORITY",
+                        "KUBERNETES_SERVICE_HOST",
+                        "ANSIBLE_PRIVATE_KEY_FILE",
+                        "VAGRANT_HOME", "ETCDCTL_ENDPOINTS"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -661,7 +683,22 @@ class MCPClient:
                         "nomad_token", "terraform_token",
                         "pulumi_token", "stripe_key",
                         "twilio_token", "sendgrid_key",
-                        "openai_key", "anthropic_key"} \
+                        "openai_key", "anthropic_key",
+                        # RAP-A: recovery-codes/magic-link/
+                        # signed-url/saml/kerberos/certificate
+                        # and identity/financial number keys
+                        # leak like the rest.
+                        "recovery_codes", "magic_link",
+                        "signed_url", "presigned_url",
+                        "saml_assertion", "kerberos_ticket",
+                        "certificate", "bic", "account_no",
+                        "acct_number", "ssn_number",
+                        "social_security_number",
+                        "passport_number", "passport_no",
+                        "license_number", "driver_license",
+                        "national_insurance", "nhs_number",
+                        "health_id", "insurance_number",
+                        "policy_number", "claim_number"} \
                     or any(k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",
