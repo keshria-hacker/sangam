@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 423_234, total  # RAJ seam re-pin, set from measurement
+    assert total == 423_717, total  # RAJ seam re-pin, set from measurement
     assert 455_000 - total >= 20_000, total
 
 

@@ -118,6 +118,22 @@ def clean_folder_path_input(raw: Any) -> str:
     # existing folder "not found". ZWJ/ZWNJ stay: they are
     # part of real emoji/script folder names.
     text = re.sub("[\ufeff\u200b\u2060\u00ad]", "", raw).strip()
+    # RAN-B: a list line, a sentence ("Your folder is …") and an
+    # env line ("FOLDER_PATH=…") copied from a note were "not
+    # found" — only when a full path follows, so a relative name
+    # is never widened.
+    for _shape in (r"^(?:[-*+•·→]|\d+[.)])\s+(.+)$",
+                   r"^your\s+(?:folder|directory|path)\s+is\s+(.+)$",
+                   r"^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH"
+                   r"\s*=\s*(.+)$"):
+        _match = re.match(_shape, text,
+                          re.IGNORECASE | re.DOTALL)
+        if _match:
+            _inner = _match.group(1).strip().strip("\"'")
+            if _inner[:1] in ("/", "\\", "~", "%", "$") \
+                    or _WINDOWS_DRIVE.match(_inner):
+                text = _match.group(1).strip()
+            break
     # RAK-B: a terminal line copied from instructions
     # ("cd /path" / 'cd "C:\\my docs"') was "not found" — the
     # folder is what follows, only when a full path follows, so

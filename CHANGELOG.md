@@ -1,5 +1,29 @@
 # Sangam changelog
 
+- Round AN lane B (2026-12-28, local `ran/b` only; no
+  file/push/merge): beginner journeys — the reset page no
+  longer destroys its own label shape ("Reset code: X" sent
+  as "Resetcode:X" refused an exact code); forgot/sign-in
+  share one username paste cleaner (label/@/login-id/dash/
+  list/bold shapes the server already took); setup paste
+  takes bold/dash labels, bullet lines and a sentence "!"
+  on keys, and Base URL/Server/Ollama/sentence labels, list
+  lines and a trailing comment on gateway addresses; folder
+  grant takes list/sentence/env lines and the page now
+  mirrors the server cd/label cleaning it used to refuse;
+  one-time/pair codes take verification-code/OTP labels,
+  dash labels, wrapping, fullwidth digits (pair) and "!";
+  settings search answers sign up/create account, hotspot,
+  guest and scam/fraud honestly; a draft snapshot over the
+  32 cap keeps the newest drafts instead of reading back
+  as zero (saving over the cap saved nothing). Two stale
+  raj_b pins re-pinned (username punctuation, camera QR
+  wording; the latter already failed on the base).
+  test_ran_b 6 failed-first then passed; neighbours 175
+  passed + 4 first-load pin tests after re-pinning 19
+  files, first-load 423,717/455,000 B gz (31,283 headroom,
+  budget unchanged). Windows/live provider/phone/
+  screen-reader untested; gate not passed, not perfect.
 - Round AM judge (2026-12-28, local `ram/judge` only; no
   file/push/merge): independent stranger pass over merged
   lanes D/E/F (lane C blocked, no commits). Fresh variants

@@ -486,6 +486,9 @@ const CUSTOM_CONTROLS = {
     // RAK-B: "battery" dead-ended; honest guide, no fake switch.
     ['Battery', 'There is no battery switch in Sangam — a local model uses this computer like any app, and your device battery settings own power saving. What Sangam tells you is in Telling you things; this guide is in Data overview.',
       '[data-camera-guide]', 'battery power saving saver drain charge data saver'],
+    // RAN-B: "guest" dead-ended; there is no guest mode.
+    ['Guest mode', 'There is no guest mode in Sangam — a chat that saves nothing is a temporary chat (the Temporary button in chat), and letting someone else use this computer safely means signing out in Profile & password. This guide is in Data overview.',
+      '[data-camera-guide]', 'guest visitor anonymous without account someone else'],
     // RAL-F: "gesture"/"swipe"/"mouse speed" dead-ended; honest
     // guide, no fake switch (device owns pointer settings).
     ['Mouse, touchpad & gestures', 'There is no mouse, touchpad or gesture switch in Sangam — pointer speed, scrolling and swipe gestures are your device settings. Sangam using your mouse and keyboard with your approval is Computer control, in Agents & safety; this guide is in Data overview.',
@@ -530,6 +533,9 @@ const CUSTOM_CONTROLS = {
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name emoji'],
     ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out login'],
+    // RAN-B: "sign up" / "create account" dead-ended; a new
+    // account is made on the sign-in screen, not in Settings.
+    ['Sign up / create account', 'You are already signed in. A new account is created on the sign-in screen — sign out here first, then choose Create account there. This guide is in Profile & password.', '[data-profile-signout]', 'sign up signup create account register new account join'],
     ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate clear data wipe everything'],
   ],
   backups: [
@@ -544,11 +550,17 @@ const CUSTOM_CONTROLS = {
       '[data-totp-area]', 'antivirus malware hacked virus infected security check compromised'],
     ['Fingerprint, face unlock & screen lock', 'There is no fingerprint, face-unlock or screen-lock switch in Sangam — your device lock and your Sangam password protect it, and two-factor authentication here adds a code at sign-in, in Security.',
       '[data-totp-area]', 'fingerprint biometric face unlock screen lock app lock lock app pin code touch id face id'],
+    // RAN-B: "scam" / "fraud" dead-ended beside antivirus.
+    ['Scam, fraud & phishing messages', 'There is no scam switch in Sangam — Sangam never asks for your password or API key by message. If a message claims to be Sangam and asks for either, do not reply; change your password in Profile & password and turn on two-factor authentication here, in Security.',
+      '[data-totp-area]', 'scam fraud phishing fake message impersonation'],
   ],
   devices: [
     // RAJ-B: "qr code" led to the Camera guide; the QR a beginner
     // means is phone pairing, in Devices & LAN access.
     ['Link your phone (QR code)', 'Scan the QR code with your phone, or type the 6-digit code, in the Link your phone card in Devices & LAN access.', '[data-pair-name]', 'qr code scan pair pairing phone link connect'],
+    // RAN-B: "hotspot" dead-ended; pairing needs one shared
+    // network, and a phone hotspot can be that network.
+    ['Phone hotspot for pairing', 'There is no hotspot switch in Sangam — your phone and this computer must be on the same network to pair. A phone hotspot works if this computer joins that hotspot; pairing itself is in the Link your phone card in Devices & LAN access.', '[data-pair-name]', 'hotspot tethering same network wifi wi-fi'],
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop pair pairing connect link'],
     ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
     ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],

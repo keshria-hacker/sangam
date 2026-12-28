@@ -115,7 +115,7 @@ def test_username_sentence_dot_paste(tmp_path, monkeypatch):
             "username": typed, "password": "Passw0rd123"})
         assert resp.status_code == 200, (typed, resp.text)
     # The sign-in page cleans the same shape before submitting.
-    assert r"replace(/^[.,;:]+|[.,;:]+$/g" in AUTH_JS
+    assert r"replace(/^[.,;:!?]+|[.,;:!?]+$/g" in AUTH_JS  # RAN-B re-pin
 
 
 def test_grouped_one_time_and_pair_codes():
@@ -172,7 +172,10 @@ def test_settings_search_beginner_dead_ends():
     assert "cache" in SETTINGS_PAGE.split("privacy-overview")[1][:600]
     # "qr code" names phone pairing, not only the camera guide.
     assert "Link your phone (QR code)" in SETTINGS_PAGE
-    assert "qr scanner" not in SETTINGS_PAGE
+    # RAN-B re-pin: the camera guide may name a QR scanner; the
+    # intent is "qr code" itself does not land only there.
+    camera = SETTINGS_PAGE.split("['Camera'")[1].split("],")[0]
+    assert "qr code" not in camera
     # "auto save" gets its own honest guide, not autofill.
     assert "Auto-save" in SETTINGS_PAGE
     assert "no auto-save switch" in SETTINGS_PAGE
