@@ -1,5 +1,40 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AY lane E, local `ray/e`, base
+RAX seam `fcdc41a42`; no file/push/merge): fresh plain
+spellings fixed failing-first (test_ray_e 5 failed-first
+then 5 passed; RAY+RAX+RAW+RAV+RAU+RAT E + RAX/RAW judge
+neighbours 49 passed isolated, scratch
+`/dev/shm/sangam-ray-e`, 3 pre-existing stale pins on
+base: rat_e new-mail, raw_e slash-name, rav_e curly-name
+-- all later-judge accepted forms) -- automation
+only-weekdays/weekends, sat-and-sun/monday-to-friday
+time-first, mondays-to-fridays, at-9-every-morning,
+mornings, all-days/seven-days-a-week and "9 o clock"
+triggers (born off, 9am IST exact 03:30 UTC, undo
+restores off), today's-briefing/my-daily-brief, look-for/
+dependency-update-check, send-message-to-me, alert/ping-
+me-please and launch/kick-off-agent actions, calendar/
+schedule-today, tasks-pending, unread-mail-messages,
+approval/attention-needed, things-needing-approval and
+latest-workflow-runs sections, calendar once-daily/
+monthly/yearly/annually, once-a-quarter, three/six-times
+a year, weekdays/weekends-only, every-mon-to-fri, once-
+every-day/week/month/year, every-single-fortnight and
+each-calendar-day repeats, goal/task in-the-works/work-
+ongoing/actively/started-working, not/yet-to-begin,
+completely-done + sent/submitted-for-review, super/
+critical/urgent/regular priority and can-wait, life
+cash-paid-out/payment-done, need-to-buy/shopping-needed,
+grocery/kirana/household items, health-checkup/checkup
+note, place-address and remind-me/reminder-note/to-
+remember kinds and "just"/"rupees 500" amounts (approx
+amounts refuse, totals exact), email draft semicolon/
+hash name marks and trailing "(work)" note recipients
+stored plain (never auto-send). No frontend change,
+first-load unchanged 419,884/455,000 B gz. Rejects in
+test docstring. Gate not passed, not perfect; Windows/
+live/phone/laptop owed.
 Updated 2026-12-28 (Round AX seam complete, local only:
 lanes A-F + judge merged; target file at 5,100).
 Evidence: RAX A-F+judge+docs-drift 56 passed isolated,
