@@ -148,7 +148,7 @@ export const EN = {
   "suggestion_summarize": "Summarize a file",
   "suggestion_explain": "Explain a topic",
   "link_provider": "Connect a model to chat",
-  "link_provider_hint": "Add an API key in Settings or run Ollama locally. You can use notes, documents and automations without a model. Your draft is saved.",
+  "link_provider_hint": "Add an API key or connect Ollama. Notes, documents and automations work without a model.",
   "offline_banner": "You are offline — Sangam cannot reach its server right now.",
   "scroll_latest": "Scroll to latest",
   "find_in_chat": "Find in chat",

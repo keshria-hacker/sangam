@@ -1,5 +1,9 @@
 # Sangam — next agent handover
 
+Web chat follow-up. Run the centered chat, sidebar layout and web search
+checks in tests/e2e/verify_workspace_tabs.py. Check long translated labels
+and real model names in an authenticated session, especially at 320px.
+
 Web search follow-up. Run verify_web_search_palette alongside the
 existing search ownership, retry and ranking fixtures. Test with a
 signed-in account and real search data before release. The search

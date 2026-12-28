@@ -165,7 +165,7 @@ def test_first_load_real_headroom():
     # pre-paint (+eager) offset by dropping teams/learn boot
     # imports and deferring print/analytics CSS — 454,374 merged.
     # Budget unchanged.
-    assert total == 420_933, total  # Centered chat, 455,000 B budget
+    assert total == 420_411, total  # Web layout, 455,000 B budget
     assert 455_000 - total >= 600  # 626 B headroom, budget unchanged
 
 

@@ -53,9 +53,10 @@ def test_menus_single_column_and_never_clip():
 def test_sources_panel_escapes_and_scrolls_inside_itself():
     # Panel ignored Escape, grew the composer to 415px, and its hint
     # text overlapped the note-search input.
+    surfaces = (FE / "css/surfaces.css").read_text(encoding="utf-8")
     assert ".nb-source-picker{max-height:min(46dvh,420px);overflow:auto;" \
-        in SECTION
-    assert ".nb-source-picker .settings-hint{margin-top:0;}" in SECTION
+        in surfaces
+    assert ".nb-source-picker .settings-hint{margin-top:0;}" in surfaces
     assert "closeNotebookSourcePicker();\n          elements.sourcesBtn?.focus();" \
         in CHAT_JS
 

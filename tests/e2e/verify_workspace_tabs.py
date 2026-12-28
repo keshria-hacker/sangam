@@ -1526,9 +1526,33 @@ def verify_centered_chat(page, url):
                 else:
                     toggle.click()
     page.evaluate("document.documentElement.dir = 'ltr'")
-    page.locator('.welcome-prompts summary').click()
+    # A short phone used to leave Send alone below an unlabeled More.
+    page.locator('#onboardingHint').evaluate("el => el.classList.remove('hidden')")
+    for width in (320, 360, 390, 640, 768, 1440):
+        page.set_viewport_size({'width': width, 'height': 630})
+        page.evaluate("document.documentElement.dataset.theme = innerWidth <= 390 ? 'dark' : 'light'")
+        page.wait_for_function("""() => {
+            const box = selector => document.querySelector(selector).getBoundingClientRect();
+            const mid = selector => box(selector).top + box(selector).height / 2;
+            return Math.abs(mid('#mainTab') - mid('#tabAdd')) < 1
+                && Math.abs(mid('#micBtn') - mid('#sendBtn')) < 1
+                && box('#sendBtn').right <= box('#composer').right
+                && box('.welcome-tools').bottom <= box('#chatScroll').bottom + 1;
+        }""")
+        expect(page.locator('#composerMoreBtn .pill-label')).to_be_visible()
+        assert page.locator('#composer').evaluate("el => el.scrollWidth <= el.clientWidth + 1")
+    page.locator('#onboardingHint').evaluate("el => el.classList.add('hidden')")
+    toggle = page.locator('#promptToggle')
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-expanded', 'true')
     card = page.locator('[data-i18n=suggestion_code]').locator('..')
+    card.press('Escape')
+    expect(toggle).to_be_focused()
+    expect(page.locator('#welcomePrompts')).to_be_hidden()
+    toggle.press('Enter')
     card.click()
+    expect(toggle).to_have_attribute('aria-expanded', 'false')
+    expect(page.locator('#messageInput')).to_be_focused()
     draft = card.get_attribute('data-prompt')
     expect(page.locator('#messageInput')).to_have_value(draft)
     for tool in ('create.documents', 'create.image', 'work.code', 'create.design', 'work.automations'):

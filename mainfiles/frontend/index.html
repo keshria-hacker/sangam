@@ -24,11 +24,8 @@
 <noscript><link rel="stylesheet" href="css/surfaces.css?v=1"></noscript>
 
 <link rel="manifest" href="manifest.json">
-<!-- P7-17: browser search-engine entry (OpenSearch); searches land on /?q=… -->
 <link rel="search" type="application/opensearchdescription+xml" title="Sangam" href="/api/opensearch.xml">
 <link rel="icon" type="image/png" href="assets/logo.png">
-<!-- P51B6-C: the mark is near-black line art; on dark browser chrome
-     it vanished. Same filled mark in white for dark scheme. -->
 <link rel="icon" type="image/png" href="assets/logo-dark.png" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
 <meta name="theme-color" content="#F3EDE0">
@@ -163,8 +160,6 @@ if (location.protocol === 'file:') {
   <button type="button" class="icon-btn" id="mobileNewChat" title="New chat" aria-label="New chat" data-i18n-aria="new_chat">
     <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
   </button>
-  <!-- OPT-7 (D-OPT7-5/D-OPT7-6): theme toggle + notifications bell, mobile header parity with the sidebar footer. -->
-  <!-- RJ -->
   <button type="button" class="icon-btn" data-theme-toggle title="Toggle theme (Ctrl+Shift+T)" aria-label="Change theme">
     <i class="fa-solid fa-moon" aria-hidden="true"></i>
   </button>
@@ -177,7 +172,6 @@ if (location.protocol === 'file:') {
 <div id="offlineBanner" class="offline-banner" role="status" hidden data-i18n="offline_banner">You are offline — Sangam cannot reach its server right now.</div>
 
 <div class="app-shell" inert>
-  <!-- P23-UI-COMPACT: sidebar toggle outside the sidebar, reachable when closed; content law stands. -->
   <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" title="Close sidebar" aria-label="Close sidebar" aria-controls="sidebar" aria-expanded="true">
     <i class="fa-solid fa-table-columns" aria-hidden="true"></i>
   </button>
@@ -185,8 +179,6 @@ if (location.protocol === 'file:') {
     <aside class="sidebar" id="sidebar" aria-label="Chats and profile">
     <div class="sidebar-inner">
 
-      <!-- D-SB-15/21: brand is plain branding; sidebar buttons are
-           only New chat, Search, user. Drawer close is mobile-only. -->
       <div class="sidebar-header">
         <div class="brand">
           <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
@@ -207,29 +199,20 @@ if (location.protocol === 'file:') {
       <div class="sidebar-search">
         <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
         <input type="search" id="searchChats" enterkeyhint="search" placeholder="Search chats…" data-i18n-placeholder="search_chats" maxlength="200" autocomplete="off" aria-label="Search chats…" data-i18n-aria="search_chats">
-        <!-- P51B111-C: explicit clear, same pattern as model search —
-             Escape is not reachable on a phone keyboard. Part of
-             Search, not a new sidebar destination. -->
         <button type="button" id="searchChatsClear" class="search-clear sidebar-search-clear hidden" aria-label="Clear search" title="Clear search">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
-        <!-- D-SB-5: Filters icon-button in the search field; count in
-             badge + aria-label; Archived lives in the dialog. -->
         <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-expanded="false" aria-label="Filters" data-i18n-aria="filters" title="Filter chat history">
           <i class="fa-solid fa-filter" aria-hidden="true"></i>
           <span class="sidebar-search-filter-count" hidden>0</span>
         </button>
       </div>
 
-      <!-- D-SB-12: no rail nav; destinations in palette + top tabs. -->
       <nav class="chat-history" id="chatHistory" tabindex="0" aria-label="Chat history" data-i18n-aria="chat_history">
               </nav>
-      <!-- P51B111-C: search/filter/archived results are announced;
-           the visual list alone told screen readers nothing. -->
       <p id="chatHistoryStatus" class="sr-only" role="status"></p>
 
       <div class="sidebar-footer">
-        <!-- D-SB-13/14: profile row is the only sidebar footer row. -->
         <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="profilePopup">
           <span class="profile-avatar" id="profileAvatar" aria-hidden="true">N</span>
           <span class="profile-meta">
@@ -263,7 +246,6 @@ if (location.protocol === 'file:') {
       <button class="profile-popup-item" id="preferencesBtn">
         <i class="fa-solid fa-gear" aria-hidden="true"></i> <span data-i18n="settings">Settings</span>
       </button>
-      <!-- D-SB-19: profile popup holds secondary destinations. -->
       <button class="profile-popup-item" id="usageBtn">
         <i class="fa-solid fa-chart-simple" aria-hidden="true"></i> <span data-i18n="usage">Usage</span>
       </button>
@@ -277,7 +259,6 @@ if (location.protocol === 'file:') {
     </div>
   </div>
 
-    <!-- OPT-10: non-modal popover, so role="region" not "dialog". -->
   <div class="notifications-panel" id="notificationsPanel" role="region" aria-label="Notifications" data-i18n-aria="notifications" hidden>
     <div class="notifications-panel-card">
       <div class="notifications-panel-header">
@@ -287,26 +268,18 @@ if (location.protocol === 'file:') {
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
-      <!-- P4-A4: visible one-line descriptions, not hover-only titles. -->
       <p role="status" data-notifications-status>Loading…</p>
       <ul data-notifications-list></ul>
-      <!-- P49-UNDO: recent actions that can still be undone, in
-           plain words, with the retention limit stated. Loaded
-           with the panel; each Undo works once. -->
       <div data-undo-section hidden>
         <p class="settings-hint" data-undo-heading><strong>Things you can undo</strong></p>
         <p role="status" data-undo-status></p>
         <ul data-undo-list></ul>
       </div>
-      <!-- FIN-5 (M-P53): cross-link to briefing deliveries — briefings live
-           in Work › Automations, where each briefing automation has its
-           Deliveries list. -->
       <div class="notifications-panel-footer">
         <div class="notif-action">
           <button type="button" class="btn-secondary btn-sm" data-notifications-briefings title="Scheduled briefings are delivered by automations — see each automation's Deliveries list in Work › Automations" aria-label="View briefing deliveries in Work, Automations">View briefing deliveries</button>
           <p class="settings-hint">Scheduled briefings are delivered by automations — see each automation's Deliveries list in Work › Automations.</p>
         </div>
-        <!-- P3-66: cross-link to the opt-in push channel in Settings → General. -->
         <div class="notif-action">
           <button type="button" class="btn-secondary btn-sm" data-notifications-push title="Send run alerts to your phone — Settings, Push notifications" aria-label="Set up push notifications in Settings">Push notifications</button>
           <p class="settings-hint">Send run alerts to your phone — set up in Settings › Push notifications.</p>
@@ -328,14 +301,11 @@ if (location.protocol === 'file:') {
     </div>
     <p id="tabOrderStatus" class="sr-only" role="status"></p>
 
-    <!-- P3-72: approval strip under the tab strip. -->
     <div class="approval-strip" id="approvalStrip" role="region"
          aria-label="Approvals waiting for you" hidden>
       <div class="approval-strip-list" data-approval-strip-list></div>
     </div>
 
-    <!-- P47-TELLING: calm telling strip — what needs him, one quiet
-         updates line, nothing when there is nothing to say. -->
     <div class="approval-strip telling-strip" id="tellingStrip" role="region"
          aria-label="What Sangam wants to tell you" aria-live="polite" hidden>
       <div class="approval-strip-list" data-telling-strip-list></div>
@@ -373,51 +343,46 @@ if (location.protocol === 'file:') {
 
           <div class="onboarding-hint hidden" id="onboardingHint">
             <div class="onboarding-card">
-              <i class="fa-solid fa-key" aria-hidden="true"></i>
               <div>
                 <strong data-i18n="link_provider">Connect a model to chat</strong>
-                <p data-i18n="link_provider_hint">Add an API key in Settings or run Ollama locally. You can use notes, documents and automations without a model. Your draft is saved.</p>
+                <p data-i18n="link_provider_hint">Add an API key or connect Ollama. Notes, documents and automations work without a model.</p>
                 <button class="btn-secondary" id="onboardingOpenSettings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> <span data-i18n="open_settings">Open Settings</span></button>
               </div>
             </div>
           </div>
 
-          <div class="suggestion-grid welcome-tools" role="group" aria-label="Open a tool">
+          <div class="suggestion-grid welcome-tools" role="group" aria-label="Tools and prompts">
             <button type="button" class="suggestion-card" data-welcome-tool="create.documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</button>
             <button type="button" class="suggestion-card" data-welcome-tool="create.image"><i class="fa-solid fa-image" aria-hidden="true"></i> Images</button>
             <button type="button" class="suggestion-card" data-welcome-tool="work.code"><i class="fa-solid fa-code" aria-hidden="true"></i> Code</button>
             <button type="button" class="suggestion-card" data-welcome-tool="create.design"><i class="fa-solid fa-palette" aria-hidden="true"></i> Design</button>
             <button type="button" class="suggestion-card" data-welcome-tool="work.automations"><i class="fa-solid fa-clock" aria-hidden="true"></i> Automations</button>
+            <button type="button" class="suggestion-card" id="promptToggle" aria-expanded="false" aria-controls="welcomePrompts"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Prompts</button>
           </div>
-          <details class="welcome-prompts">
-            <summary>Try a prompt</summary>
-          <div class="suggestion-grid">
-            <button class="suggestion-card" data-prompt="Help me choose the right AI model for what I want to do. Ask me what I need it for first.">
-              <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
-              <span data-i18n="suggestion_model">Choose a model</span>
-            </button>
-            <button class="suggestion-card" data-prompt="Help me write some code. Ask me what I am building and which language I use.">
-              <i class="fa-solid fa-code" aria-hidden="true"></i>
-              <span data-i18n="suggestion_code">Write code</span>
-            </button>
-            <button class="suggestion-card" data-needs-file="true" data-prompt="Summarize the attached document and pull out any action items.">
-              <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
-              <span data-i18n="suggestion_summarize">Summarize a file</span>
-            </button>
-            <button class="suggestion-card" data-prompt="Explain a tricky topic simply, with an everyday example. Ask me which topic.">
-              <i class="fa-solid fa-lightbulb" aria-hidden="true"></i>
-              <span data-i18n="suggestion_explain">Explain a topic</span>
-            </button>
+          <div class="welcome-prompts" id="welcomePrompts" hidden>
+            <div class="suggestion-grid">
+              <button class="suggestion-card" data-prompt="Help me choose the right AI model for what I want to do. Ask me what I need it for first.">
+                <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
+                <span data-i18n="suggestion_model">Choose a model</span>
+              </button>
+              <button class="suggestion-card" data-prompt="Help me write some code. Ask me what I am building and which language I use.">
+                <i class="fa-solid fa-code" aria-hidden="true"></i>
+                <span data-i18n="suggestion_code">Write code</span>
+              </button>
+              <button class="suggestion-card" data-needs-file="true" data-prompt="Summarize the attached document and pull out any action items.">
+                <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
+                <span data-i18n="suggestion_summarize">Summarize a file</span>
+              </button>
+              <button class="suggestion-card" data-prompt="Explain a tricky topic simply, with an everyday example. Ask me which topic.">
+                <i class="fa-solid fa-lightbulb" aria-hidden="true"></i>
+                <span data-i18n="suggestion_explain">Explain a topic</span>
+              </button>
+            </div>
+            <p class="welcome-keyhints"><span class="keyhint" data-shortcut-hint="new-chat"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint" data-shortcut-hint="open-palette"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint" data-shortcut-hint="toggle-web-search"><kbd>Alt+W</kbd> Web search</span></p>
           </div>
-          </details>
-          <p class="welcome-keyhints"><span class="keyhint" data-shortcut-hint="new-chat"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint" data-shortcut-hint="open-palette"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint" data-shortcut-hint="toggle-web-search"><kbd>Alt+W</kbd> Web search</span></p>
         </div>
 
-                <div class="messages" id="messages" tabindex="-1" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions"></div>
-        <!-- FIX32-A: follow-up chips live in the message flow
-             under the reply they belong to, not inside the
-             composer (they grew it 100->142px desktop and
-             134->280px on phones). -->
+      <div class="messages" id="messages" tabindex="-1" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions"></div>
         <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
 
         <!-- Loading skeleton (chat switch) -->
@@ -436,7 +401,6 @@ if (location.protocol === 'file:') {
         <div class="error-state hidden" id="errorState" role="alert">
           <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
           <div>
-            <!-- G1: no data-i18n (repaint overwrote guidance). -->
             <strong>The connection dropped.</strong>
             <p>Your message wasn't sent. Check the connection or try again.</p>
             <span class="error-detail" id="errorDetailContent"></span>
@@ -473,7 +437,7 @@ if (location.protocol === 'file:') {
 
         <div class="composer-row">
           <textarea
-            id="messageInput"
+            id="messageInput" name="message" autocomplete="off"
             class="composer-textarea"
             aria-label="Message Sangam" data-i18n-aria="message_sangam"
             placeholder="Message Sangam…"
@@ -483,12 +447,8 @@ if (location.protocol === 'file:') {
 
         </div>
 
-        <!-- P4-G1 (G-17): offline boundary line. Hidden unless a
-             configured provider is really unreachable (see chat.js);
-             never a guessed offline state. -->
         <p class="composer-offline-line" id="offlineBoundaryLine" role="status" hidden></p>
 
-        <!-- P47-VOICE: voice-session caption bar. -->
         <div class="voice-caption" id="voiceCaption" hidden>
           <span class="voice-caption-text" data-voice-caption-text role="status" aria-live="polite">Voice on.</span>
           <span class="voice-caption-actions">
@@ -498,7 +458,6 @@ if (location.protocol === 'file:') {
           </span>
         </div>
 
-        <!-- P51B109-C: dictation caption. -->
         <p class="dict-caption" id="dictCaption" role="status" aria-live="polite" hidden></p>
 
         <div class="composer-controls">
@@ -536,7 +495,6 @@ if (location.protocol === 'file:') {
           <input type="file" id="fileInput" multiple hidden
             accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.odt,.ods,.odp,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r">
 
-          <!-- FIX45-A: Format+More+mic+Send right cluster. -->
           <div class="composer-meta">
             <span class="composer-provider" id="chatProviderNotice" hidden></span>
             <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap"><span class="approval-strip-pill" data-plan-pill hidden></span></span>
@@ -545,7 +503,6 @@ if (location.protocol === 'file:') {
           <button type="button" class="pill-control composer-more-btn" id="composerMoreBtn" aria-label="More message options" aria-expanded="false" aria-controls="composerMore" title="More message options — sources, background, temporary chat, activity and cost estimate">
             <span class="pill-label">More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
           </button>
-          <!-- P51-B/RK-C: mic always visible beside Send; words land editable, never auto-sent. -->
           <button type="button" class="icon-btn" id="micBtn" title="Dictate — speak Hindi, Hinglish or English; words land editable, never auto-sent" aria-label="Dictate message" aria-pressed="false" data-i18n-aria="dictate">
             <i class="fa-solid fa-microphone" aria-hidden="true"></i>
           </button>
@@ -654,7 +611,7 @@ if (location.protocol === 'file:') {
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
               </button>
               <input type="file" data-chat-field="fileInput" multiple hidden>
-              <textarea class="composer-textarea" data-chat-field="messageInput" rows="1"
+              <textarea class="composer-textarea" data-chat-field="messageInput" name="message" autocomplete="off" rows="1"
                         aria-label="Message Sangam" data-i18n-aria="message_sangam" placeholder="Message Sangam…"
                                     enterkeyhint="send" autocapitalize="sentences" spellcheck="true"></textarea>
               <button type="button" class="icon-btn" data-chat-field="micBtn" aria-label="Dictate message" aria-pressed="false" data-i18n-aria="dictate"><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
@@ -722,7 +679,6 @@ if (location.protocol === 'file:') {
 
     <!-- Tool tab view -->
     <div class="tool-view hidden" id="toolView">
-      <!-- P23-UI-COMPACT: no duplicate title bar; heading sr-only, Close split floats in-page. -->
       <h2 id="toolViewTitle" class="sr-only" tabindex="-1">Tool</h2>
       <button type="button" class="btn-secondary btn-sm tool-split-close hidden" id="toolViewSplitClose" title="Close the side panel — its tab stays open">Close side panel</button>
       <div class="tool-view-body" id="toolViewBody" tabindex="0" role="region" aria-label="Main content">
@@ -740,9 +696,6 @@ if (location.protocol === 'file:') {
 </div>
 
 
-<!-- FIX37-C: no live role on the container — each toast carries
-     its own (status/alert), so an error is not announced twice
-     (polite container + assertive toast). -->
 <div class="toast-container" id="toastContainer"></div>
 
 <div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authLoadingText">
@@ -763,7 +716,6 @@ if (location.protocol === 'file:') {
     </div>
   </div>
 
-  <!-- P9-FLOW: pure welcome first; Begin reveals sign-in. -->
   <form class="auth-card auth-card--welcome hidden" id="authForm" data-stage="welcome" novalidate>
     <section class="auth-stage auth-stage--welcome" id="authWelcomeStage" aria-labelledby="authWelcomeGreeting">
     <div class="auth-welcome-art" id="authWelcomeArt">

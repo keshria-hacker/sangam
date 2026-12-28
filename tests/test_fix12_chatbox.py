@@ -51,8 +51,8 @@ def test_welcome_centred_and_suggestions_two_across():
     assert ".suggestion-grid{grid-template-columns:1fr 1fr;}" in SECTION
     assert ".welcome-screen h1{line-height:1.2;}" in SECTION
     # "Explain simply" carried the Tune sliders glyph.
-    assert 'fa-lightbulb" aria-hidden="true"></i>\n              ' \
-        '<span data-i18n="suggestion_explain">' in HTML
+    assert re.search(r'fa-lightbulb" aria-hidden="true"></i>\s*'
+                     r'<span data-i18n="suggestion_explain">', HTML)
 
 
 def test_one_message_reading_size_and_document_headings():

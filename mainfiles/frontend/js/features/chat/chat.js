@@ -408,7 +408,9 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
       temporaryBanner: find('chatTemporaryBanner'),
       chatQueue: find('chatQueue'),
       tune: find('chatWorkspaceTune'),
-      suggestionCards: root.querySelectorAll('.suggestion-card'),
+      suggestionCards: root.querySelectorAll('[data-welcome-tool], .suggestion-card[data-prompt]'),
+      promptToggle: find('promptToggle'),
+      welcomePrompts: find('welcomePrompts'),
     };
   }
 
@@ -6920,6 +6922,24 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
     }, { signal });
     signal.addEventListener('abort', clearFileDrag, { once: true });
 
+    function showPrompts(open) {
+      if (!elements.welcomePrompts) return;
+      elements.welcomePrompts.hidden = !open;
+      elements.promptToggle.setAttribute('aria-expanded', String(open));
+      const target = open ? elements.welcomePrompts : elements.promptToggle;
+      target.scrollIntoView({ block: 'nearest' });
+    }
+    elements.promptToggle?.addEventListener('click', () => {
+      showPrompts(elements.welcomePrompts.hidden);
+    }, { signal });
+    elements.welcomeScreen?.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || event.isComposing || !elements.welcomePrompts
+          || elements.welcomePrompts.hidden) return;
+      event.preventDefault();
+      showPrompts(false);
+      elements.promptToggle.focus();
+    }, { signal });
+
     elements.suggestionCards.forEach((card) => {
       card.addEventListener('click', () => {
         if (card.dataset.welcomeTool) {
@@ -6927,6 +6947,7 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
           return;
         }
         if (draftBlocksReplacement(card.dataset.prompt || '')) return;
+        showPrompts(false);
         if (card.dataset.needsFile === 'true' && getAttachedFiles().length === 0) {
           elements.messageInput.value = card.dataset.prompt || '';
           elements.messageInput.dispatchEvent(new Event('input', { bubbles: true }));

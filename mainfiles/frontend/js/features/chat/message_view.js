@@ -2456,7 +2456,7 @@ function buildMessageNode(msg, {
   const metaHtml = repeatMeta && getSetting('showMessageTimes') !== true ? ''
     : `<div class="msg-meta">${repeatMeta ? '' : `
         <span class="msg-author" data-test-id="msg-author">${escapeHtml(model?.name || msg.model || "Assistant")}</span>
-        ${msg.instant || (model?.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}`}
+        ${msg.instant || !model?.provider || (model.name || msg.model || '').toLowerCase().includes(info.label.toLowerCase()) ? '' : `<span class="msg-provider-tag" style="color:color-mix(in srgb, ${info.color} 50%, var(--text-primary))">${escapeHtml(info.label)}</span>`}`}
         <span class="msg-time">${formatTime(msg.created_at)}</span>
         ${Number.isFinite(msg.response_time) ? `<span class="msg-response-time" title="Reply took ${msg.response_time.toFixed(1)} seconds">${msg.response_time.toFixed(1)}s</span>` : ""}
       </div>`;

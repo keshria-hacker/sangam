@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Aligned chat tabs, search and sidebar controls. Prompts now sits beside
+  the other five welcome actions. Escape closes the list and returns focus
+  to Prompts. Narrow phones keep the send and voice controls together.
+
 - Search from the tab strip and filter results by chats, files or
   memories. Switch to All features to find a command. Keyboard navigation
   keeps result rows in place and closing search clears its query and list.

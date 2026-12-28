@@ -50,20 +50,20 @@ def test_roomy_composer_fits_phone_row():
         in BLOCK
     assert 'padding-inline:min(var(--space-4),calc(var(--space-px)*8));' in BLOCK  # P51B89-C: tokenised
     assert 'padding-inline:min(var(--space-3),calc(var(--space-px)*6));' in BLOCK
-    # Nothing hidden to make it fit except More's word at <=340px,
-    # where its icon + accessible name stay.
-    block = BLOCK.split("P51B10-C", 1)[0]  # P51B89-C: BLOCK runs to EOF
-    assert block.count("display:none") == 1
-    assert ".composer-more-btn .pill-label{display:none;}" in block
+    # On the narrowest phones the model gets its own line, so More
+    # keeps its visible name alongside the other actions.
+    block = BLOCK.split("P51B10-C", 1)[0]
+    assert "display:none" not in block
+    assert ".composer-more-btn .pill-label{display:none;}" not in CSS
+    assert ".model-selector{flex:1 0 100%;max-width:none;}" in CSS
 
 
 def test_accessibility_mode_never_shrinks_targets():
     assert "min-height:44px;" in BLOCK
     # Checkbox/radio/range keep their own size (no 44px stretch).
     assert 'input:not([type="checkbox"],[type="radio"]' in BLOCK
-    # Desktop pills join the 40px row; the rule is desktop-scoped
-    # so phone pills reach 44px instead.
-    pill = BLOCK.index(".pill-control{min-height:40px;}")
+    # Accessible desktop controls keep the same 44px floor as touch.
+    pill = BLOCK.index('body[data-pref-accessibility-mode="true"] .composer-controls .pill-control{min-height:44px;}')
     assert "@media (min-width:641px)" in BLOCK[:pill].rsplit("}", 1)[-1] \
         or "min-width:641px" in BLOCK[max(0, pill - 200):pill]
 

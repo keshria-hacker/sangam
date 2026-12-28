@@ -423,5 +423,5 @@ def test_card_radius_split_distribution_is_pinned():
     # deleted with the sidebar collapse removal in the 2026-12-09
     # sidebar-minimal round.)
     text = CSS.read_text(encoding="utf-8")
-    assert text.count("var(--radius-10)") == 44  # H seam re-pin: +2 tokenised sites since 42  # FIX13 UI surfaces tokenised radii (was 28)  # P7-19: +4; P8: +1; P10: +3; P11: +2; P12: +1; P15: +1 review card; P17: +1 plan review card; P38 milestone: +1 composer square radius tokenised
+    assert text.count("var(--radius-10)") == 46  # Search field and welcome tools
     assert text.count("var(--radius-12)") == 38  # H seam re-pin: +1 tokenised site since 37  # FIX14: +2 tokenised sites (attachment chip, toast)  # FIX13 UI surfaces tokenised radii (was 14)  # P7-19: +3 tokenised P7 surfaces; FIX3 seam re-base: +1 tokenised site in fix rounds, verified by scan

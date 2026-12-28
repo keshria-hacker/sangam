@@ -1,5 +1,11 @@
 # Sangam — current state (single source of truth)
 
+Web chat refinement on development, based on 6348c862b. Aligned the
+tab strip, welcome actions and mobile composer. Prompts opens inline.
+136 focused frontend tests passed. Isolated browser checks covered mouse,
+touch, draft preservation, sidebar centering and search using sample data.
+First load is 420,411 gzip bytes. Live providers were not exercised.
+
 Web search update on development, based on e41369e11. Added tab-strip
 search, local result filters, readable snippets, touch dismissal and
 in-place keyboard selection. In headless Chromium, dispatching 100
