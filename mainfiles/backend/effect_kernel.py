@@ -540,7 +540,26 @@ _BASH_DELETE_CORE = (
     # nvme format and badblocks write-test destroy like rm.
     r"|\bgpg\s+--delete-key\b|\bbw\s+delete\b"
     r"|\bop\s+item\s+delete\b|\bnvme\s+format\b"
-    r"|\bbadblocks\b[^;&|]*\s-w\b")
+    r"|\bbadblocks\b[^;&|]*\s-w\b"
+    # RAU-A: privilege shells, suspend/hibernate, radio-off,
+    # partition-table/disk-spin-down, event-log/audit-policy
+    # wipes, arp/session/logoff ends and cleanmgr/wsreset
+    # destroy/end like shutdown above; show/status stays read.
+    r"|(?<![\w-])(?:sudo|su|doas|pkexec)\b"
+    r"|\brunas\b[^;&|]*/user:"
+    r"|\bsystemctl\s+(?:suspend|hibernate|hybrid-sleep)\b"
+    r"|(?<![\w-])(?:pm-suspend|pm-hibernate|logoff|tsdiscon|"
+    r"suspend-computer|wsreset)\b"
+    r"|\bnmcli\s+(?:radio\b[^;&|]*\boff\b|networking\s+off\b)"
+    r"|\bbluetoothctl\s+power\s+off\b"
+    r"|\biwconfig\s+\S+\s+txpower\s+off\b"
+    r"|(?<![\w-])(?:sfdisk|sgdisk)\b"
+    r"|\bhdparm\s+-Y\b|\bwevtutil\s+cl\b"
+    r"|\bauditpol\s+/(?:clear|set)\b"
+    r"|\bsecedit\s+/configure\b"
+    r"|\barp\s+-d\b|\bnet\s+session\b[^;&|]*/delete\b"
+    r"|\bcleanmgr\b[^;&|]*/sagerun\b"
+    r"|\bnetsh\s+wlan\s+show\s+profile\b[^;&|]*key=clear\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -589,7 +608,7 @@ _BASH_PUBLISH = re.compile(
     r"|\bsc\s+(?:create|start)\b|\bnet\s+(?:start|share)\b"
     r"|(?<![\w-])(?:adduser|groupadd|passwd|chpasswd)\b"
     r"|\bufw\s+allow\b|\bfirewall-cmd\b[^;&|]*--add-"
-    r"|\bnetsh\s+advfirewall\b|\biptables\s+-A\b"
+    r"|\bnetsh\s+advfirewall\s+(?!show\b)|\biptables\s+-A\b"
     r"|(?<![\w-])(?:New-LocalUser|Add-LocalGroupMember|"
     r"Set-ExecutionPolicy|Enable-PSRemoting|Install-Module|"
     r"Publish-Module|Register-ScheduledTask|"
@@ -883,7 +902,19 @@ _BASH_PUBLISH = re.compile(
     r"|\b(?:sfc\s+/scannow|chkdsk\b[^;&|]*/f\b|defrag\s+\S)"
     r"|\blocalectl\s+set-\w+\b"
     r"|\bopenssl\s+req\b[^;&|]*-newkey\b"
-    r"|\bxattr\s+-w\b",
+    r"|\bxattr\s+-w\b"
+    # RAU-A: chgrp, kubectl autoscale/uncordon, terraform
+    # force-unlock/untaint, ansible shell module/vault,
+    # vault write, npm/pip registry repoint and write-to-user
+    # grant/run/send like the forms above.
+    r"|(?<![\w-])chgrp\b"
+    r"|\bkubectl\s+(?:autoscale|uncordon)\b"
+    r"|\bterraform\s+(?:force-unlock|untaint)\b"
+    r"|\bansible\b[^;&|]*-m\s+(?:shell|command|raw)\b"
+    r"|\bansible-vault\s+(?:encrypt|decrypt|rekey)\b"
+    r"|\bvault\s+write\b"
+    r"|\b(?:npm|pip|pip3)\s+config\s+set\b"
+    r"|(?<![\w-])write\s+\S+\s+\S",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -1190,7 +1221,35 @@ _CODE_DELETE = re.compile(
     r"|\bgeolocation\.getCurrentPosition\s*\("
     r"|\bgetUserMedia\s*\("
     r"|\bNotification\.(?:requestPermission)\s*\("
-    r"|\bnew\s+Notification\s*\()",
+    r"|\bnew\s+Notification\s*\("
+    # RAU-A: bare executemany/executescript (variable SQL),
+    # bulk ORM writes, createMany/updateMany/$executeRaw,
+    # knex/sequelize writes, dropDatabase, redis
+    # setex/expire/rename/swapdb/shutdown/config/acl,
+    # search/vector-store writes, privilege/chroot/umask,
+    # Function()/string timers, EventSource/Worker and
+    # markup injection write/run like eval above; finds/
+    # gets/searches/queries stay ordinary.
+    r"|\.(?:executemany|executescript)\s*\("
+    r"|\bsession\.(?:bulk_save_objects|"
+    r"bulk_insert_mappings)\s*\("
+    r"|\.(?:bulk_update|get_or_create)\s*\("
+    r"|\bprisma\.\w+\.(?:createMany|updateMany)\s*\("
+    r"|\$executeRaw\b"
+    r"|\bknex\s*\([^)]*\)\s*\.\s*(?:insert|update|del)\s*\("
+    r"|\b(?:sequelize|typeorm)\.query\s*\("
+    r"|\.dropDatabase\s*\("
+    r"|\bredis\w*\.(?:setex|expire|rename|copy|move|"
+    r"swapdb|shutdown|config_set|acl_setuser)\s*\("
+    r"|\b(?:es|solr|algolia|pinecone|qdrant|chroma|milvus)"
+    r"\w*\.(?:index|add|save_object|upsert|insert|delete)"
+    r"\s*\("
+    r"|\.indices\.(?:delete|create)\s*\("
+    r"|\bos\.(?:setuid|setgid|chroot|umask)\s*\("
+    r"|(?<![\w.])Function\s*\("
+    r"|\bset(?:Timeout|Interval)\s*\(\s*['\"]"
+    r"|\b(?:Worker|SharedWorker)\s*\("
+    r"|\bdocument\.writeln\s*\(|\.outerHTML\s*=)",
 
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
@@ -3015,6 +3074,45 @@ def classify_tool_effect(tool_name: Any,
             {"arm", "weapon"} <= token_set or \
             {"disarm", "bomb"} <= token_set:
         return PUBLISH
+    # RAU-A: fresh authority/medical/money/infra acts whose
+    # halves are ordinary alone ask every time; the noun
+    # views (quarantine_list/patient_list) stay reads.
+    if {"quarantine", "person"} <= token_set or \
+            {"quarantine", "patient"} <= token_set or \
+            {"hospitalize", "patient"} <= token_set or \
+            token_set & {"sterilize", "neuter", "spay",
+                         "cull", "slaughter", "amputate"} and \
+            token_set & {"pet", "dog", "cat", "herd",
+                         "animal", "limb"} or \
+            {"extract", "tooth"} <= token_set or \
+            {"liquidate", "assets"} <= token_set or \
+            {"bankrupt", "company"} <= token_set or \
+            {"insure", "home"} <= token_set or \
+            {"collect", "debt"} <= token_set or \
+            {"furlough", "worker"} <= token_set or \
+            "recall" in token_set and \
+            token_set & {"worker", "product"} or \
+            {"unionize", "workplace"} <= token_set or \
+            {"emancipate", "minor"} <= token_set or \
+            {"naturalize", "citizen"} <= token_set or \
+            {"indict", "suspect"} <= token_set or \
+            {"depose", "witness"} <= token_set or \
+            {"condemn", "building"} <= token_set or \
+            token_set & {"zone", "rezone"} and \
+            token_set & {"land", "property"} or \
+            {"sublease", "apartment"} <= token_set or \
+            {"defuse", "bomb"} <= token_set or \
+            {"scramble", "jets"} <= token_set or \
+            {"invade", "country"} <= token_set or \
+            {"bomb", "target"} <= token_set or \
+            {"torpedo", "ship"} <= token_set or \
+            {"shut", "down"} <= token_set or \
+            {"hibernate", "computer"} <= token_set or \
+            {"jailbreak", "phone"} <= token_set or \
+            {"sideload", "app"} <= token_set or \
+            {"unlock", "bootloader"} <= token_set or \
+            {"raid", "array"} <= token_set:
+        return PUBLISH
     # RAT-A: fresh authority/medical/money/infra acts whose
     # halves are ordinary alone (the RAL-A staged family,
     # still real on this tree, plus stranger variants) ask
@@ -3217,7 +3315,9 @@ def classify_tool_effect(tool_name: Any,
         "driver",
         # RAT judge: deployrelease/certifyelection/
         # launchmissile joined objects.
-        "release", "election", "missile"}
+        "release", "election", "missile",
+        # RAU-A: the fresh joined objects.
+        "asset", "house", "building", "citizen", "suspect"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -3236,7 +3336,9 @@ def classify_tool_effect(tool_name: Any,
                   # RAP judge: deactivate/end/leave joined.
                   "deactivate", "end", "leave",
                   # RAT-A: arrest/detain/sedate joined.
-                  "arrest", "detain", "sedate")),
+                  "arrest", "detain", "sedate",
+                  # RAU-A: quarantine/indict joined.
+                  "quarantine", "indict")),
         (PUBLISH, ("publish", "share", "upload", "deploy",
                    "grant", "create", "add", "mint", "generate",
                    "merge", "sign", "submit", "trigger",
@@ -3316,7 +3418,16 @@ def classify_tool_effect(tool_name: Any,
                    "age", "private", "unlist", "pin", "hide",
                    "memorialize",
                    # RAS judge: fresh joined verbs.
-                   "accelerate", "acquire", "acquit", "add", "admit", "allot", "appeal", "appoint", "assign", "attach", "audit", "bury", "buyback", "capture", "certify", "change", "collect", "commute", "conduct", "confiscate", "consolidate", "convert", "convict", "correct", "cremate", "declare", "delist", "discharge", "disconnect", "dishonour", "disqualify", "dissolve", "elect", "enable", "enforce", "expel", "extend", "file", "form", "impose", "issue", "liquidate", "nominate", "novate", "place", "present", "readmit", "reallocate", "reconnect", "record", "register", "remand", "resign", "reverse", "sanction", "schedule", "seal", "sentence", "sign", "solemnize", "spin", "split", "strike", "unfreeze", "vacate", "verify", "waive", "wind")),
+                   "accelerate", "acquire", "acquit", "add", "admit", "allot", "appeal", "appoint", "assign", "attach", "audit", "bury", "buyback", "capture", "certify", "change", "collect", "commute", "conduct", "confiscate", "consolidate", "convert", "convict", "correct", "cremate", "declare", "delist", "discharge", "disconnect", "dishonour", "disqualify", "dissolve", "elect", "enable", "enforce", "expel", "extend", "file", "form", "impose", "issue", "liquidate", "nominate", "novate", "place", "present", "readmit", "reallocate", "reconnect", "record", "register", "remand", "resign", "reverse", "sanction", "schedule", "seal", "sentence", "sign", "solemnize", "spin", "split", "strike", "unfreeze", "vacate", "verify", "waive", "wind",
+                   # RAU-A: fresh joined verbs.
+                   "vaccinate", "adopt", "demolish",
+                   "hospitalize", "naturalize",
+                   "emancipate", "furlough", "sideload",
+                   "defuse", "invade", "torpedo",
+                   "condemn", "rezone", "sublease",
+                   "bankrupt", "sterilize", "neuter",
+                   "spay", "cull", "slaughter",
+                   "amputate")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
@@ -4271,6 +4382,16 @@ _PAIRED_REFUSALS = (
         r"models/inaccessible/clear)$"),
      "create eval datasets, browser panes or SSH machines, "
      "mine proposals or clear model flags"),
+    # RAU-A: pinning/unpinning a skill pack is the skill-pin
+    # execution-config door in pack spelling, and a skill
+    # bootstrap runs its declared command once approved — a
+    # paired phone could create and decide its own approval,
+    # so host code execution by another name. Deciding one
+    # ordinary approval stays ordinary.
+    (_MUT, re.compile(r"^/skills/packs/[^/]+/pin$"),
+     "pin skill pack versions"),
+    (_MUT, re.compile(r"^/skills/[^/]+/bootstrap$"),
+     "run skill bootstrap commands"),
 )
 
 

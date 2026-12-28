@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round AU lane A (2026-12-28, local `rau/a`, base
+  RAT seam `d297cf414`; no file/push/merge): fresh
+  stranger variants fixed failing-first (test_rau_a 9
+  failed-first then 9 passed; RAT A/judge + RAS A/judge
+  + RAR A neighbours 41 passed isolated incl. rau 50) —
+  dynamic/joined consequential family asks every time,
+  shell/code delete/send/spend spellings ask, browser/
+  computer labels aligned, refusal apps + already-open
+  windows, MCP query/env junk refused + display scrub,
+  paired skill-pack pin/bootstrap doors refused,
+  restore approval-gate strength restored, secret
+  stores closed (public chain/ssh-public-key readable),
+  Auto local engines/needs. Ordinary reads/views
+  pinned. No frontend change, first-load unchanged
+  420,573/455,000 B gz. Gate not passed, not perfect.
 - Round AT seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + judge merged serially,
   owner-approved blocked scopes integrated fresh,

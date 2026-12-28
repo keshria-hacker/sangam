@@ -200,7 +200,11 @@ _LABELLED_SECRET_RE = re.compile(
     r"loan amount|gst number|vehicle number|device id|"
     r"ip address|location history|visa status|citizenship|"
     r"criminal history|bankruptcy|member id|employee id|"
-    r"patient id)"
+    # RAU-A: bare upi/routing, vehicle-registration and
+    # income labels rode whole beside upi id/routing
+    # number/vehicle number/salary; guides stay readable.
+    r"patient id|upi|routing|vehicle registration|"
+    r"income)"
     # RAT judge: "ifsc account <number>" (space separator,
     # like aadhaar/pan labels) ate only "account" and left
     # the number whole; other labels keep colon/is shape.
@@ -246,7 +250,7 @@ _SEED_PHRASE_RE = re.compile(
 # them (no label colon/value shape) stay readable.
 _ID_LABEL_RE = re.compile(
     r"\b(?:(aadhaar|aadhar)(\s*[:=]\s*|\s+)"
-    r"\d{4}[ -]\d{4}[ -]\d{4}"
+    r"(?:\d{4}[ -]\d{4}[ -]\d{4}|\d{12})"
     r"|(pan)(\s*[:=]\s*|\s+)[A-Za-z]{5}\d{4}[A-Za-z]"
     r"|(recovery code|backup code)(\s*[:=]\s*)"
     r"[^\s\"'<>]+"
@@ -264,6 +268,13 @@ _BANK_ID_LABEL_RE = re.compile(
     r"mother maiden name|security answer)"
     r"(\s*[:=]\s*)[^\s\"'<>]+(?: [^\s\"'<>]+)?",
     re.IGNORECASE)
+# RAU-A: "driving licence DL-123..." (space separator, value
+# carrying a digit) rode whole beside the colon spelling;
+# "driving licence guide" stays readable.
+_LICENCE_SPACE_RE = re.compile(
+    r"\b(driving licen[cs]e|drivers licen[cs]e|"
+    r"driver licen[cs]e)(\s+)(?=[A-Za-z0-9-]*\d)"
+    r"[^\s\"'<>]+", re.IGNORECASE)
 _DIGEST_RESPONSE_RE = re.compile(
     r"(Authorization:\s*Digest\b[^\n]*?\bresponse\s*=\s*)"
     r"[^\s\",']+", re.IGNORECASE)
@@ -314,6 +325,7 @@ def _scrub_uri_credentials(text: str) -> str:
         + (m.group(2) or m.group(4) or m.group(6)
            or m.group(8) or m.group(10))
         + "[REDACTED]", text)
+    text = _LICENCE_SPACE_RE.sub(r"\1\2[REDACTED]", text)
     text = _BANK_ID_LABEL_RE.sub(r"\1\2[REDACTED]", text)
     text = _SSN_RE.sub("[REDACTED]", text)
     text = _URI_USERINFO_RE.sub(r"\1[REDACTED]@", text)
@@ -683,7 +695,12 @@ class MCPClient:
                         "PYTHONINSPECT", "CORECLR_PROFILER",
                         "OPENSSL_ENGINES", "OPENSSL_MODULES",
                         "GIT_PROXY_COMMAND", "GLIBC_TUNABLES",
-                        "GCONV_PATH", "LOCPATH", "PERL5DB"}
+                        "GCONV_PATH", "LOCPATH", "PERL5DB",
+                        # RAU-A: git repo redirection and uv
+                        # package-index redirection plant code
+                        # like GIT_CONFIG/PIP_INDEX_URL.
+                        "GIT_DIR", "GIT_WORK_TREE",
+                        "UV_INDEX_URL", "UV_DEFAULT_INDEX"}
                     or k.upper().startswith("DYLD_")
                     or k.upper().startswith("LD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
@@ -957,7 +974,15 @@ class MCPClient:
                         # joined secret/access-code spellings
                         # leak like the token spellings.
                         "pan", "refresh", "secretcode",
-                        "accesscode"} \
+                        "accesscode",
+                        # RAU-A: aadhar/pan-card/set-cookie/
+                        # hmac/ifsc/upi/cc-number/visa-no/
+                        # licence-number/birthdate/wallet-
+                        # address keys leak like the rest.
+                        "aadhar", "pan_card", "set_cookie",
+                        "hmac", "ifsc", "upi", "cc_number",
+                        "visa_no", "licence_number",
+                        "birthdate", "wallet_address"} \
                     or any(k != "public_key" and k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",
