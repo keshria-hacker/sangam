@@ -187,7 +187,10 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 r"|connection\s+url|connect\s+url"
                 r"|custom\s+(?:url|endpoint)"
                 r"|gateway\s+(?:link|server)"
-                r"|proxy\s+(?:url|address)|your\s+server)"
+                r"|proxy\s+(?:url|address)|your\s+server"
+                # RAU judge: "my server:" / "lm studio:" labels.
+                r"|my\s+server|lm[\s-]?studio"
+                r"|lm[\s-]?studio\s+(?:address|url|server))"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)

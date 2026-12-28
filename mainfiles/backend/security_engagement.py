@@ -361,7 +361,8 @@ def fix_verification_record(*, before_validated: int,
             text = text.lstrip("/")
         elif text.lower().startswith("file:"):
             # RAS-C: file:src/app.py is the same spelling.
-            text = text[len("file:"):].lstrip("/")
+            # RAU judge: "file: src/app.py" label too.
+            text = text[len("file:"):].strip().lstrip("/")
         elif re.match(r"(?i)(?:vscode|cursor)://file/", text):
             # RAT-C: an editor link names the same file.
             text = re.sub(r"(?i)^(?:vscode|cursor)://file/",
@@ -389,6 +390,15 @@ def fix_verification_record(*, before_validated: int,
             r"^lines?\s*:?\s*\d+"
             r"(?:\s*(?:-|–|—|,|to)\s*\d+)?\s+in\s+",
             "", text, flags=re.IGNORECASE)
+        # RAU judge: "line 10 of src/app.py" and a
+        # "file: src/app.py" / "path: src/app.py" label are
+        # where/which spellings, not a different file.
+        text = re.sub(
+            r"^lines?\s*:?\s*\d+"
+            r"(?:\s*(?:-|–|—|,|to)\s*\d+)?\s+of\s+",
+            "", text, flags=re.IGNORECASE)
+        text = re.sub(r"^(?:file|path|filename)\s*:\s+",
+                      "", text, flags=re.IGNORECASE)
         text = re.sub(r"@L\d+(?:-L?\d+)?$", "", text,
                       flags=re.IGNORECASE)
         # RAU-C: a bracketed line/range suffix

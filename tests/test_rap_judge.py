@@ -55,7 +55,9 @@ follow already asks as a publish act),
 Datadog/Splunk/PagerDuty/ServiceNow/Salesforce/HubSpot/
 (monitoring/CRM tools; consequential
 clicks already ask), urllib urlopen (a GET read like
-requests.get), export.csv (generic name, no identity/finance
+requests.get — superseded: the RAS judge deliberately
+made urlopen ask for egress, re-pinned RAU judge;
+requests.get stays ordinary), export.csv (generic name, no identity/finance
 word), edge-ai/device-ai/embedded-ai/wasm-ai (could be a
 cloud edge, not known-free), code/script/table part types
 (plain text a chat model reads), ~/ $HOME %USERPROFILE%
@@ -172,12 +174,14 @@ def test_dynamic_shell_code_fresh_floors():
             "location.assign(url)", "location.replace(url)",
             "element.click()", "navigator.share(x)",
             "ldap_conn.modify(dn,changes)", "ldap_conn.delete(dn)",
-            "ldap_conn.add(dn,classes,attrs)"):
+            "ldap_conn.add(dn,classes,attrs)",
+            # RAU judge re-pin: RAS judge made urlopen ask.
+            "urllib.request.urlopen(req)"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) in (
                 "send", "publish", "delete"), code
     for code in ("print(1+1)", "requests.get(url)",
-                 "urllib.request.urlopen(req)", "cache.get('k')",
+                 "cache.get('k')",
                  "localStorage.getItem(k)", "location.href"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) is None, code

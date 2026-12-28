@@ -802,6 +802,11 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'shayari suvichar meme stylish name font style'],
     ['Debate, current affairs & GK', 'There is no debate, current-affairs or GK switch in Sangam — ask in chat to practise a debate or explain a topic, and Sangam will search the web when a search provider is connected; without one it will say so plainly. This guide is in Data overview.',
       '[data-camera-guide]', 'debate current affairs gk general knowledge'],
+    // RAU judge: more everyday dead ends; honest guides.
+    ['Voice note, shopping list & lyrics', 'There is no voice-note, shopping-list or lyrics switch in Sangam — dictate with the microphone in chat, keep a shopping list in Life, and ask in chat to write or explain song words with you. This guide is in Data overview.',
+      '[data-camera-guide]', 'voice note shopping list lyrics song words'],
+    ['QR code generator, coin toss & dice', 'There is no qr-code-generator, coin-toss or dice switch in Sangam — ask in chat for a random pick or a coin toss, and pairing your phone by QR code is in Devices & LAN access. This guide is in Data overview.',
+      '[data-camera-guide]', 'qr code generator coin toss dice random pick'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],

@@ -289,6 +289,8 @@ def _clean_reset_code(raw: str) -> str:
             r"|reset\s+pin|recovery\s+pin|forgotten\s+code"
             r"|temporary\s+password|temp\s+password"
             r"|unlock\s+code"
+            # RAU judge: "otp code:" copied from a note.
+            r"|otp\s+code"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"

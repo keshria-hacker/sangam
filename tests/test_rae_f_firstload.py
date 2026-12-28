@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 420_978, total  # RAU merged B+F re-pin (Show/Hide eager, CSS deferred) (budget 455,000, headroom 34,022 B)
+    assert total == 420_989, total  # RAU judge re-pin (sangam-username mirror eager) (budget 455,000, headroom 34,011 B)
     assert 455_000 - total >= 20_000, total
 
 

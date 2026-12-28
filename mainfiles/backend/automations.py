@@ -247,6 +247,16 @@ def _canonical_trigger(trigger: Any) -> Any:
             r"^each\s+(morning|evening|afternoon|night)"
             r"(\s+at\s+.+)$", r"every \1\2", text,
             flags=re.IGNORECASE)
+        # RAU judge: "first of the month at 9am" / "1st day
+        # of month at 9am" are the monthly-1st schedule.
+        text = re.sub(
+            r"^first\s+(?:day\s+)?of\s+(?:the\s+)?month"
+            r"(?:\s+at)?\s+(.+)$", r"monthly 1st \1",
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(\d{1,2})(?:st|nd|rd|th)\s+day\s+of\s+"
+            r"(?:the\s+)?month(?:\s+at)?\s+(.+)$",
+            r"monthly \1st \2", text, flags=re.IGNORECASE)
         text = re.sub(
             r"^(\d{1,2})(?:st|nd|rd|th)\s+of\s+the\s+month"
             r"(?:\s+at)?\s+(.+)$", r"monthly \1st \2",
@@ -561,6 +571,12 @@ def canonical_automation_action(action: Any) -> Any:
             "check dependency updates":
                 "dependency-brief",
             "message me in chat": "chat",
+            # RAU judge: show briefing/do backup are the
+            # same choices ("check for updates" stays
+            # ambiguous, RAT-E pin).
+            "show briefing": "briefing",
+            "show me the briefing": "briefing",
+            "do backup": "backup",
             "send a message in chat": "chat",
         }.get(cleaned, cleaned)
     return action

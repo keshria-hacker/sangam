@@ -1,5 +1,32 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AU independent judge, local
+`rau/judge`, merged seam `99e7aca7f`; no file/push/merge;
+benign surfaces only): fresh stranger variants fixed
+failing-first (test_rau_judge 7 failed-first then 7
+passed; RAU A-F + RAP judge 66 passed isolated, RAT/RAS/
+RAQ/RAR B/C/E/F neighbours 129 passed + 1 RAT-E pin
+respected — "check for updates" stays ambiguous — then
+judge+RAT-E 12 passed) — paste labels (sangam username
++ page mirror, otp code reset/one-time, bracketed code
+label, my-server/lm-studio gateway), settings guides
+(voice note/shopping list/lyrics, QR generator/coin
+toss/dice), automation first-of-month triggers born off
+(IST 9am = 03:30 UTC, undo restores OFF) + show-briefing
+actions, calendar mon-fri, life paid/salary/earned +
+INR amounts, email draft comma/bullet/bracket recipients
+(never auto-sends), conversation/folder/original
+downloads never save a 200 error page, draft newest
+words kept mid-list, preview mailto recipient named +
+compound query secrets redacted, robots Request-rate
+space list, fix-verify line-of/file-label. Truthful
+re-pins: RAP-judge urlopen now asks (RAS judge
+supersession, requests.get ordinary), RAU-F boot 37 /
+first-load pins; first-load 420,978 -> 420,989/455,000 B
+gz (+11 username mirror, 34,011 headroom, budget
+unchanged), AGENTS + 21 pins re-pinned. Rejects in test
+docstring. Gate not passed, not perfect; Windows/live/
+phone/laptop owed.
 Updated 2026-12-28 (Round AU lane A, local `rau/a`,
 base RAT seam `d297cf414`; no file/push/merge): fresh
 stranger variants fixed failing-first (test_rau_a 9

@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 420_978, source_gz  # RAU merged B+F re-pin (Show/Hide eager, CSS deferred) (budget 455,000, headroom 34,022 B)
+    assert source_gz == 420_989, source_gz  # RAU judge re-pin (sangam-username mirror eager) (budget 455,000, headroom 34,011 B)
     assert source_gz <= 455_000             # budget unchanged
 
 
