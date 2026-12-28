@@ -848,8 +848,14 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
           action: { label: 'Undo', run: () => {
             // Insert the exact slide back; edits made since the
             // delete are kept, never overwritten by a snapshot.
+            // RAS-D: say so when it cannot go back, instead of
+            // a silent no-op.
             if (destroyed || deck.slides.length >= 200
-                || deck.slides.some((s) => s.id === removedSlide.id)) return;
+                || deck.slides.some((s) => s.id === removedSlide.id)) {
+              showToast({ type: 'info', title: 'Slide was not put back',
+                message: 'This presentation changed since the delete, so the slide could not be restored.' });
+              return;
+            }
             deck.slides.splice(Math.min(removedAt, deck.slides.length),
               0, removedSlide);
             current = Math.min(removedAt, deck.slides.length - 1);
@@ -1080,9 +1086,14 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         render(); emit();
         showToast({ type: 'success', title: 'Block deleted',
           action: { label: 'Undo', run: () => {
+            // RAS-D: name a restore that cannot happen.
             if (destroyed || ownerSlide.blocks.length >= 100
                 || ownerSlide.blocks.some((b) => b.id === block.id)
-                || !deck.slides.includes(ownerSlide)) return;
+                || !deck.slides.includes(ownerSlide)) {
+              showToast({ type: 'info', title: 'Block was not put back',
+                message: 'This slide changed since the delete, so the block could not be restored.' });
+              return;
+            }
             ownerSlide.blocks.splice(
               Math.min(removedAt, ownerSlide.blocks.length), 0, block);
             if (slide() === ownerSlide) selectedId = block.id;

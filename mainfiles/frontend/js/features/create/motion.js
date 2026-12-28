@@ -709,7 +709,11 @@ export async function renderMotionSection(bodyEl) {
         });
         messageSentForJobId = jobToSend.id;
       }
-      sendChatBtn.textContent = 'Sent to chat';
+      // RAS-D: another render picked while sending owns the
+      // button now — do not relabel it sent.
+      if (currentJob === jobToSend) {
+        sendChatBtn.textContent = 'Sent to chat';
+      }
       const { openConversation } = await import('../chat/chat.js');
       await openConversation(chat.id);
       // openConversation loads the chat into the Chat tab's state but
@@ -721,9 +725,12 @@ export async function renderMotionSection(bodyEl) {
       showToast({ type: 'error', title: `Could not send to chat: ${err?.message || err}` });
     } finally {
       // Stay disabled once sent (a second click made a second chat);
-      // re-enable only for a retry of an unsent video.
-      setSendChatDisabled(!currentResult
-        || (sentForJobId === jobToSend.id && messageSentForJobId === jobToSend.id));
+      // re-enable only for a retry of an unsent video. RAS-D:
+      // only when this job still owns the button.
+      if (currentJob === jobToSend) {
+        setSendChatDisabled(!currentResult
+          || (sentForJobId === jobToSend.id && messageSentForJobId === jobToSend.id));
+      }
     }
   });
 

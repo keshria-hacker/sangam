@@ -95,7 +95,8 @@ def test_diagram_brand_save_names_earlier_brand():
 
 def test_poster_new_open_keep_edits_made_while_deciding():
     poster = _read("js/features/design/poster-canvas.js")
-    open_part = poster.split("$('[data-poster-open]')")[1].split(
+    open_part = poster.split(
+        "$('[data-poster-open]').addEventListener")[1].split(
         "$('[data-poster-new]')")[0]
     assert open_part.index("const beforeJson = designJson()") < \
         open_part.index("confirmDiscard")
@@ -109,7 +110,7 @@ def test_poster_new_open_keep_edits_made_while_deciding():
 def test_poster_saved_list_refresh_keeps_newer_pick():
     poster = _read("js/features/design/poster-canvas.js")
     refresh = poster.split("async function refreshSavedList()")[1].split(
-        "[data-poster-open-retry]")[0]
+        "$('[data-poster-open-retry]').addEventListener")[0]
     assert refresh.index("apiGet('/artifacts?type=poster") < \
         refresh.index("const chosenBefore = select.value")
 
@@ -150,7 +151,8 @@ def test_podcast_generate_keeps_draft_until_success():
 
 
 def test_podcast_refresh_keeps_current_episode_pick():
-    polish = _read("js/features/polish/polish.js")
+    polish = _read("js/features/polish/polish.js").split(
+        "renderPodcastSection")[1]
     refresh = polish.split("async function refreshList")[1].split(
         "list.addEventListener('change'")[0]
     assert refresh.index("const chosenBefore = list.value") < \

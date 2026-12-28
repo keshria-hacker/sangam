@@ -423,6 +423,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   let deletingArtifact = false;
   let exportingArtifact = false;
   let importingSheet = false;
+  let pendingSheetImport = null; // RAS-D: {fileKey, key} retry intent
   // RAG-D: page size/margins reset to A4/Normal on every
   // reopen/reload beside the kept document draft. Keep the
   // print picks on this device, account-scoped like drafts;
@@ -1272,8 +1273,15 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             form.append('file', file);
             // P50-AUTO: one intent per import file — a lost
             // response replays instead of importing twice.
-            const importKey = globalThis.crypto?.randomUUID?.()
-              || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            // RAS-D: keep that intent across attempts; minting
+            // a fresh key per try imported the file twice.
+            const fileKey = `${file.name}:${file.size}:${file.lastModified}`;
+            if (pendingSheetImport?.fileKey !== fileKey) {
+              pendingSheetImport = { fileKey,
+                key: globalThis.crypto?.randomUUID?.()
+                  || `k-${Date.now()}-${Math.random().toString(36).slice(2)}` };
+            }
+            const importKey = pendingSheetImport.key;
             const res = await apiFetch('/artifacts/import-sheet', {
               method: 'POST', body: form,
               headers: { 'X-Idempotency-Key': importKey } });
@@ -1282,6 +1290,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               throw new Error(plainApiMessage(res.status, err.detail));
             }
             const data = await res.json();
+            pendingSheetImport = null;
             if (revision !== importRevision
                 || editing?.id !== importEditingId) {
               showToast({ type: 'success', title: `Imported ${data.title}`,
@@ -1402,18 +1411,26 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       }
       const deleteBtn = event.currentTarget;
       const beforeRevision = revision;
+      // RAS-D: guard before the confirm — a double-click
+      // opened two confirms and deleted twice.
+      deletingArtifact = true;
+      deleteBtn.disabled = true;
       const approvedDelete = await showConfirmDialog({
         title: `Delete "${editing.title || 'artifact'}" and all its versions?`,
         message: 'You can undo this straight after deleting — the document and its versions come back.',
         confirmLabel: 'Delete',
       });
-      if (!approvedDelete) return;
+      if (!approvedDelete) {
+        deletingArtifact = false;
+        deleteBtn.disabled = false;
+        return;
+      }
       if (revision !== beforeRevision) {
+        deletingArtifact = false;
+        deleteBtn.disabled = false;
         showToast({ type: 'info', title: 'Your document changed while you were deciding, so it was not deleted.' });
         return;
       }
-      deletingArtifact = true;
-      deleteBtn.disabled = true;
       try {
         const deleted = await (await apiDelete(`/artifacts/${a.id}`)).json().catch(() => ({}));
         discardDocumentDraft(workspace, a.id);

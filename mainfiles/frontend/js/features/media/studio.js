@@ -634,13 +634,15 @@ export async function renderStudioSection(container) {
         const id = b.dataset.deleteJob;
         b.addEventListener('click', async () => {
           if (b.disabled) return;
+          // RAS-D: guard before the confirm — a double-click
+          // opened two confirms and deleted twice.
+          b.disabled = true;
           const approved = await showConfirmDialog({
             title: 'Delete this from the gallery?',
             message: 'You can undo this straight after deleting. The result file stays on this computer; only this gallery card goes.',
             confirmLabel: 'Delete',
           });
-          if (!approved) return;
-          b.disabled = true;
+          if (!approved) { b.disabled = false; return; }
           try {
             const deleted = await (await apiFetch(
               `/media-jobs/${encodeURIComponent(id)}`,

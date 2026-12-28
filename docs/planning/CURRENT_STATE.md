@@ -1,5 +1,22 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AS lane D, local `ras/d`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/d/e untouched): create journeys fresh
+variants fixed failing-first (writing copy-label restore,
+data CSV-edit cancels large-run confirm, motion send
+finish only own job, diagram export IR submitted source +
+brand earlier naming, poster New/Open edits while deciding
++ saved-list newer pick, research approve-time picks +
+clarify hint clears, media delete guard, podcast draft
+kept until generate success + refresh current episode +
+render download/earlier naming, slides undo cannot-restore
+named, document delete guard, sheet import key kept for
+retry; rejects reasoned in test_ras_d docstring).
+test_ras_d 16 failed-first then passed; RAS-D + RAQ-D +
+RAP-D 33 passed isolated. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AR seam complete, local only,
 no file/push/merge: lanes A/C/F + independent judge
 merged serially; lanes B/D/E classifier-blocked in new
