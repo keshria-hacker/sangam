@@ -199,6 +199,22 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|storage\s+folder|files\s+folder"
                    r"|your\s+folder)"
                    r"\s*[:=：;|]?\s*(.+)\u2019$",
+                   # RAV-B: "‘Folder: /path‘" likewise.
+                   r"^\u2018(?:folder(?:\s+path)?|path|directory"
+                   r"|dir|location|workspace|project\s+folder"
+                   r"|chosen\s+folder|folder\s+location"
+                   r"|documents|home\s+folder|docs\s+folder"
+                   r"|my\s+docs|project\s+path"
+                   r"|documents\s+folder|my\s+documents"
+                   r"|data\s+folder|local\s+folder"
+                   r"|directory\s+path|folder\s+address"
+                   r"|selected\s+folder|working\s+directory"
+                   r"|storage\s+folder|files\s+folder"
+                   r"|your\s+folder|project\s+directory"
+                   r"|main\s+folder|downloads?\s+folder"
+                   r"|desktop\s+folder|backup\s+folder"
+                   r"|pictures\s+folder)"
+                   r"\s*[:=：;|]?\s*(.+)\u2018$",
                    r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
@@ -269,6 +285,11 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|folder\s+address|selected\s+folder"
         r"|working\s+directory|storage\s+folder"
         r"|files\s+folder|your\s+folder"
+        # RAV-B: project-directory/main/download(s)/desktop/
+        # backup/pictures folder labels; full path must follow.
+        r"|project\s+directory|main\s+folder"
+        r"|downloads?\s+folder|desktop\s+folder"
+        r"|backup\s+folder|pictures\s+folder"
         r"|folder\s+location)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
@@ -303,7 +324,10 @@ def clean_folder_path_input(raw: Any) -> str:
     for _round in range(6):
         before = text
         while len(text) >= 2 and \
-                _QUOTE_PAIRS.get(text[0]) == text[-1]:
+                (_QUOTE_PAIRS.get(text[0]) == text[-1]
+                # RAV-B: opening quotes on both sides.
+                or (text[0] in "\u2018\u201c"
+                    and text[-1] == text[0])):
             text = text[1:-1].strip()
         for opener, closer in (("**", "**"), ("__", "__"),
                                ("<", ">"), ("(", ")"), ("[", "]"),
@@ -326,8 +350,11 @@ def clean_folder_path_input(raw: Any) -> str:
                 for _inner in range(6):
                     stripped = probe
                     while len(stripped) >= 2 and \
-                            _QUOTE_PAIRS.get(stripped[0]) == \
-                            stripped[-1]:
+                            (_QUOTE_PAIRS.get(stripped[0]) ==
+                            stripped[-1]
+                            or (stripped[0] in "\u2018\u201c"
+                                and stripped[-1]
+                                == stripped[0])):
                         stripped = stripped[1:-1].strip()
                     for op2, cl2 in (("**", "**"), ("__", "__"),
                                      ("<", ">"), ("(", ")"),

@@ -1134,6 +1134,8 @@ def clean_pasted_code(code: str) -> str:
     # a wrong code still refuses as itself below.
     if len(normalised) >= 2 and (normalised[0], normalised[-1]) in (
             ("\u2019", "\u2019"), ("\u201d", "\u201d"),
+            # RAV-B: opening quotes on both sides.
+            ("\u2018", "\u2018"), ("\u201c", "\u201c"),
             ("\u201c", "\u201d"), ("\u2018", "\u2019"),
             # RAU judge: "(code: 123456)" bracketed label.
             ("(", ")"), ("[", "]")):
@@ -1173,7 +1175,12 @@ def clean_pasted_code(code: str) -> str:
         r"|confirm\s+code|confirmation\s+pin"
         r"|verification\s+number|security\s+number"
         # RAU judge: "otp code:" copied from a note.
-        r"|otp\s+code)"
+        r"|otp\s+code"
+        # RAV-B: authenticator/app/sms/email/2fa/mfa/otp/
+        # two-factor pin labels copied from a note too.
+        r"|authenticator\s+pin|app\s+pin|sms\s+pin"
+        r"|email\s+pin|2fa\s+pin|mfa\s+pin|otp\s+pin"
+        r"|two\s+factor\s+pin)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",
@@ -1215,6 +1222,9 @@ def clean_pasted_code(code: str) -> str:
                                # RAU-B: closing quotes both sides.
                                ("\u2019", "\u2019"),
                                ("\u201d", "\u201d"),
+                               # RAV-B: opening quotes both sides.
+                               ("\u2018", "\u2018"),
+                               ("\u201c", "\u201c"),
                                # RAT judge: TeX and
                                # low-open/high-close wraps.
                                ("``", "''"),

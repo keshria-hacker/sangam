@@ -807,6 +807,21 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'voice note shopping list lyrics song words'],
     ['QR code generator, coin toss & dice', 'There is no qr-code-generator, coin-toss or dice switch in Sangam — ask in chat for a random pick or a coin toss, and pairing your phone by QR code is in Devices & LAN access. This guide is in Data overview.',
       '[data-camera-guide]', 'qr code generator coin toss dice random pick'],
+    // RAV-B: everyday document/errand words that dead-ended;
+    // honest guides naming the real chat/official home, no
+    // fake switch and no promise of filing or paying.
+    ['Certificates: caste, income, birth & character', 'There is no caste-certificate, income-certificate, birth-certificate or character-certificate switch in Sangam — ask in chat for the steps or a draft application, and applying itself stays on the government website or office. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'caste certificate income certificate birth certificate character certificate domicile certificate'],
+    ['Admission, scholarship & online forms', 'There is no admission, scholarship or online-form switch in Sangam — ask in chat for help understanding or drafting, and filling or submitting the form itself stays on the official website. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'admission scholarship online form exam form form filling college admission'],
+    ['Rent agreement & affidavit', 'There is no rent-agreement or affidavit switch in Sangam — ask in chat or use Create to draft the words, and stamping, notarising or registering itself stays with your local office or notary. This guide is in Data overview.',
+      '[data-camera-guide]', 'rent agreement affidavit notary stamp paper agreement deed'],
+    ['Bank statement, passbook & cheque', 'There is no bank-statement, passbook or cheque switch in Sangam — ask in chat for explanations, and statements or cheque books themselves stay with your bank. Never paste account numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'bank statement passbook cheque demand draft money order'],
+    ['Courier & post office', 'There is no courier or post-office switch in Sangam — ask in chat to draft an address label or letter, and sending or tracking itself stays with the courier or post office. This guide is in Data overview.',
+      '[data-camera-guide]', 'courier post office speed post parcel tracking registered post'],
+    ['Birthday wishes & wedding invitation', 'There is no birthday-wishes or wedding-invitation switch in Sangam — just ask in chat and Sangam will write the wishes or invitation words with you. This guide is in Data overview.',
+      '[data-camera-guide]', 'birthday wishes wedding invitation invitation card good morning message anniversary wishes'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
