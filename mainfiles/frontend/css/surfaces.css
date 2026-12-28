@@ -154,7 +154,9 @@
 .wf-node span { display: block; font-size: var(--text-meta); color: var(--text-tertiary); }
 .wf-node-succeeded { border-color: var(--success); }
 .wf-node-failed { border-color: var(--danger); }
-.wf-node-skipped { opacity: 0.6; }
+/* RAP-F: opacity .6/.7/.75 put node status words at
+   2.73-4.38:1; state reads from border style + words. */
+.wf-node-skipped { border-style: dashed; }
 .wf-canvas-editor { margin-top: var(--space-6); }
 /* P7-15 graph canvas: ports, plan colouring, list fallback, gallery */
 .wf-canvas-inner { position: relative; transform-origin: 0 0; min-height: 420px; }
@@ -162,11 +164,11 @@
 .wf-node-selected { outline: 2px solid var(--accent, var(--border)); outline-offset: 1px; }
 .wf-node-multi { box-shadow: 0 0 0 2px var(--accent, var(--border)); }
 .wf-node-rerun { border-color: var(--warning, var(--danger)); border-style: dashed; }
-.wf-node-reuse { border-color: var(--success); opacity: 0.75; }
+.wf-node-reuse { border-color: var(--success); }
 .wf-node-next { outline: 2px dashed var(--accent, var(--border)); outline-offset: 2px; }
 .wf-node-connecting { outline: 2px solid var(--warning, var(--border)); outline-offset: 1px; }
 .wf-node-awaiting_input { border-color: var(--warning, var(--border)); }
-.wf-node-pending { opacity: 0.7; }
+.wf-node-pending { border-style: dotted; }
 .wf-port { position: absolute; top: 50%; width: 14px; height: 14px; transform: translateY(-50%);
   border-radius: var(--radius-pill); border: 2px solid var(--bg-secondary);
   background: var(--text-tertiary); padding: 0; z-index:var(--z-raised-2); }
@@ -975,7 +977,8 @@
   border:1px solid var(--border); border-radius:var(--radius-12); box-shadow:var(--shadow-3);
   max-height:320px; overflow-y:auto; z-index:var(--z-dropdown); padding:var(--space-3);}
 .kn-search-group{margin-bottom:var(--space-3);}
-.kn-search-type{font-size:var(--text-label); font-weight:700; text-transform:uppercase; letter-spacing:.06em; padding:var(--space-3) var(--space-5) var(--space-1);}
+.kn-search-type{font-size:var(--text-label); font-weight:700; text-transform:uppercase; letter-spacing:.06em; padding:var(--space-3) var(--space-5) var(--space-1); color:var(--text-secondary); display:flex; align-items:center; gap:var(--space-3);}
+.kn-search-type i{font-size:var(--text-micro); color:var(--chip-color, var(--text-tertiary));}
 .kn-search-item{display:block; width:100%; text-align:left; background:none; border:none; padding:var(--space-4) var(--space-5);
   border-radius:var(--radius-sm); cursor:pointer; color:var(--text-primary); font-size:var(--text-sm);}
 .kn-search-item:hover{background:var(--bg-hover);}
@@ -3538,3 +3541,73 @@ details.sg-panel-collapse > summary,
 .profile-popup-item{min-height:36px;gap:var(--space-6);padding:var(--space-4) var(--space-5);font-size:var(--text-sm);margin:0}
 .profile-popup-divider{margin:var(--space-3) var(--space-5)}
 @media (pointer:coarse){.profile-popup-item{min-height:44px}}
+
+/* RAP-F: moved from eager style.css — disclosure rows, the
+   tab-picker menu and Library tab/form/details only open
+   after sign-in + interaction, by which time this sheet is
+   media="all". Chat/home/composer stay eager. Coarse 44px
+   floors re-asserted after the bases so sheet order cannot
+   clobber them (equal specificity, this sheet last). */
+.tab-picker-menu{
+  position:fixed; min-width:min(260px, calc(100vw - 16px)); max-width:min(340px, calc(100vw - 16px)); max-height:70vh;
+  overflow-y:auto; overscroll-behavior:contain;
+  mask-image:linear-gradient(180deg,black calc(100% - 24px),transparent);
+}
+.tab-picker-group{
+  display:block; padding:var(--space-4) var(--space-5) var(--space-2); font-size:var(--text-label); font-weight:700;
+  letter-spacing:.08em; text-transform:uppercase; color:var(--text-tertiary);
+}
+.tab-picker-group:first-child{padding-top:var(--space-2);}
+
+.sg-disclosure{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); margin-top:var(--space-6); background:var(--surface-raised);}
+.sg-disclosure > summary{cursor:pointer; font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); min-height:32px; display:flex; align-items:center;}
+.sg-disclosure > summary:hover{color:var(--text-primary);}
+.sg-disclosure[open] > summary{margin-bottom:var(--space-5); color:var(--text-primary);}
+.library-tab{min-height:40px;}
+.tab-picker-menu{min-width:min(320px, calc(100vw - 16px));
+  border-radius:var(--radius-md);}
+.tab-picker-search{display:flex; align-items:center; gap:var(--space-4); padding:var(--space-4) var(--space-5); border-bottom:1px solid var(--border-soft);}
+.tab-picker-search i{color:var(--text-tertiary);}
+.tab-picker-search input{flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-body); color:var(--text-primary); min-height:40px;}
+@media (pointer:coarse){.tab-picker-search input,.palette-input-wrap input{min-height:44px;}}
+.tab-picker-list{overflow-y:auto; display:flex; flex-direction:column; gap:var(--space-1);}
+.tab-picker-menu .tab-picker-list button{min-height:40px;}
+.tab-picker-menu .tab-picker-all{color:var(--text-tertiary); font-weight:600;}
+.tab-picker-menu .tab-picker-all[aria-expanded="true"] i{transform:rotate(180deg);}
+.tab-picker-empty{padding:var(--space-6); font-size:var(--text-sm); color:var(--text-tertiary); margin:0;}
+/* Q2 beginner discovery: Start-here shortcuts sit in the list flow, and
+   each Pages row names the plain features inside it (was tooltip-only). */
+[data-picker-start-group]{display:contents;}
+[data-picker-start-group][hidden]{display:none;}
+.tab-picker-page-text{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
+.tab-picker-page-text small{font-size:var(--text-meta); color:var(--text-tertiary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+.tab-picker-menu button[hidden],.tab-picker-group[hidden]{display:none;}
+
+@media (pointer: coarse){
+  .library-tab,.tab-picker-menu .tab-picker-list button{min-height:44px;}
+  .sg-disclosure > summary{min-height:44px;}
+}
+
+.tab-picker-group{text-transform:none; letter-spacing:normal; font-size:var(--text-meta);}
+/* P8-BIG-1 MCP catalogue + delegate */
+.lib-subhead{font-size:var(--text-base); font-weight:700; margin:var(--space-10) 0 var(--space-4);}
+.lib-form{display:flex; flex-direction:column; gap:var(--space-4); padding:var(--space-6) var(--space-7); margin:var(--space-3) 0; background:var(--surface-raised); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
+.lib-form label{display:flex; flex-direction:column; gap:var(--space-2); font-size:var(--text-sm); color:var(--text-secondary);}
+.lib-form input,.lib-form select,.lib-form textarea{min-height:40px; padding:var(--space-3) var(--space-5); border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface); color:var(--text-primary); font:inherit;}
+.lib-form button{align-self:flex-start;}
+.lib-details{margin-top:var(--space-8);}
+.lib-details summary{cursor:pointer; font-size:var(--text-sm); font-weight:600; padding:var(--space-4) 0;}
+.sg-disclosure > summary{min-height:40px}
+.lib-form label{flex-direction:row;flex-wrap:wrap;align-items:center}
+@media (pointer:coarse){
+.library-tab,.tab-picker-search input,
+.tab-picker-menu .tab-picker-list button,
+.sg-disclosure > summary{min-height:44px}
+.lib-form input,.lib-form select,.lib-form textarea{min-height:44px}}
+/* RAP-F: coarse floors the earlier rules missed (approval-
+   strip option and plan skip-step checkbox rows ~23px
+   outside the tool body; sheet fill handle 9x9). Last,
+   coarse only; the handle hit area grows, paint does not. */
+@media (pointer:coarse){
+.approval-option,.ca-plan-skip{min-height:44px}
+.sheet-fill-handle::after{content:"";position:absolute;inset:-18px}}

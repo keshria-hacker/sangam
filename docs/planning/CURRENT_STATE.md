@@ -1,5 +1,18 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AP lane F, local `rap/f`, base
+RAO seam `35ad17781`, unmerged, no file/push/merge;
+blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched):
+speed/a11y — coarse 44px approval-option/plan-skip rows
++ sheet fill-handle hit area, workflow node opacity AA
+(border-style state), knowledge heading AA + type colours
+follow colour-vision mode, settings beginner plain words,
+disclosure/tab-picker/Library CSS deferred (chat/home
+eager); test_rap_f 6 failed-first then passed, lane+
+prior-F+pins 98, neighbours 115 + 2 pre-existing fin4
+pins isolated, first-load 422,073/455,000 B gz (32,927
+headroom, budget unchanged). Details in CHANGELOG. Gate
+not passed, not perfect.
 Updated 2026-12-28 (Round AO seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c

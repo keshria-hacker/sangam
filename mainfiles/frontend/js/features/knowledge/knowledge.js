@@ -78,6 +78,47 @@ const TYPE_COLORS = {
   entity: '#ec4899',
 };
 
+// RAP-F: type colours follow the colour-vision mode like the
+// status colours do — code green vs chat amber vs file teal
+// collapse under deuteranopia. Palettes reuse the mode's
+// status/accent-guard colours (light/dark grounds); labels
+// and legend words stay, colour is never the only cue.
+const TYPE_COLOR_VISION = {
+  deuteranopia: {
+    light: { memory: '#7B2D8B', document: '#0B3D91', code: '#00695F',
+      chat: '#5C6200', file: '#255C9E', module: '#5C5344',
+      source: '#A43450', entity: '#8A4B12' },
+    dark: { memory: '#C9A8E0', document: '#4DA3FF', code: '#5FD4C4',
+      chat: '#FFD166', file: '#8EC0FF', module: '#B0A58F',
+      source: '#FF8A5C', entity: '#F28A8A' },
+  },
+  protanopia: {
+    light: { memory: '#6A3FA0', document: '#0B3D91', code: '#004D5E',
+      chat: '#5C6200', file: '#255C9E', module: '#5C5344',
+      source: '#A43450', entity: '#8A4B12' },
+    dark: { memory: '#D0A2F7', document: '#4DA3FF', code: '#5FD4C4',
+      chat: '#FFE066', file: '#8EC0FF', module: '#B0A58F',
+      source: '#FF8A5C', entity: '#F28A8A' },
+  },
+  tritanopia: {
+    light: { memory: '#5B3A8E', document: '#923A90', code: '#176324',
+      chat: '#78563C', file: '#00695F', module: '#5C5344',
+      source: '#A43450', entity: '#8A4B12' },
+    dark: { memory: '#C9A8E0', document: '#E879C6', code: '#35BE5C',
+      chat: '#FFB26B', file: '#5FD4C4', module: '#B0A58F',
+      source: '#FF7D5A', entity: '#F28A8A' },
+  },
+};
+
+function typeColor(type) {
+  const root = document.documentElement;
+  const palette = TYPE_COLOR_VISION[root.dataset.colourVision];
+  if (!palette) return TYPE_COLORS[type] || '#888';
+  const ground = ['dark', 'oled'].includes(root.dataset.theme)
+    || root.hasAttribute('data-high-contrast') ? 'dark' : 'light';
+  return palette[ground][type] || '#888';
+}
+
 // REF-6: Knowledge sub-tabs — the same sub-tab treatment Work/Create
 // have. Every capability that was a section of one long scrolling page is
 // a labelled tab; nothing is removed, only moved. Files/Research/Projects
@@ -1110,7 +1151,7 @@ function renderStats(bodyEl) {
     // screen-reader users got "0 code in view" with no reason.
     const srNote = note ? `<span class="sr-only"> (${note})</span>` : '';
     return `
-    <span class="kn-chip" style="--chip-color:${TYPE_COLORS[t]}"${title}>
+    <span class="kn-chip" style="--chip-color:${typeColor(t)}"${title}>
       <i class="fa-solid fa-circle" aria-hidden="true"></i> ${label}${srNote}
     </span>`;
   }).join('');
@@ -1360,7 +1401,7 @@ function layoutAndRender(bodyEl) {
   g.appendChild(hitLayer);
   for (const nd of nodes) {
     const p = pos.get(nd.id);
-    const color = TYPE_COLORS[nd.type] || '#888';
+    const color = typeColor(nd.type);
     const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
     circle.setAttribute('cx', p.x); circle.setAttribute('cy', p.y);
     circle.setAttribute('r', 9);
@@ -1724,7 +1765,7 @@ function renderDetail(bodyEl) {
 
   panel.innerHTML = `
     <div class="kn-detail-head">
-      <span class="kn-chip" style="--chip-color:${TYPE_COLORS[nd.type] || '#888'}">
+      <span class="kn-chip" style="--chip-color:${typeColor(nd.type)}">
         <i class="fa-solid fa-circle" aria-hidden="true"></i> ${escapeHtml(nd.type || '')}
       </span>
       <button class="icon-btn" id="knDetailClose" aria-label="Close details"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -1735,7 +1776,7 @@ function renderDetail(bodyEl) {
     ${related.length ? `<h5>Related (${related.length})</h5>
       <ul class="kn-related">${related.slice(0, 12).map((r) => `
         <li><button class="kn-related-btn" data-id="${escapeHtml(r.id)}">
-          <i class="fa-solid fa-circle kn-type-dot" style="--chip-color:${TYPE_COLORS[r.type] || '#888'}" aria-hidden="true"></i>
+          <i class="fa-solid fa-circle kn-type-dot" style="--chip-color:${typeColor(r.type)}" aria-hidden="true"></i>
           ${escapeHtml((r.label || r.id).slice(0, 40))}
           <small>${escapeHtml(r.edgeType || '')}</small>
         </button></li>`).join('')}</ul>
@@ -1860,7 +1901,7 @@ async function doSearch(bodyEl) {
       const GROUP_LABELS = { memory: 'Memories', document: 'Documents', chat: 'Chats', note: 'Notes' };
       box.innerHTML = `<span class="sr-only" role="status">${results.length} result${results.length === 1 ? '' : 's'}</span>` + Object.entries(byType).map(([type, items]) => `
         <div class="kn-search-group">
-          <div class="kn-search-type" style="color:${TYPE_COLORS[type] || '#888'}">${escapeHtml(GROUP_LABELS[type] || `${type}s`)}</div>
+          <div class="kn-search-type" style="--chip-color:${typeColor(type)}"><i class="fa-solid fa-circle" aria-hidden="true"></i>${escapeHtml(GROUP_LABELS[type] || `${type}s`)}</div>
           ${items.map((r) => `
             <button class="kn-search-item" data-type="${escapeHtml(r.type)}" data-id="${escapeHtml(r.id)}" data-label="${escapeHtml(r.label || r.id)}">
               ${escapeHtml(r.label || r.id)}${r.snippet ? `<span class="kn-search-snippet">${escapeHtml(r.snippet)}</span>` : ''}
@@ -1949,7 +1990,7 @@ async function loadMemories(bodyEl) {
     }
     box.innerHTML = items.map((m) => `
       <div class="kn-mem" data-id="${escapeHtml(m.id)}">
-        <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">${escapeHtml(kindLabel(m.kind))}</span>
+        <span class="kn-chip" style="--chip-color:${typeColor('memory')}">${escapeHtml(kindLabel(m.kind))}</span>
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
         ${m.room && m.room !== 'default' ? `<span class="kn-mem-room" title="Group / folder">${escapeHtml(m.room)}/${escapeHtml(m.drawer || 'general')}</span>` : ''}
         ${m.importance != null ? `<span class="kn-mem-imp" title="How important Sangam rates this memory (0 to 1)">Importance ${Number(m.importance).toFixed(2)}</span>` : ''}
@@ -1983,7 +2024,7 @@ async function loadPinnedFacts(bodyEl) {
     }
     box.innerHTML = items.map((m) => `
       <div class="kn-mem" data-id="${escapeHtml(m.id)}">
-        <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">pinned</span>
+        <span class="kn-chip" style="--chip-color:${typeColor('memory')}">pinned</span>
         <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 160))}</span>
         <button class="icon-btn kn-pin-edit" title="Edit" aria-label="Edit pinned fact: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
         <button class="icon-btn kn-pin-unpin" title="Unpin (keep as an ordinary memory)" aria-label="Unpin fact: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-thumbtack" aria-hidden="true"></i></button>
@@ -2158,7 +2199,7 @@ async function loadMemoryRooms(bodyEl, box, isCurrent) {
           }
           memsEl.innerHTML = items.map((m) => `
             <div class="kn-mem" data-id="${escapeHtml(m.id)}">
-              <span class="kn-chip" style="--chip-color:${TYPE_COLORS.memory}">${escapeHtml(kindLabel(m.kind))}</span>
+              <span class="kn-chip" style="--chip-color:${typeColor('memory')}">${escapeHtml(kindLabel(m.kind))}</span>
               <span class="kn-mem-content">${escapeHtml((m.content || '').slice(0, 120))}</span>
               <button class="icon-btn kn-mem-edit" title="Edit" aria-label="Edit memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
               <button class="icon-btn kn-mem-del" title="Forget" aria-label="Forget memory: ${escapeHtml((m.content || '').slice(0, 60))}"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
@@ -2353,7 +2394,7 @@ async function retrieveDocuments(bodyEl) {
       // context, not as a lone flattened chunk.
       const modality = r.modality || 'text';
       const modalityChip = modality !== 'text'
-        ? `<span class="kn-chip" style="--chip-color:${TYPE_COLORS.document}">${escapeHtml(modality)}</span>` : '';
+        ? `<span class="kn-chip" style="--chip-color:${typeColor('document')}">${escapeHtml(modality)}</span>` : '';
       const chain = Array.isArray(r.context_chain) ? r.context_chain : [];
       const chainLine = chain.length > 1
         ? `<br><span class="settings-hint">${escapeHtml(chain.slice(1).map((n) => n.label).join(' › '))}</span>` : '';
@@ -2371,7 +2412,7 @@ async function retrieveDocuments(bodyEl) {
       const incomplete = r.context_complete === false
         ? `<br><span class="settings-hint">Context incomplete — indexed before structural metadata was added.</span>` : '';
       return `<div class="kn-mem">
-        <span class="kn-chip" style="--chip-color:${TYPE_COLORS.document}">${escapeHtml(c.source || 'vector')}</span>
+        <span class="kn-chip" style="--chip-color:${typeColor('document')}">${escapeHtml(c.source || 'vector')}</span>
         ${modalityChip}
         <span class="kn-mem-content"><strong>${escapeHtml(c.filename || r.filename || '')}</strong>${c.chunk_index != null ? ` · chunk ${c.chunk_index}` : ''}<br>${escapeHtml(c.excerpt || r.text || '')}${chainLine}${interpLine}${incomplete}</span>
       </div>`;
