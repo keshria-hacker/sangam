@@ -13,6 +13,21 @@ isolated with 1 pre-existing lane-B failure
 (test_ran_judge beginner paste, untouched here). Details
 in CHANGELOG. Gate not passed, not perfect.
 
+Round AP lane B (2026-12-28, local `rap/b`, base
+`35ad17781`, unmerged, no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): beginner fresh variants — table-row/
+semicolon/arrow paste across login/setup/folder/codes/
+gateway/key with page mirrors, sign-in-as/tab username,
+your-code reset, paste-this-key, gateway-url/my-server,
+folder-is/use-this/open/cd-&&, enter-code + pair-grouped
+digits; server raw caps leave room for the label (cleaned
+limits unchanged, plain errors); interrupted-draft cap
+keeps newest; settings change-email/forgot-pin/new-phone/
+data-saver guides. test_rap_b 6 failed-first then passed;
+neighbours 105 passed + first-load pin re-pinned
+422,956/455,000 B gz (32,044 headroom) isolated. Details
+in CHANGELOG. Gate not passed, not perfect.
 Updated 2026-12-28 (Round AO seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c

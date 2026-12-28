@@ -115,7 +115,8 @@ class PairingPresentIn(BaseModel):
 
     pairing_id: str | None = Field(default=None, max_length=128)
     secret: str | None = Field(default=None, max_length=256)
-    code: str | None = Field(default=None, max_length=32)
+    # RAP-B: room for a labelled code paste; cleaned exact.
+    code: str | None = Field(default=None, max_length=128)
     device_name: str | None = Field(default=None, max_length=200)
 
 

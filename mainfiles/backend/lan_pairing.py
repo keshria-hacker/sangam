@@ -172,6 +172,11 @@ def clean_pair_code(presented: str | None) -> str:
     # copy is not part of the code.
     text = re.sub("[\u200b-\u200d\ufeff\u2060\u00ad]", "",
                   text).strip()
+    # RAP-B: a markdown table row ("| Code | 123456 |") —
+    # the code is the last cell.
+    table = re.fullmatch(r"\|(?:[^|]*\|)?\s*([^|]+?)\s*\|", text)
+    if table:
+        text = table.group(1).strip()
     # RAN judge: a quote marker ("> 123456") is paste too.
     # RAO-B: heading/checkbox/emoji-bullet lines and an
     # italic/underscore-bold label are the same paste shape.
@@ -204,18 +209,21 @@ def clean_pair_code(presented: str | None) -> str:
     labelled = re.fullmatch(
         # RAN judge: "PIN: …" / "Passcode: …" labels and a
         # sentence comma glued on are paste shape too.
-        r"(?:your\s+)?(?:pair(?:ing)?\s+code"
+        # RAP-B: "Enter (this) code …", semicolon/arrow
+        # labels and pair-grouped digits ("12 34 56", the
+        # way people read a code aloud in pairs).
+        r"(?:(?:your|enter(?:\s+this)?)\s+)?"
+        r"(?:pair(?:ing)?\s+code"
         r"|verification\s+code|code|otp|pin|passcode)\s*"
-        r"(?:is\s+|[:=：]\s*|\s+[-–—]\s+)?(\d{3})[-. ]?(\d{3})"
+        r"(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*"
+        r"|\s+[-–—]\s+)?((?:\d[-. ]?){5}\d)"
         r"(?:[.!?…]+,?)?",
         text, re.IGNORECASE)
     if labelled:
-        return labelled.group(1) + labelled.group(2)
-    grouped = re.fullmatch(r"(\d{3})[-. ](\d{3})(?:[.!?…]+,?)?", text)
-    if grouped:
-        return grouped.group(1) + grouped.group(2)
-    bare = re.fullmatch(r"(\d{6})(?:[.!?…]+,?)?", text)
-    return bare.group(1) if bare else text
+        return re.sub(r"\D", "", labelled.group(1))
+    bare = re.fullmatch(
+        r"((?:\d[-. ]?){5}\d)(?:[.!?…]+,?)?", text)
+    return re.sub(r"\D", "", bare.group(1)) if bare else text
 
 
 class Pairing:

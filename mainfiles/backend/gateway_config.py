@@ -67,6 +67,12 @@ def clean_gateway_endpoint(endpoint: str) -> str:
 
     ep = re.sub("[\ufeff\u200b\u200c\u200d\u2060\u00ad]",
                 "", endpoint or "").strip()
+    # RAP-B: a markdown table row ("| Base URL | http://… |")
+    # copied from a note/chat — the address is the last cell;
+    # the scheme check below still runs on it.
+    table = re.fullmatch(r"\|(?:[^|]*\|)?\s*([^|]+?)\s*\|", ep)
+    if table:
+        ep = table.group(1).strip()
     # RAJ-B: a whole curl command copied from API docs — the
     # address in it is the gateway address. Extract only the
     # first http(s) address; a curl line with none still refuses
@@ -115,14 +121,21 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+"
                 r"(?=[\"'`*(\[«【]?https?://)", "", ep)
     ep = re.sub(r"^(?:your\s+gateway\s+is\s+"
+                # RAP-B: "My server is …" / "Server address
+                # is …" sentences, "Gateway URL:" / "API
+                # address:" / "Use this address:" labels and
+                # semicolon/arrow labels are the same shape.
+                r"|(?:my\s+server|server\s+address)\s+is\s+"
                 # RAN judge: "API endpoint: …" / "Host: …"
                 # labels from setup docs; a real http(s)
                 # address must still follow, so a LAN host
                 # named host:8080 stays an address.
                 r"|(?:url|uri|address|base\s+url|server|ollama"
-                r"|api\s+endpoint|endpoint|host"
-                r"|gateway(?:\s+address)?|server\s+address)"
-                r"\s*(?:[:=：]\s*|\s+[-–—]\s*))"  # RAO judge: = label
+                r"|api\s+endpoint|api\s+address|endpoint|host"
+                r"|gateway(?:\s+(?:address|url))?|server\s+address"
+                r"|use\s+this\s+address)"
+                r"\s*(?:\s*(?:->|=>)\s*|[:=：;]\s*"
+                r"|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
     ep = re.sub(r"^(?:url|uri)\s*=\s*(?=[\"']?https?://)",
                 "", ep, flags=re.IGNORECASE)

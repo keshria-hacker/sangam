@@ -130,6 +130,11 @@ def clean_pasted_api_key(raw: Any) -> str:
     # RAN judge: a quote marker ("> key") is paste too.
     # RAO-B: heading/checkbox/emoji-bullet lines and an
     # italic/underscore-bold label are the same paste shape.
+    # RAP-B: a markdown table row ("| API key | sk-… |")
+    # copied from a note/chat — the key is the last cell.
+    table = re.fullmatch(r"\|(?:[^|]*\|)?\s*([^|]+?)\s*\|", text)
+    if table:
+        text = table.group(1).strip()
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                   r"|[-*+•·→➜>]|\d+[.)]"
                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
@@ -142,9 +147,12 @@ def clean_pasted_api_key(raw: Any) -> str:
         # RAN judge: "My API key is …" and "Access key: …"
         # are the same known label shapes; arbitrary sentences
         # are still never mined.
-        r"^(?:(?:your|my)\s+)?(?:api\s+key|secret\s+key|access\s+key"
+        # RAP-B: "Paste/Use this key: …", semicolon/arrow labels.
+        r"^(?:(?:your|my)\s+|(?:paste|use)\s+this\s+)?"
+        r"(?:api\s+key|secret\s+key|access\s+key"
         r"|access\s+token|key|token|secret)"
-        r"\s*(?:is\s*:?\s+|[:=：]\s*|\s+[-–—]\s+)",
+        r"\s*(?:is\s*:?\s+|\s*(?:->|=>)\s*|[:=：;]\s*"
+        r"|\s+[-–—]\s+)",
         "", text, flags=re.IGNORECASE)
     # RAK-B: the client line from setup docs
     # (client = OpenAI(api_key="…")) — extract only the known
