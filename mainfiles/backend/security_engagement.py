@@ -391,6 +391,12 @@ def fix_verification_record(*, before_validated: int,
             "", text, flags=re.IGNORECASE)
         text = re.sub(r"@L\d+(?:-L?\d+)?$", "", text,
                       flags=re.IGNORECASE)
+        # RAU-C: a bracketed line/range suffix
+        # ("src/app.py [10]", "src/app.py [10-20]") is
+        # where, not which.
+        text = re.sub(
+            r"\s*\[\d+(?:\s*(?:-|–|—|,|to)\s*\d+)?\]$",
+            "", text, flags=re.IGNORECASE)
         # RAO-C: a :10-20 line range is where, not which,
         # like the :42[:7] suffix. RAP-C: the comma spelling
         # :10,20 likewise. RAQ-C: :L10, :10,20,30,
@@ -429,7 +435,11 @@ def fix_verification_record(*, before_validated: int,
         "nil", "not provided", "not available",
         "the checked file", "that file", "this file", "same",
         "above file", "previous file", "todo", "fixme",
-        "pending", "xxx")
+        "pending", "xxx",
+        # RAU-C: the same placeholder in still other words.
+        "above", "previous", "file", "filename", "path",
+        "the above file", "the previous file", "your file",
+        "my file", "a file", "any file")
     if checked in placeholders:
         checked = ""
     known_files = {_norm(f) for f in baseline_files
@@ -438,6 +448,9 @@ def fix_verification_record(*, before_validated: int,
     known_files.discard("")
     # RAT-C: a placeholder baseline file names no file —
     # unknown-baseline honesty, not a known different file.
+    # RAU-C: a placeholder beside a known file is still a
+    # baseline problem whose file was never re-checked.
+    placeholder_baseline = bool(known_files & set(placeholders))
     known_files.difference_update(placeholders)
     # RAD-C: re-checking one of several baseline files clean
     # claimed "verified-fixed" for all of them — the other
@@ -476,6 +489,19 @@ def fix_verification_record(*, before_validated: int,
                    f"{', '.join(unchecked)} was not re-checked, "
                    "so this cannot prove every fix yet — paste "
                    "the fixed code from each file and check again.")
+        if placeholder_baseline:
+            summary += (" Another confirmed problem names no "
+                        "file, so it was not re-checked either.")
+    elif after_validated == 0 and placeholder_baseline \
+            and checked:
+        verdict = "not-fully-checked"
+        summary = (f"Before: {before_validated} confirmed "
+                   f"problem(s). {checked} now checks clean, but "
+                   "another confirmed problem names no file, so "
+                   "it was not re-checked — this cannot prove "
+                   "every fix yet. Record which file each "
+                   "problem was found in and check that file "
+                   "again.")
     elif after_validated == 0:
         verdict = "verified-fixed"
         summary = (f"Before: {before_validated} confirmed "

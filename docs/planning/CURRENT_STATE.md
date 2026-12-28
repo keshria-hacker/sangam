@@ -1,5 +1,45 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AU lane C, local `rau/c`, base
+RAT seam `d297cf414`; no file/push/merge; defensive only):
+fresh stranger variants fixed failing-first (test_rau_c
+9 failed-first then 11 passed; + RAT-C/judge + RAS-C/
+RAR-C/RAQ-C 69 passed isolated, RAO-C/RAR-judge/RAP-C/
+RAN-C/RAL-C 51 passed, RAK-C/RAI-C/RAH-C/RAG-C/RAS-judge/
+RAQ-judge 69 passed; 1 pre-existing RAP-judge urlopen
+failure verified on the base, untouched) — preview
+and/+-joined addresses with slashes, joined markup links,
+srcset/ping every candidate, api.whatsapp phone/t.me
+channel/geo q/intent package recipients, numeric-IP and
+bracketed mapped-IPv6 hosts, vpa/demat/broker/nominee/
+ctc/emi/itr/form16/pension/gratuity query secrets,
+tribe/ethnicity/race/gender/disease/doctor/patient-id/
+bank-name/billing-address/latitude identity values;
+fill-plan webhook/political/union/cibil/mortgage/
+attorney/keypair/csrf/kerberos, vault/gate/locker/
+keypad/combination codes, pattern-lock/fido-key,
+legal-case/sexual-orientation/immigration-status/
+credit-limit/address twins, autocomplete/id/hint/
+helpText/aria-describedby labels; browser review
+id/class/data-action/formaction/onclick/Post labels
+consequential, plan hash binds href/formaction/label
+and type field label, consumed once; robots
+{Sangam}/<Sangam> group, Request-rate list without
+space; fix-verify [10]/[10-20] range suffix,
+above/previous/file/filename/path placeholders,
+known+placeholder baseline not verified-fixed; tracker
+popads/popcash/hilltopads/clickadu/juicyads/infolinks/
+skimresources/viglink/cxense/richrelevance/nosto/
+glassbox/decibel/pushalert/izooto/truepush/pushnami/
+gravitec/hsforms/hs-banner/usemessages/microsoft-RUM/
+exacttarget/whos.amung/clustrmaps/flagcounter/histats/
+sitemeter hosts; batch canonical host/page dedupe and
+SSRF Python/driver agreement pinned, paired/PAT
+authority/export doors refused with canonical spellings
+pinned. No frontend change, first-load unchanged
+420,573/455,000 B gz (34,427 headroom, budget
+unchanged). Rejects/residuals in test docstring. Gate
+not passed, not perfect; Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AT seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner approved blocked sangam-rai-d/raj-c/
