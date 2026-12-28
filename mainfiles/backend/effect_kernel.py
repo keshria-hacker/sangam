@@ -532,7 +532,10 @@ _BASH_DELETE_CORE = (
     r"|\bopenstack\s+stack\s+delete\b"
     r"|\bnix-collect-garbage\b[^;&|]*\s-d\b"
     r"|\bemerge\s+--unmerge\b|\bxbps-remove\b"
-    r"|\bpkg\s+delete\b")
+    r"|\bpkg\s+delete\b"
+    # RAQ-A: neon/turso deletes and mkswap destroy like rm.
+    r"|\bneonctl\s+branches\s+delete\b"
+    r"|\bturso\s+db\s+destroy\b|(?<![\w-])mkswap\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -733,7 +736,26 @@ _BASH_PUBLISH = re.compile(
     r"|\b(?:bazel|buck2)\s+run\b"
     r"|(?<![\w-])(?:eval|exec)\s+\S"
     r"|\bcurl\b[^;&|]*(?:\s-o\s|\s-O\b|--output\b)"
-    r"|(?<![\w-])(?:wget|axel|yt-dlp|gallery-dl)\b",
+    r"|(?<![\w-])(?:wget|axel|yt-dlp|gallery-dl)\b"
+    # RAQ-A: registry pushes, image/file signing, database
+    # dump exports, archive creation, encrypt/sign, cert
+    # issue, app-store/release submits, job enqueue and
+    # shell change publish/write/run like the forms above.
+    r"|\b(?:crane|oras)\s+push\b|\bcosign\s+sign\b"
+    r"|(?<![\w-])(?:pg_dump|mysqldump|mongodump)\b"
+    r"|\btar\s+-[a-z]*c[a-z]*\b|\btar\s+--create\b"
+    r"|\bzip\s+(?!-l\b)[^;&|]*\s\S"
+    r"|\b7z\s+a\b"
+    r"|\bgpg\s+--(?:encrypt|sign|clearsign|detach-sign)\b"
+    r"|\bopenssl\s+enc\b|(?<![\w-])age\s+-r\b"
+    r"|\bminisign\s+-S\b"
+    r"|\bcertbot\s+certonly\b|(?<![\w-])mkcert\b"
+    r"|\bkeytool\s+-genkey\w*\b|(?<![\w-])jarsigner\b"
+    r"|\bcodesign\b[^;&|]*--sign\b"
+    r"|\bfastlane\s+(?:deliver|supply|pilot)\b"
+    r"|\beas\s+submit\b|\bsentry-cli\s+releases\b"
+    r"|\bcelery\b[^;&|]*\scall\b|\brq\s+enqueue\b"
+    r"|(?<![\w-])chsh\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -1009,7 +1031,15 @@ _CODE_DELETE = re.compile(
     r"|\bcaches\.delete\s*\("
     r"|\blocation\.(?:assign|replace)\s*\("
     r"|\belement\.click\s*\(|\bnavigator\.share\s*\("
-    r"|\bldap\w*\.(?:modify|delete|add)\s*\()",
+    r"|\bldap\w*\.(?:modify|delete|add)\s*\("
+    # RAQ-A: bare subprocess/os.system runs, blob upload/
+    # delete, joblib/soundfile/config/plist/figure writes
+    # run/write/destroy like write_text.
+    r"|\bsubprocess\.Popen\s*\(|\bos\.(?:system|popen)\s*\("
+    r"|\.(?:upload_blob|delete_blob)\s*\("
+    r"|\bjoblib\.dump\s*\(|\bsf\.write\s*\("
+    r"|\bconfig\.write\s*\(|\bplistlib\.dump\s*\("
+    r"|\.write_html\s*\()",
 
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
@@ -1404,7 +1434,9 @@ def classify_tool_effect(tool_name: Any,
                                   # reads like order_history.
                                   "offers", "policy", "balance",
                                   # RAP-A: credit_score reads.
-                                  "score"} \
+                                  "score",
+                                  # RAQ-A: share_price reads.
+                                  "price"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
@@ -2259,6 +2291,34 @@ def classify_tool_effect(tool_name: Any,
             {"shut", "down", "computer"} <= token_set or \
             {"create", "backup"} <= token_set:
         return PUBLISH
+    # RAQ-A: fresh two-token effects whose halves are ordinary
+    # alone — prescribe/register-birth-death/acquire/dividend/
+    # registered-office/branch/write-off/recall/quarantine/
+    # verify-seller/vehicle-damage/enrol/degree/results/
+    # waitlist/admission/deed/lien/levy/auction acts ask.
+    if {"prescribe", "medicine"} <= token_set or \
+            {"register", "birth"} <= token_set or \
+            {"register", "death"} <= token_set or \
+            {"acquire", "company"} <= token_set or \
+            {"declare", "dividend"} <= token_set or \
+            {"change", "registered", "office"} <= token_set or \
+            {"open", "branch"} <= token_set or \
+            {"write", "off", "debt"} <= token_set or \
+            {"recall", "product"} <= token_set or \
+            {"quarantine", "batch"} <= token_set or \
+            {"verify", "seller"} <= token_set or \
+            {"claim", "vehicle", "damage"} <= token_set or \
+            token_set & {"enrol", "enroll"} and \
+            "child" in token_set or \
+            {"award", "degree"} <= token_set or \
+            {"declare", "results"} <= token_set or \
+            {"waitlist", "applicant"} <= token_set or \
+            {"offer", "admission"} <= token_set or \
+            {"register", "deed"} <= token_set or \
+            {"lien", "property"} <= token_set or \
+            {"levy", "account"} <= token_set or \
+            {"auction", "property"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -2354,7 +2414,19 @@ def classify_tool_effect(tool_name: Any,
         "cash", "bankaccount", "tax", "hotel", "reservation",
         "team", "secret", "prescription", "screen", "live",
         "network",
-        "camera", "bluetooth"}
+        "camera", "bluetooth",
+        # RAQ-A: the fresh joined objects.
+        "patient", "medicine", "birth", "death", "marriage",
+        "divorce", "taxrefund", "business", "company",
+        "shares", "dividend", "director", "registeredoffice",
+        "lease", "mortgage", "chargeback", "timesheet",
+        "expense", "batch", "trademark", "patent", "content",
+        "seller", "ticket", "tickets", "drivinglicense",
+        "vehicle", "vehicledamage", "surgery", "blood",
+        "vaccination", "child", "school", "degree",
+        "examresults", "results", "applicant", "admission",
+        "certificate", "translation", "buyer", "lien",
+        "wages"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -2406,7 +2478,18 @@ def classify_tool_effect(tool_name: Any,
                    # RAP judge: rotate/stake/refill/go/pair/
                    # connect joined verbs.
                    "rotate", "stake", "refill", "go", "pair",
-                   "connect")),
+                   "connect",
+                   # RAQ-A: fresh joined verbs.
+                   "discharge", "admit", "dissolve", "acquire",
+                   "buyback", "declare", "appoint", "foreclose",
+                   "mortgage", "refinance", "settle", "writeoff",
+                   "promote", "demote", "reimburse", "dispatch",
+                   "recall", "takedown", "payout", "escalate",
+                   "surrender", "insure", "graduate", "award",
+                   "reject", "waitlist", "offer", "notarize",
+                   "apostille", "certify", "break", "lien", "levy",
+                   "auction", "garnish", "seize", "counter",
+                   "sublet", "delist", "list")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),

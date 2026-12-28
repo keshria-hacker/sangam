@@ -139,7 +139,11 @@ def test_dynamic_floor_fresh_verbs():
             "waitlistapplicant", "offeradmission",
             "revokeadmission", "issuecertificate",
             "revokecertificate", "notarizedocument",
-            "apostilledocument", "certifytranslation"):
+            "apostilledocument", "certifytranslation",
+            "lienproperty", "releaselien", "garnishwages",
+            "levyaccount", "seizeassets", "auctionproperty",
+            "listproperty", "delistproperty", "counteroffer",
+            "subletproperty"):
         assert classify_tool_effect(name, {}) is not None, name
     for name in ("share_price", "patient_list", "tax_status",
                  "payroll_status", "employee_list",
