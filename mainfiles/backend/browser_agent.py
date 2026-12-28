@@ -803,7 +803,9 @@ def consequential_action(action: dict) -> dict | None:
                        # Order history.
                        "policy",
                        # RAP-A: Credit score reads.
-                       "score"}
+                       "score",
+                       # RAQ-A: Share price / Refund status read.
+                       "price", "status"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -836,11 +838,20 @@ def consequential_action(action: dict) -> dict | None:
                                        # RAO-A: Property list
                                        # reads; List property
                                        # (verb first) asks.
-                                       "property"):
+                                       "property",
+                                       # RAQ-A: Share price and
+                                       # the other noun views read.
+                                       "share", "patient", "tax",
+                                       "payroll", "employee",
+                                       "application",
+                                       "certificate"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
                        "offer", "bid", "wire", "refund",
-                       "invoice", "list"}
+                       "invoice", "list",
+                       # RAQ-A: Share price is a view, not
+                       # the share verb.
+                       "share"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -874,7 +885,9 @@ def consequential_action(action: dict) -> dict | None:
                          # ends a paid thing likewise.
                          "policy", "hotel",
                          # RAP-A: cancelling a flight likewise.
-                         "flight"}
+                         "flight",
+                         # RAQ-A: cancelling surgery likewise.
+                         "surgery"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -1489,7 +1502,21 @@ def consequential_action(action: dict) -> dict | None:
                 ({"close", "issue"}, "form"),
                 ({"generate", "token"}, "form"),
                 ({"branch", "protection"}, "form"),
-                ({"revert", "commit"}, "form")):
+                ({"revert", "commit"}, "form"),
+                # RAQ-A: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"prescribe", "medicine"}, "form"),
+                ({"register", "birth"}, "form"),
+                ({"declare", "dividend"}, "purchase"),
+                ({"appoint", "director"}, "form"),
+                ({"recall", "product"}, "form"),
+                ({"payout", "seller"}, "purchase"),
+                ({"enrol", "child"}, "form"),
+                ({"enroll", "child"}, "form"),
+                ({"award", "degree"}, "form"),
+                ({"offer", "admission"}, "form"),
+                ({"register", "deed"}, "form"),
+                ({"auction", "property"}, "purchase")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
