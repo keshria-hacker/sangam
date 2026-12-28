@@ -1,5 +1,29 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round BA judge, local `rba/judge`,
+base seam `80b5dd967`; no file/push/merge): fresh benign
+stranger variants fixed failing-first (test_rba_judge 10
+failed-first then 10 passed isolated, scratch
+`/dev/shm/sangam-rba-judge`; RBA B-F + RAZ judge
+neighbours 60 passed, RAZ B-F + RAY judge 47 passed
+with 2 check-for-updates pins honoured then green) —
+presentation/superscript paste wraps and plain labels
+with page mirrors, lane F guides restored after the
+B+F merge dropped them plus fresh everyday guides,
+automation/calendar/life/email plain spellings born
+off, 9am IST exactly 03:30 UTC, email never auto-sends,
+preview origin/domain/site/location landings and fresh
+user hosts named, fresh lab query/fill values hidden,
+robots at-minimum/in-a-minute/slow-down delays and
+fix-verify corrected/repaired/patched/addressed/cleared,
+downloads fresh known/text names and cross-type script
+bodies, coarse search-clear floor and pressed/active
+inset line. First-load 421,204 -> 421,494/455,000 B gz
+(33,506 B headroom, budget unchanged; stale RBA-F pin
+re-pinned too). Rejects in test docstring. Gate not
+passed, not perfect; Windows/live/phone/laptop/CI
+proof still owed.
+
 Updated 2026-12-28 (Round BA lane A, local `rba/a`,
 base development `00ebb0a37`; no file/push/merge):
 fresh benign variants fixed failing-first (test_rba_a

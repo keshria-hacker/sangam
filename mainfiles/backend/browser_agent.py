@@ -673,6 +673,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # deposit/rent/claim/property/insurance/water/gas/
     # broadband alone readable; pairs below).
     "esr", "crp", "wbc", "tsh", "cgpa", "gpa", "glucose",
+    # RBA judge: ppbs/sgpt/sgot lab fields likewise.
+    "ppbs", "sgpt", "sgot",
     "bonus", "percentile", "challan", "maturity", "iq",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
@@ -1115,7 +1117,19 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"rank", "obtained"} <= set(segments)
                 or {"sum", "insured"} <= set(segments)
                 or {"surrender", "value"} <= set(segments)
-                or {"policy", "amount"} <= set(segments)):
+                or {"policy", "amount"} <= set(segments)
+                # RBA judge: level/score/hours/strength
+                # pair fields whose halves are ordinary.
+                or {"sodium", "level"} <= set(segments)
+                or {"potassium", "level"} <= set(segments)
+                or {"magnesium", "level"} <= set(segments)
+                or {"iron", "level"} <= set(segments)
+                or {"pain", "score"} <= set(segments)
+                or {"mood", "score"} <= set(segments)
+                or {"sleep", "hours"} <= set(segments)
+                or {"stress", "score"} <= set(segments)
+                or {"memory", "score"} <= set(segments)
+                or {"grip", "strength"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):

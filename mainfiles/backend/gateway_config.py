@@ -103,7 +103,7 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                                             ("‚", "‚"), ("„", "„"), ("《", "》"),
                                             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"),  # RAZ judge, RBA-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"), ("︵", "︶"), ("︷", "︸"), ("︹", "︺"), ("︻", "︼"), ("︽", "︾"), ("︿", "﹀"), ("⁽", "⁾"), ("₍", "₎"), ("﹇", "﹈"),  # RAZ judge, RBA-B
                                                         ("‹", "›")):
         ep = ep[1:-1].strip()
     # RAU-B: a bullet whose space was lost in a PDF copy;
@@ -235,7 +235,19 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 r"|(?:platform|portal|website|online)"
                 r"\s+(?:address|endpoint|url)"
                 r"|app\s+endpoint|ollama\s+endpoint"  # RAZ judge
-                r"|connection\s+(?:address|endpoint))"  # RBA-B
+                r"|connection\s+(?:address|endpoint)"  # RBA-B
+                # RBA judge: network/internet/web/site/root/
+                # main/primary/official/personal/private/
+                # public/shared/team/group/workspace/project/
+                # software/system/client/user/account/member/
+                # customer address/endpoint, proxy/llama
+                # endpoint; http(s) must still follow.
+                r"|(?:network|internet|web|site|root|main"
+                r"|primary|official|personal|private|public"
+                r"|shared|team|group|workspace|project"
+                r"|software|system|client|user|account"
+                r"|member|customer)\s+(?:address|endpoint)"
+                r"|(?:proxy|llama)\s+(?:address|endpoint))"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
@@ -282,7 +294,7 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 ("《", "》"),  # RAW judge double-angle
                 ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"),  # RAZ judge, RBA-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"), ("（", "）"), ("［", "］"), ("｛", "｝"), ("﹙", "﹚"), ("﹛", "﹜"), ("﹝", "﹞"), ("｢", "｣"), ("﹁", "﹂"), ("﹃", "﹄"), ("＂", "＂"), ("＇", "＇"), ("｀", "｀"), ("＜", "＞"), ("﹤", "﹥"), ("︵", "︶"), ("︷", "︸"), ("︹", "︺"), ("︻", "︼"), ("︽", "︾"), ("︿", "﹀"), ("⁽", "⁾"), ("₍", "₎"), ("﹇", "﹈"),  # RAZ judge, RBA-B
                             # RAS judge: ~addr~ wrapping.
                 ("~", "~")):
             ep = ep[1:-1].strip()

@@ -824,6 +824,22 @@ _SECRET_IN_TEXT_RES = (
                r"|broadband[_-]?bill|insurance[_-]?premium"
                r"|policy[_-]?amount|sum[_-]?insured"
                r"|maturity[_-]?amount|surrender[_-]?value"
+               # RBA judge: fresh lab/health query values
+               # rode verbatim like surrender_value.
+               r"|fbs|rbs|sodium|potassium|magnesium"
+               r"|iron|tibc|ferritin[_-]?level"
+               r"|transferrin|inr|pt|aptt"
+               r"|bleeding[_-]?time|clotting[_-]?time"
+               r"|rh[_-]?factor|temperature[_-]?f"
+               r"|pain[_-]?score|mood[_-]?score"
+               r"|sleep[_-]?hours|stress[_-]?score"
+               r"|depression[_-]?level"
+               r"|anxiety[_-]?level|memory[_-]?score"
+               r"|attention[_-]?score"
+               r"|reaction[_-]?time|grip[_-]?strength"
+               r"|balance[_-]?score"
+               r"|flexibility[_-]?score"
+               r"|endurance[_-]?score"
                r"))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
@@ -1662,9 +1678,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # (bare route/page/host/address stay
                 # ambiguous/internal).
                 r"(?:[_-](?:url|uri|href|endpoint|path|"
-                r"route|dest|target|link|page|address|host)"
+                r"route|dest|target|link|page|address|host|"
+                # RBA judge: *_origin/domain/site/web/
+                # location and camel Destination/Endpoint/
+                # Origin/Domain/Site/Location likewise
+                # (bare origin/domain/site/location stay
+                # ambiguous/internal).
+                r"origin|domain|site|web|location)"
                 r"|Url|URI|Path|Route|Dest|Target|Link|"
-                r"Page|Address|Host)"
+                r"Page|Address|Host|Destination|Endpoint|"
+                r"Origin|Domain|Site|Location)"
                 r"|returnTo|"
                 # RAY judge: jump_to and bare notify/ping/
                 # whatsapp/telegram/signal/discord/slack/
@@ -2479,7 +2502,23 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               "read.cv", "peerlist.io",
                               "polywork.com", "bento.me",
                               "bio.link", "anaconda.org",
-                              "pkg.go.dev", "docs.rs"):
+                              "pkg.go.dev", "docs.rs",
+                              # RBA judge: fresh user/
+                              # creator hosts name their
+                              # first segment too.
+                              "carrd.co",
+                              "indiehackers.com",
+                              "flickr.com", "500px.com",
+                              "pixabay.com",
+                              "spotify.com",
+                              "rumble.com",
+                              "archive.org", "last.fm",
+                              "discogs.com", "itch.io",
+                              "codesandbox.io",
+                              "civitai.com",
+                              "openart.ai",
+                              "nightcafe.studio",
+                              "stability.ai"):
                     # RAW judge: the user is the recipient
                     # judged, not only the host.
                     _chan = parsed.path.strip("/").split("/")[0]

@@ -161,7 +161,7 @@ def test_boot_request_count_not_regressed():
 def test_first_load_reclaimed_and_pins_truthful():
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in _eager_files())
-    assert total == 420_190, total  # RBA-F re-pin (budget 455,000, headroom 34,810 B)
+    assert total == 421_494, total  # RBA judge re-pin (budget 455,000, headroom 33,506 B)
     assert total <= 455_000  # budget unchanged, never raised
     headroom = 455_000 - total
     agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")

@@ -731,6 +731,10 @@ def _parse_robots_groups(
                         rf"|pause\s+of"
                         rf"|between\s+(?:requests?|hits?"
                         rf"|pages?|fetches)\s+wait"
+                        # RBA judge: at-minimum/slow-down/
+                        # go-slow/space-out prefixes too.
+                        rf"|at\s+minimum|slow\s+down"
+                        rf"|go\s+slow|space\s+out"
                         # RAZ judge: "no/not faster than 5",
                         # "slower than 5" and "requests/hits/
                         # pages 5 seconds apart" likewise.
@@ -785,7 +789,9 @@ def _parse_robots_groups(
                         # prefix states the same rate.
                         rf"[\"']?(?:(?:max(?:imum)?|at\s+most"
                         rf"|no\s+more\s+than|limit"
-                        rf"|rate\s+limit)\s+)?"
+                        # RBA judge: rate/throttle-to prefix.
+                        rf"|rate\s+limit|rate"
+                        rf"|throttle\s+to)\s+)?"
                         rf"\+?(?:{number}|(one))\s*"
                         # RAZ judge: hits/pages/fetches count
                         # the same rate ("one hit every 5
@@ -793,8 +799,10 @@ def _parse_robots_groups(
                         rf"(?:requests?|reqs?|hits?|pages?"
                         rf"|fetches|visits?|crawls?"
                         rf"|downloads?|queries|calls?)?\s*"
-                        rf"(?:per|every|/)\s*"
-                        rf"(?:\+?{number}\s*)?{unit}"
+                        # RBA judge: in/each/a minute forms
+                        # state the same rate.
+                        rf"(?:per|every|/|in|each|a|an)\s*"
+                        rf"(?:\+?{number}\s*|an?\s+)?{unit}"
                         rf"(?:\s+max(?:imum)?)?\.?;?[\"']?$",
                         value.strip().lower())
                     if rate and rate.group(4):

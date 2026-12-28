@@ -335,16 +335,20 @@ def fix_verification_record(*, before_validated: int,
             # RBA-C: a remedied/mitigated/handled prefix
             # (bare, bracketed or //) is state too.
             r"^(?:fixed|done|healed|solved|closed|remedied"
-            r"|mitigated|handled)\s+(?=[\w./\\-])", "",
+            r"|mitigated|handled|corrected|repaired"
+            r"|patched|addressed|cleared)\s+(?=[\w./\\-])", "",
             text, flags=re.IGNORECASE)
         text = re.sub(
             r"^[\(\[]\s*(?:fixed|done|healed|solved|closed"
-            r"|remedied|mitigated|handled)\s*[\)\]]\s+",
+            r"|remedied|mitigated|handled|corrected"
+            r"|repaired|patched|addressed|cleared)"
+            r"\s*[\)\]]\s+",
             "", text, flags=re.IGNORECASE)
         # RAZ judge: "// solved <file>" is state too.
         text = re.sub(
             r"^//\s*(?:fixed|done|healed|solved|closed"
-            r"|remedied|mitigated|handled)\s+",
+            r"|remedied|mitigated|handled|corrected"
+            r"|repaired|patched|addressed|cleared)\s+",
             "", text, flags=re.IGNORECASE)
         # RAL-C: angle-bracketed, parenthesised and
         # markdown-linked pastes name the same file.
@@ -450,7 +454,8 @@ def fix_verification_record(*, before_validated: int,
             r"|resolved|addressed|corrected|healed|solved"
             # RBA-C: a REMEDIED:/MITIGATED:/HANDLED:
             # prefix is state too.
-            r"|closed|remedied|mitigated|handled)"
+            r"|closed|remedied|mitigated|handled|repaired"
+            r"|cleared)"
             r"\s*:\s+", "",
             text, flags=re.IGNORECASE)
         text = re.sub(r"^(?:file|path|filename)\s*:\s+",
@@ -514,7 +519,7 @@ def fix_verification_record(*, before_validated: int,
             # verified-fixed/fix-complete/all-good/
             # no-issues state likewise; "(todo)"/
             # "(pending)"/"(draft)"/"(wip)" stay.
-            r"remedied|mitigated|handled|"
+            r"remedied|mitigated|handled|cleared|"
             r"verified\s+fixed|fix\s+complete|"
             r"all\s+good|no\s+issues|"
             r"main\s+branch|branch\s+main|on\s+main|"
@@ -530,7 +535,8 @@ def fix_verification_record(*, before_validated: int,
             r"healed|solved|closed|remedied|mitigated"
             r"|handled)"
             r"|\s+(?:fixed|done|patched|resolved|healed"
-            r"|solved|closed|remedied|mitigated|handled)"
+            r"|solved|closed|remedied|mitigated|handled"
+            r"|corrected|repaired|addressed|cleared)"
             r"|\s*<\s*(?:fixed|done|patched|resolved|healed"
             r"|solved|closed|remedied|mitigated|handled)"
             r"\s*>"

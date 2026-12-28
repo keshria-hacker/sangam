@@ -327,7 +327,24 @@ def validate_entry(kind: object, title: object, amount: object,
               "remember later": "reminder",
               "note to remember": "reminder",
               "please remind": "reminder",
-              "reminder please": "reminder"}.get(
+              "reminder please": "reminder",
+              # RBA judge: cash-spent-out/payment-paid-out/
+              # spent/expense total, wages-got/salary-
+              # came-in, home/daily list, shopping-list-
+              # items, visit-address, remember orders.
+              "cash spent out": "expense",
+              "payment paid out": "expense",
+              "spent total": "expense",
+              "expense total": "expense",
+              "wages got": "income",
+              "salary came in": "income",
+              "home list": "shopping",
+              "daily list": "shopping",
+              "shopping list items": "shopping",
+              "visit address": "place",
+              "remember me later": "reminder",
+              "please remember": "reminder",
+              "remember please": "reminder"}.get(
                   kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
@@ -407,12 +424,21 @@ def validate_entry(kind: object, title: object, amount: object,
             # "amount is ₹500" / "₹500 amount" /
             # "total amount ₹500" state that exact
             # amount ("nearly/approx" still refuse).
+            # RBA judge: "500 amount only" / "500 total
+            # only" / "total is 500" / "500 only rupees"
+            # state that exact amount too.
+            text = re.sub(
+                r"\s+(?:amount|total)\s+only$", "", text,
+                flags=re.IGNORECASE).strip()
+            text = re.sub(r"\s+only\s+(rupees?)$", r" \1",
+                          text, flags=re.IGNORECASE).strip()
             text = re.sub(r"\s+(?:exactly|exact|total|amount)$",
                           "", text,
                           flags=re.IGNORECASE).strip()
             text = re.sub(
                 r"^(?:exactly|exact|total amount|"
-                r"amount total|amount is|total|amount:?)[ ]+",
+                r"amount total|amount is|total is|total"
+                r"|amount:?)[ ]+",
                 "", text, flags=re.IGNORECASE).strip()
             # RAW-E: "500 rupees only" / "Rs 500 only" /
             # "500/- only" — the cheque-style "only" after a

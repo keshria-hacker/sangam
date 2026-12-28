@@ -89,7 +89,10 @@ const PLAIN_FILE_EXTS = new Set(['txt', 'md', 'markdown', 'csv',
   'pl', 'hs', 'ex', 'erl', 'clj', 'ps1', 'bat', 'cmd',
   'fish', 'zsh', 'bash', 'graphql', 'proto', 'prisma',
   'sol', 'zig', 'nim', 'cr', 'pas', 'asm', 'tcl', 'awk',
-  'vim', 'el', 'lisp', 'scm', 'rkt']);
+  'vim', 'el', 'lisp', 'scm', 'rkt',
+  // RBA judge: org/textile/tex/bib/pod/wiki are
+  // genuine plain-text names too.
+  'org', 'textile', 'tex', 'bib', 'pod', 'wiki']);
 const KNOWN_FILE_EXTS = new Set(['mp4', 'mp3', 'wav', 'ogg',
   'webm', 'mov', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif',
   'pdf', 'zip', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp',
@@ -113,7 +116,15 @@ const KNOWN_FILE_EXTS = new Set(['mp4', 'mp3', 'wav', 'ogg',
   'mpg', 'mpeg', 'm4v', '3gp', 'wmv', 'flv', 'opus',
   'aiff', 'aif', 'midi', 'mid', 'wma', 'sqlite3', 'mdb',
   'accdb', 'feather', 'arrow', 'avro', 'orc', 'numbers',
-  'pages', 'vsd', 'pub', 'one', 'azw', 'chm', 'djvu']);
+  'pages', 'vsd', 'pub', 'one', 'azw', 'chm', 'djvu',
+  // RBA judge: fresh known binary/structured names
+  // refuse plain/type-less error bodies too.
+  'dng', 'cr2', 'nef', 'tga', 'pcx', 'xbm', 'xpm',
+  '3g2', 'asf', 'rm', 'ts', 'mts', 'vob', 'ogv',
+  'f4v', 'docm', 'dot', 'dotx', 'pptm', 'xlsb',
+  'xlsm', 'lz', 'lzma', 'ace', 'arj', 'lzh', 'sit',
+  'wim', 'xar', 'zoo', 'aifc', 'caf', 'amr', 'gsm',
+  'ra', 'vox', 'cda']);
 const TEXT_TYPE_EXTS = {
   'text/csv': ['csv', 'tsv'],
   'text/markdown': ['md', 'markdown', 'mdx'],
@@ -128,6 +139,13 @@ const TEXT_TYPE_EXTS = {
   'text/calendar': ['ics'],
   'text/vcard': ['vcf'],
   'message/rfc822': ['eml', 'mbox'],
+  // RBA judge: cross-type script/code bodies saved
+  // under known names; matching name keeps its file.
+  'text/x-shellscript': ['sh', 'bash', 'zsh'],
+  'application/x-sh': ['sh', 'bash', 'zsh'],
+  'text/x-java': ['java'],
+  'text/x-c': ['c', 'h'],
+  'text/x-rust': ['rs'],
 };
 
 function refuseErrorPage(blob, filename) {
