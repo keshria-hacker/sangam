@@ -1631,7 +1631,21 @@ export async function renderProjectsWorkspace(body) {
     button.disabled = true;
     try {
       const response = await apiGet(`/projects/${encodeURIComponent(id)}/export${includeText ? '?include_source_text=true' : ''}`);
-      const url = URL.createObjectURL(await response.blob());
+      const blob = await response.blob();
+      // RAY-D: a 200 error page saved as the project JSON
+      // (genuine application/json keeps its file); empty too.
+      if (blob.size === 0) throw new Error('The project export came back empty, so nothing was downloaded. Try again.');
+      if (blob.type.startsWith('text/html')
+          || /\+json(;|$)/.test(blob.type)
+          || blob.type.startsWith('application/problem+json')
+          || blob.type.startsWith('application/problem+xml')
+          || blob.type.startsWith('application/xhtml+xml')
+          || blob.type.startsWith('application/xml')
+          || blob.type.startsWith('text/xml')
+          || /\+xml(;|$)/.test(blob.type)) {
+        throw new Error('The project export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+      }
+      const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
       link.download = `sangam-project-${id}.json`;

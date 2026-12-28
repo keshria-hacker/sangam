@@ -202,7 +202,11 @@ function saveFormDraft(rec) {
             // benign author/country_code/postal_code part
             // stays whole — parts, not substrings).
             'csrf', 'xsrf', 'oauth', 'saml', 'cookie',
-            'authorization', 'totp', 'mfa'];
+            'authorization', 'totp', 'mfa',
+            // RAY-D: seed/mnemonic phrase, client_assertion,
+            // webhook and authenticator/2fa kept whole too.
+            'seed', 'mnemonic', 'assertion', 'webhook',
+            'authenticator', '2fa'];
           // RAX-D: one-time-code spellings (verification_code,
           // reset/login/magic/pin_code, one_time_code) kept
           // whole — code stripped only as the whole name.
@@ -215,21 +219,32 @@ function saveFormDraft(rec) {
               // backup code spellings kept whole too.
               'security', 'confirmation', 'approval',
               'entry', 'unlock', 'sms', 'email', 'whatsapp',
-              'recovery', 'backup'].includes(part))
+              'recovery', 'backup',
+              // RAY-D: device/user/access/invite/activation
+              // code spellings kept whole too.
+              'device', 'user', 'access', 'invite',
+              'activation', 'authenticator'].includes(part))
               || (parts.includes('one')
                 && parts.includes('time')));
           const pinPart = lower === 'pin'
             || (parts.includes('pin') && parts.some((part) =>
               ['login', 'auth', 'otp', 'verification', 'reset',
                 'security'].includes(part)));
+          const twoFactor = parts.includes('two')
+            && parts.includes('factor');
           if (parts.some((part) => secretParts.includes(part))
-              || oneTimeCode || pinPart
+              || oneTimeCode || pinPart || twoFactor
               || ['apikey', 'accesstoken', 'refreshtoken',
                 'idtoken', 'clientsecret', 'privatekey',
                 'sessionid', 'code', 'passcode', 'passphrase',
                 'verificationcode', 'resetcode', 'logincode',
                 'magiccode', 'pincode',
-                'onetimecode'].includes(lower)
+                'onetimecode',
+                // RAY-D: joined spellings of the same names.
+                'seedphrase', 'mnemonicphrase', 'devicecode',
+                'usercode', 'accesscode', 'invitecode',
+                'activationcode', 'clientassertion',
+                'twofactor'].includes(lower)
               || lower.startsWith('x-amz-')) {
             url.searchParams.delete(name);
             stripped = true;
@@ -237,8 +252,8 @@ function saveFormDraft(rec) {
         }
         // RAX-D: #password= / #otp= / #bearer= / #jwt= /
         // #private= / #passcode= / #pin= fragments kept too.
-        if (/token|key|secret|auth|session|credential|password|passwd|otp|bearer|jwt|private|passcode|passphrase|csrf|xsrf|oauth|saml|cookie|authorization|totp|mfa/i.test(url.hash)
-            || /(?:^|[#&])(?:code|pin|verification[-_]?code|reset[-_]?code|login[-_]?code|one[-_]?time[-_]?code|security[-_]?code|confirmation[-_]?code|approval[-_]?code|entry[-_]?code|unlock[-_]?code|sms[-_]?code|email[-_]?code|whatsapp[-_]?code|recovery[-_]?code|backup[-_]?code)=/i.test(url.hash)) {
+        if (/token|key|secret|auth|session|credential|password|passwd|otp|bearer|jwt|private|passcode|passphrase|csrf|xsrf|oauth|saml|cookie|authorization|totp|mfa|seed|mnemonic|assertion|webhook|authenticator|2fa/i.test(url.hash)
+            || /(?:^|[#&])(?:code|pin|verification[-_]?code|reset[-_]?code|login[-_]?code|one[-_]?time[-_]?code|security[-_]?code|confirmation[-_]?code|approval[-_]?code|entry[-_]?code|unlock[-_]?code|sms[-_]?code|email[-_]?code|whatsapp[-_]?code|recovery[-_]?code|backup[-_]?code|device[-_]?code|user[-_]?code|access[-_]?code|invite[-_]?code|activation[-_]?code)=/i.test(url.hash)) {
           url.hash = '';
           stripped = true;
         }
@@ -256,7 +271,7 @@ function saveFormDraft(rec) {
           }
         }
       } catch {
-        if (/api[-_]?key|token|secret|password|session|credential|private[-_]?key|passcode|passphrase|verification[-_]?code|reset[-_]?code|bearer|jwt|otp/i.test(value)) value = '';
+        if (/api[-_]?key|token|secret|password|session|credential|private[-_]?key|passcode|passphrase|verification[-_]?code|reset[-_]?code|bearer|jwt|otp|seed|mnemonic|assertion|webhook|authenticator|device[-_]?code|access[-_]?code|invite[-_]?code|activation[-_]?code/i.test(value)) value = '';
       }
     }
     // RAE-D: clearing a prefilled field is a kept change too —

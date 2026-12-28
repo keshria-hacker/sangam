@@ -1410,6 +1410,19 @@ async function loadRuns(bodyEl, workflow, { restoreReplay = false } = {}) {
           );
           if (!res.ok) throw new Error(plainApiMessage(res.status));
           const blob = await res.blob();
+          // RAY-D: a 200 error page saved as the run JSON and
+          // reported exported (genuine JSON keeps its file).
+          if (blob.size === 0) throw new Error('The run export came back empty, so nothing was downloaded. Try again.');
+          if (blob.type.startsWith('text/html')
+            || /\+json(;|$)/.test(blob.type)
+            || blob.type.startsWith('application/problem+json')
+            || blob.type.startsWith('application/problem+xml')
+            || blob.type.startsWith('application/xhtml+xml')
+            || blob.type.startsWith('application/xml')
+            || blob.type.startsWith('text/xml')
+            || /\+xml(;|$)/.test(blob.type)) {
+            throw new Error('The run export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+          }
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;

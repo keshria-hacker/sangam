@@ -590,6 +590,19 @@ export async function renderDistributionSection(container, notice = '', focusSel
       const response = await apiPost('/distribution/packages/export', { all: true });
       if (!response.ok) throw new Error((await response.json().catch(() => ({}))).detail || 'Export failed');
       const blob = await response.blob();
+      // RAY-D: a 200 error page saved as sangam-package.json
+      // (genuine application/json keeps its file); empty too.
+      if (blob.size === 0) throw new Error('The package export came back empty, so nothing was downloaded. Try again.');
+      if (blob.type.startsWith('text/html')
+          || /\+json(;|$)/.test(blob.type)
+          || blob.type.startsWith('application/problem+json')
+          || blob.type.startsWith('application/problem+xml')
+          || blob.type.startsWith('application/xhtml+xml')
+          || blob.type.startsWith('application/xml')
+          || blob.type.startsWith('text/xml')
+          || /\+xml(;|$)/.test(blob.type)) {
+        throw new Error('The package export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+      }
       // RZ-C: remember this account exported the file, so
       // importing it back here asks with own-file words instead
       // of silently doubling everything already present.

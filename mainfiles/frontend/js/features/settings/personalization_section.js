@@ -407,6 +407,18 @@ export async function renderPersonalizationSection(container) {
       if (!res.ok) throw new Error(plainApiMessage(res.status));
       const blob = await res.blob();
       if (!blob.size) throw new Error('Sangam sent an empty file.');
+      // RAY-D: a 200 error page saved as sangam-my-data.json
+      // and reported downloaded (genuine JSON keeps its file).
+      if (blob.type.startsWith('text/html')
+          || /\+json(;|$)/.test(blob.type)
+          || blob.type.startsWith('application/problem+json')
+          || blob.type.startsWith('application/problem+xml')
+          || blob.type.startsWith('application/xhtml+xml')
+          || blob.type.startsWith('application/xml')
+          || blob.type.startsWith('text/xml')
+          || /\+xml(;|$)/.test(blob.type)) {
+        throw new Error('Your data came back as an error page. Sign in again, then retry.');
+      }
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'sangam-my-data.json';

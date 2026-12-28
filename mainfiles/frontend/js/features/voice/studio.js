@@ -229,6 +229,10 @@ export function renderVoiceStudio(bodyEl) {
       if (!res.ok) throw new Error(plainApiMessage(res.status));
       const blob = await res.blob();
       if (disposed || request.signal.aborted) return;
+      // RAY-D: a 200 error page became the player and the
+      // sangam-voice.wav download; empty likewise.
+      if (blob.size === 0) throw new Error('The audio came back empty, so nothing was rendered. Try again.');
+      if (!blob.type.startsWith('audio/')) throw new Error('The audio came back as an error page, so nothing was rendered. Sign in again, then retry.');
       releaseAudio();
       audioUrl = URL.createObjectURL(blob);
       audioEl.src = audioUrl;

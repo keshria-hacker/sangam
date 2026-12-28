@@ -1127,6 +1127,19 @@ export function renderEverydaySection(container) {
       if (!blob.size) throw new Error(
         'The PDF came back empty, so nothing was downloaded. '
         + 'Try again, or choose a different PDF.');
+      // RAY-D: a 200 error page saved as sangam-pdf.pdf.
+      if (blob.type.startsWith('text/html')
+          || blob.type.startsWith('application/json')
+          || blob.type.startsWith('text/json')
+          || /\+json(;|$)/.test(blob.type)
+          || blob.type.startsWith('application/problem+json')
+          || blob.type.startsWith('application/problem+xml')
+          || blob.type.startsWith('application/xhtml+xml')
+          || blob.type.startsWith('application/xml')
+          || blob.type.startsWith('text/xml')
+          || /\+xml(;|$)/.test(blob.type)) {
+        throw new Error('The PDF came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+      }
       const pages = response.headers.get('X-Sangam-Pages');
       const before = Number(response.headers.get('X-Sangam-Size-Before') || 0);
       const after = Number(response.headers.get('X-Sangam-Size-After') || blob.size);
@@ -1760,6 +1773,9 @@ export function renderEverydaySection(container) {
       if (!blob.size) throw new Error(
         'The photo came back empty, so nothing was downloaded. '
         + 'Try again, or choose a different photo.');
+      // RAY-D: a 200 error page was named sangam-photo.jpg.
+      if (!blob.type.startsWith('image/')) throw new Error(
+        'The photo came back as an error page, so nothing was downloaded. Sign in again, then retry.');
       const ext = { 'image/jpeg': 'jpg', 'image/png': 'png',
         'image/webp': 'webp' }[blob.type] || 'jpg';
       downloadBlob(blob, `sangam-photo.${ext}`);
