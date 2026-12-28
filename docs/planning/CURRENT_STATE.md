@@ -58,6 +58,38 @@ first-load 421,262 -> 421,657/455,000 B gz (+395, 33,343
 headroom), AGENTS re-pinned. Gate not passed, not perfect;
 Windows/live-provider/phone/laptop proof still owed.
 
+Updated 2026-12-28 (Round AT lane C, local `rat/c`, base
+RAS seam `557d3361d`; no file/push/merge; formerly blocked
+raj-c/ram-c defensive scopes integrated fresh, owner
+approved 2026-12-28; defensive only): fresh stranger
+variants fixed failing-first (test_rat_c 10 failed-first
+then 12 passed; + RAS-C/RAR-C/RAQ-C/RAP-C/RAS-judge
+neighbours 69 passed isolated; 2 stale RAQ-C readable
+pins device_id/#ip-address retired truthfully, RAS judge
+hides device identifiers) — preview 《》 wrap, HTML
+srcset/ping/srcdoc/longdesc + script/cite/formaction body
+tags (every destination attribute in a tag named), BBCode/
+LaTeX/RST links, UNC host, urn identifier, sid/nonce/
+one-time/hash/checksum/pgp/wallet/ration query secrets;
+ctc/emi/itr/form16/esic/gratuity/pension/retirement/
+inheritance/deed/land/khasra, guardian/child/school,
+roll/admission/badge, gps/home/work location, savings/
+investments/mutual-funds/crypto-wallet, biometric/dna/
+genetic/retina/will, therapy/sexual-health/fertility/
+addiction/rehab, divorce/custody/alimony/child-support
+hiding with fill twins (pf-number/gps/label-only Password
+fields; phone/email/coupon readable as destination/spend
+judged), robots (Sangam)/[Sangam]/Sangam. group tokens and
+-- / | comment delays, fix-verify -line/vscode-editor/《》
+spellings + placeholder checked/baseline honesty, paired
+connector-health/decision-engines/llama-status/local-
+engines/voice-engine probe doors refused like a PAT,
+tracker hosts, browser-review label spellings + href
+effect bound/consumed once; batch canonical dedupe and
+SSRF Python/driver agreement pinned. First-load unchanged
+(no frontend change) 421,262/455,000 B gz. Gate not
+passed, not perfect; Windows/live-provider/phone/laptop
+proof still owed.
 Updated 2026-12-28 (Round AS seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially, none blocked this round; older blocked

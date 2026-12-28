@@ -197,8 +197,9 @@ def test_identity_values_redacted():
                        ("account_id", "12345"),
                        ("policy_id", "12345"),
                        ("destination", "tomato"),
-                       ("phone_number", "9999999999"),
-                       ("device_id", "dev-1")):
+                       ("phone_number", "9999999999")):
+        # RAT-C: device_id readable pin retired — the newer
+        # RAS judge hides device identifiers (like ip/mac).
         assert value in _preview({key: value}), key
 
 
@@ -226,8 +227,9 @@ def test_credential_twins_redacted():
     for selector in ("#destination", "#tint", "#coupon-code",
                      "#keyboard", "#monkey", "#author",
                      "#shipping", "#card-title", "#key-title",
-                     "#phone-number", "#device-id",
-                     "#ip-address"):
+                     "#phone-number"):
+        # RAT-C: #device-id/#ip-address readable pins retired
+        # (RAS judge hides device identifiers).
         fill = build_fill_plan([{
             "action": "type", "selector": selector,
             "text": "tomato"}])["fills"][0]

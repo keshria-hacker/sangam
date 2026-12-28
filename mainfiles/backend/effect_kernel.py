@@ -4203,6 +4203,14 @@ _PAIRED_REFUSALS = (
     # archive-review, ollama modelfile probe, security-
     # review scan/poc-run, voice engine test, motion
     # engines. Ordinary chat/search/single exports stay.
+    # RAT-C: wider doors than a PAT in the same classes —
+    # connector health and decision/llama/local/voice engine
+    # status probes (the voice/status twin above).
+    (_ANY, re.compile(
+        r"^/(connectors/[^/]+/health|decisions/engines|"
+        r"models/(llama-cpp/status|local-engines)|"
+        r"voice/engine)$"),
+     "probe configured services or engines"),
     (_ANY, re.compile(
         r"^/(voice/status|image/status|skills/(checks|lock|"
         r"config-audit|registry-audit|discover)|"
