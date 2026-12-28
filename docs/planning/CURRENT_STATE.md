@@ -37,6 +37,35 @@ GUI/controller, live provider/mailbox/media/mic, real
 phone/screen-reader, owner laptop, CI green post-push;
 gate not passed, not perfect.
 
+Round AQ lane B (2026-12-28, local `raq/b`, base RAP seam
+89401ba96, unmerged, no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): beginner fresh variants fixed failing-first
+(test_raq_b 7) — strikethrough/spoiler/highlight/CJK-
+bracket/smart-quote wrapping, ▶/⇒/»/›/◦/▪ bullets,
+"(value)."/"[value]," and trailing ;:? sentence marks
+across username/reset/setup key/gateway/folder/one-time
+and pair codes (page mirrors auth + folder; relative
+folder never widened, non-http gateway still refuses
+plainly); plain labels name/account-name/login-name/
+userid, recovery-code/reset-token, provider/OpenAI key,
+server-url/link/api-base/endpoint-is, workspace/project-
+folder, verification/security/totp/2fa code, pair/device/
+phone code; provider+gateway key server caps clean
+before capping (near-cap "Authorization: Bearer …" key
+accepted, over-long cleaned key refuses plainly, secret
+never in the message); pending submitted-draft cap keeps
+newest; settings guides locked-out/lost-phone/new-laptop/
+sign-out-everywhere; Caps Lock hint on Settings password
+boxes (shared helper + profile). Rejects reasoned in the
+test docstring. test_raq_b + RAF-RAP B/judge/folder/draft/
+first-load neighbours 89 passed isolated (1 pre-existing
+base failure in test_fix6_chat voice import, untouched).
+First-load re-pinned 422,750/455,000 B gz (32,250
+headroom, budget unchanged). Details in CHANGELOG. Gate
+not passed, not perfect; Windows/live/phone/laptop proof
+owed.
+
 Round AP judge (2026-12-28, local `rap/judge`, base merged
 seam c0f7d357e lanes A-F; no file/push/merge; blocked
 sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c

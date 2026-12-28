@@ -35,6 +35,42 @@
   perfect; Windows GUI/controller, live provider/
   mailbox/media/mic, real phone/screen-reader and
   owner laptop proof still owed.
+- Round AQ lane B (2026-12-28, local `raq/b`, base RAP seam
+  89401ba96, unmerged, no file/push/merge; blocked
+  sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+  untouched): beginner fresh variants fixed failing-first
+  (test_raq_b 7) — strikethrough/spoiler/highlight/CJK-
+  bracket/smart-quote wrapping, ▶/⇒/»/›/◦/▪ bullets,
+  "(value)."/"[value]," and trailing ;:? sentence marks
+  across username/reset/setup key/gateway/folder/one-time
+  and pair codes, page mirrors auth + folder (relative
+  folder never widened; non-http gateway, wrong key/code
+  and arbitrary sentences still refuse); plain labels
+  name/account-name/login-name/userid, recovery-code/
+  reset-token, provider/OpenAI/Groq key + auth-token-is,
+  server-url/link/api-base/base/endpoint-is/gateway-is,
+  workspace/project-folder/chosen-folder/folder-location,
+  verification/auth/security/login/totp/2fa/mfa code,
+  pair/pairing/device/phone/connect code; provider and
+  gateway key caps clean before capping (near-cap
+  "Authorization: Bearer …" paste accepted, cleaned cap
+  500 refused in plain words, secret never echoed);
+  pending submitted-draft storage cap drops oldest, newest
+  kept; settings-search guides locked out/cant login, lost
+  or stolen phone, new laptop/computer, sign out
+  everywhere; Caps Lock hint on Settings password/secret
+  boxes (shared Show/Hide helper + profile change/delete),
+  sign-in already had it. Rejected with reasons in the
+  test docstring (unknown-field JSON/markdown-link mining,
+  bare folder trailing marks, key/gateway trailing colon,
+  code-in-sentence mining, username suffix label).
+  Evidence: test_raq_b + RAF-RAP beginner/judge/folder/
+  draft/first-load neighbours 89 passed isolated; 1
+  pre-existing base failure (test_fix6_chat voice-controller
+  node import, reproduced on clean base, untouched).
+  First-load re-pinned truthfully 422,750/455,000 B gz
+  (32,250 headroom, budget unchanged). Gate not passed,
+  not perfect; Windows/live/phone/laptop proof owed.
 - Round AP seam (2026-12-28, local only, no file/push/
   merge): lanes A-F + independent judge merged serially,
   blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

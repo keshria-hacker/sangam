@@ -32,6 +32,23 @@ export function addPasswordShowHide(input, noun = 'password') {
     input.focus({ preventScroll: true });
   });
   wrap.append(btn);
+  // RAQ-B: Caps Lock hint only existed on sign-in; Settings
+  // password/secret boxes typed capitals silently and the
+  // save only said "not right". Say so while typing; the
+  // note clears itself and never touches the typed words.
+  const capsNote = document.createElement('p');
+  capsNote.className = 'auth-note hidden';
+  capsNote.setAttribute('role', 'status');
+  capsNote.textContent = 'Caps Lock is on — letters you type '
+    + 'will be capitals, so it may not match.';
+  wrap.after(capsNote);
+  const paintCaps = (event) => {
+    const on = Boolean(event.getModifierState?.('CapsLock'));
+    capsNote.classList.toggle('hidden', !on);
+  };
+  input.addEventListener('keydown', paintCaps);
+  input.addEventListener('keyup', paintCaps);
+  input.addEventListener('blur', () => capsNote.classList.add('hidden'));
 }
 
 /** Wire every password box inside a freshly rendered surface. */

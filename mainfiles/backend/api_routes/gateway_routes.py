@@ -10,7 +10,7 @@ dashboard.
 import logging
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -37,7 +37,21 @@ from .common import router
 
 class GatewayConfigIn(BaseModel):
     endpoint: str | None = None
-    api_key: str | None = None
+    # RAQ-B: same cleaned-key cap as provider keys — raw room
+    # for a paste label, cleaned key held to 500, plainly.
+    api_key: str | None = Field(default=None, max_length=1024)
+
+    @field_validator("api_key")
+    @classmethod
+    def _api_key_cleaned(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = clean_pasted_api_key(value)
+        if len(cleaned) > 500:
+            raise ValueError(
+                "That key is too long to be a gateway key — "
+                "paste just the key itself and try again.")
+        return cleaned or None
 
 
 class GatewayStatusOut(BaseModel):

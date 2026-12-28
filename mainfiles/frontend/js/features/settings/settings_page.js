@@ -700,6 +700,9 @@ const CUSTOM_CONTROLS = {
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name emoji'],
     ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out login'],
+    // RAQ-B: "sign out everywhere" dead-ended; changing the
+    // password is what signs out every other session.
+    ['Sign out everywhere', 'Sign out here signs out this device only. To sign out everywhere else too, change your password here in Profile & password — that signs out every other session, unpairs phones and revokes API tokens.', '[data-pw-current]', 'sign out everywhere log out everywhere all devices other sessions'],
     // RAO-B: "change username" / "forgot username" dead-ended.
     ['Change or forgot username', 'Your username itself cannot be changed — it is shown at the top of Profile & password (Signed in as). The name on your messages is your display name, which you can change here.', '[data-profile-name]', 'change username forgot username rename username username change'],
     // RAN-B: "sign up" / "create account" dead-ended; a new
@@ -717,6 +720,9 @@ const CUSTOM_CONTROLS = {
   backups: [
     ['Restore a backup by hand', 'Restoring is not a button yet — the by-hand steps, and what comes back switched off, are in Backups.', '[data-backup-restore-guide] summary', 'restore backup recover bring back data undo manual hand'],
     ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot automatic scheduled daily day save copy'],
+    // RAQ-B: "new laptop" dead-ended; moving is backup +
+    // restore-by-hand, or export/import your data.
+    ['Move to a new laptop or computer', 'Back up here first, then restore that copy on the new computer — restoring is by hand for now, and the steps are in Backups. Export your data (Make Sangam yours) moves settings and chats in one file too.', '[data-backup-run]', 'new laptop new computer move transfer another computer change laptop'],
   ],
   // RAJ-F: "fingerprint"/"face unlock"/"screen lock"
   // dead-ended; honest guide, no fake biometric switch.
@@ -731,6 +737,8 @@ const CUSTOM_CONTROLS = {
     ['Forgot PIN', 'Sangam has no PIN to forget — you sign in with your username and password, plus a one-time code here in Security if two-factor authentication is on. Forgot the password itself? Use Forgot password on the sign-in screen. Lost the one-time code? A recovery code from Security works in its place.', '[data-totp-area]', 'forgot pin lost pin pin forgotten reset pin'],
     ['Backup codes, security key & trusted devices', 'Sangam has no security-key or trusted-devices switch — backup codes are the recovery codes shown once when you turn on two-factor authentication here, in Security, and signed-in devices are managed in Devices & LAN access.',
       '[data-totp-area]', 'backup codes security key trusted devices sign in history login history recovery codes'],
+    // RAQ-B: "locked out" / "cant login" dead-ended.
+    ['Locked out — cannot sign in', 'Forgot the password? Use Forgot password on the sign-in screen — it shows a reset code. One-time code lost? A recovery code from here in Security works in its place. Caps Lock on also makes a right password look wrong.', '[data-totp-area]', 'locked out cant login cannot login can not login locked account sign in problem'],
     ['Scam, fraud & phishing messages', 'There is no scam switch in Sangam — Sangam never asks for your password or API key by message. If a message claims to be Sangam and asks for either, do not reply; change your password in Profile & password and turn on two-factor authentication here, in Security.',
       '[data-totp-area]', 'scam fraud phishing fake message impersonation'],
   ],
@@ -744,6 +752,8 @@ const CUSTOM_CONTROLS = {
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop pair pairing connect link'],
     ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
     ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],
+    // RAQ-B: "lost phone" dead-ended; revoking is the fix.
+    ['Lost or stolen phone', 'Remove the lost phone here in Devices & LAN access so it cannot reach Sangam any more — Revoke all paired devices ends every pairing at once, and you can pair your new phone after.', '[data-revoke-all]', 'lost phone stolen phone remove phone lost device stolen device'],
   ],
 };
 

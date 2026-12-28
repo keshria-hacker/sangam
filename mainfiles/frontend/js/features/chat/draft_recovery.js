@@ -428,6 +428,13 @@ export function savePendingSubmittedDraft(chatId, id, text, policy, originTab) {
   // browser tab's held prompt for the same chat is its only copy
   // until that turn succeeds, and deleting it here lost it.
   saved.pending = [...saved.pending.filter((entry) => entry[1] !== id), clean].slice(-64);
+  // RAQ-B: a snapshot full of large pending prompts silently
+  // refused the newest save, keeping only the oldest (the
+  // interrupted-reply shape RAP-B fixed). Drop the oldest
+  // pending entries until it fits — newest is never lost.
+  while (!writeSnapshot(saved) && saved.pending.length > 1) {
+    saved.pending.shift();
+  }
   return writeSnapshot(saved);
 }
 

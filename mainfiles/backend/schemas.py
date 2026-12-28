@@ -413,8 +413,38 @@ class ProviderStatus(BaseModel):
     state: str          # "online" | "offline" | "local"
 
 
+def _clean_key_field(value: str | None) -> str | None:
+    """RAQ-B: clean a pasted key before the length cap.
+
+    The raw 500 cap refused a near-cap key pasted as
+    "Authorization: Bearer …" in validation words, before
+    the cleaner ran. The cleaned key still holds to 500,
+    refused plainly and never echoed back.
+    """
+    if value is None:
+        return None
+    from .provider_keys import clean_pasted_api_key
+
+    cleaned = clean_pasted_api_key(value)
+    if len(cleaned) > 500:
+        raise ValueError(
+            "That key is too long to be a provider key — "
+            "paste just the key itself and try again.")
+    return cleaned
+
+
 class ProviderKeyIn(BaseModel):
-    api_key: str = Field(min_length=1, max_length=500)
+    # RAQ-B: raw room for the paste label; cleaned cap above.
+    api_key: str = Field(min_length=1, max_length=1024)
+
+    @field_validator("api_key")
+    @classmethod
+    def _api_key_cleaned(cls, value: str) -> str:
+        cleaned = _clean_key_field(value)
+        if not cleaned:
+            raise ValueError(
+                "Paste the key first, then save it.")
+        return cleaned
     # P7-5 pool fields (optional; the legacy PUT ignores them beyond
     # labelling the primary it replaces).
     label: str = Field(default="", max_length=80)
@@ -430,7 +460,16 @@ class ProviderKeyPatchIn(BaseModel):
     label: str | None = Field(default=None, max_length=80)
     priority: int | None = Field(default=None, ge=-100, le=100)
     enabled: StrictBool | None = None  # FIX50-B
-    api_key: str | None = Field(default=None, min_length=1, max_length=500)
+    api_key: str | None = Field(default=None, min_length=1, max_length=1024)
+
+    @field_validator("api_key")
+    @classmethod
+    def _api_key_cleaned(cls, value: str | None) -> str | None:
+        cleaned = _clean_key_field(value)
+        if value is not None and not cleaned:
+            raise ValueError(
+                "Paste the key first, then save it.")
+        return cleaned
     reset_health: StrictBool = False  # FIX50-B
 
 
@@ -563,7 +602,7 @@ def clean_username_paste(value: str) -> str:
                   r"|login|account|handle|id)\]\s*", "",
                   text, flags=re.IGNORECASE)
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                  r"|[-*+•·→➜>]|\d+[.)]"
+                  r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
                   "", text)
     text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
@@ -575,7 +614,11 @@ def clean_username_paste(value: str) -> str:
         # RAN judge: "My username is …" and an "ID: …" label
         # copied from a note are the same known label shapes.
         r"^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id"
-        r"|login|account|handle|id)\s*"
+        # RAQ-B: "name:"/"account name:"/"login name:"/
+        # "userid:" labels copied from a note are the same shape.
+        r"|login|account|handle|id|account\s+name|login\s+name"
+        r"|sign-in\s+name|full\s+name|profile\s+name|user-?id"
+        r"|name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
         # RAP judge: label|value, label>value and unicode
@@ -585,7 +628,8 @@ def clean_username_paste(value: str) -> str:
         "", text, flags=re.IGNORECASE)
     # RAP-B: a list comma glued after a quoted name
     # ("'beginner',") kept the quotes on.
-    text = text.rstrip(",;").strip()
+    # RAQ-B: "(beginner)." sentence wrapping too.
+    text = text.rstrip(",;.!?…。").strip()
     pairs = {'"': '"', "'": "'", "`": "`",
              "\u201c": "\u201d", "\u2018": "\u2019",
              # RAI judge: bracket/bold wrapping from a chat
@@ -593,9 +637,11 @@ def clean_username_paste(value: str) -> str:
              # username alphabet contains none of them.
              "(": ")", "[": "]", "{": "}", "<": ">",
              # RAO-B: guillemet / CJK bracket wrapping.
-             "«": "»", "【": "】"}
+             "«": "»", "【": "】",
+             # RAQ-B: CJK corner brackets.
+             "「": "」", "『": "』", "〈": "〉"}
     while len(text) >= 2:
-        if len(text) >= 4 and text[:2] in ("**", "~~", "==") \
+        if len(text) >= 4 and text[:2] in ("**", "~~", "==", "||") \
                 and text.endswith(text[:2]):
             # RAO judge: strikethrough/highlight wrapping.
             text = text[2:-2].strip()

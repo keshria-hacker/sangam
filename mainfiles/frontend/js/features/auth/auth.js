@@ -198,13 +198,15 @@ function cleanUsernamePaste(value) {
     // italic/underscore-bold label, a fullwidth colon or
     // en/em dash label, guillemet/CJK wrapping and a trailing
     // ellipsis mirror the server shapes.
-    .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
+    .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
     .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
     // RAP-B: "Sign in as …", semicolon/arrow/tab labels mirror.
     .replace(/^(?:sign\s+in|log\s+in|login)\s+as\s+/i, '')
-    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
-    .trim().replace(/[,;]+$/, '')
-    .trim().replace(/^(\*\*|__|~~|==|["'`\u201c\u2018(\[{<«【])+|(\*\*|__|~~|==|["'`\u201d\u2019)\]}>»】])+$/g, '').trim()
+    // RAQ-B: "name:"/"account name:"/"userid:" labels,
+    // spoiler/CJK wrapping and "(name)." mirror the server.
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign-in\s+name|full\s+name|profile\s+name|user-?id|name)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
+    .trim().replace(/[,;.!?…。]+$/, '')
+    .trim().replace(/^(\*\*|__|~~|==|\|\||["'`\u201c\u2018(\[{<«【「『〈])+|(\*\*|__|~~|==|\|\||["'`\u201d\u2019)\]}>»】」』〉])+$/g, '').trim()
     .replace(/^@(?=[^@]+$)/, '')
     .replace(/^[.,;:!?…。]+|[.,;:!?…。]+$/g, '');
 }
@@ -221,23 +223,28 @@ function cleanResetCode(raw) {
       // RAP-B: table row, semicolon/arrow labels and
       // "Your code is …" mirror the server shapes.
       .replace(/^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$/, '$1')
-      .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
+      .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
       .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
-      .replace(/^(?:(?:your|my)\s+)?(?:password\s+)?reset[\s-]+code\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
+      // RAQ-B: "recovery code:"/"reset token:" labels,
+      // spoiler/CJK wrapping mirror the server.
+      .replace(/^(?:(?:your|my)\s+)?(?:password\s+)?(?:reset[\s-]+code|recovery\s+code|reset\s+token|one[- ]time\s+reset\s+code|token)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
       .replace(/^(?:your\s+)?code\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
       .trim();
     if (text === before) break;
   }
   text = text
     .replace(/[\s\u200b\ufeff\u2060\u00ad]+/g,'')
-    .replace(/[.,;:!…。]+$/, '');
+    .replace(/([)\]])[.,;]+$/, '$1')
+    .replace(/[.,;:!?…。]+$/, '');
   let changed = true;
   while (changed && text.length >= 2) {
     changed = false;
     for (const [opener, closer] of [['**', '**'], ['__', '__'],
         ['"', '"'], ["'", "'"], ['`', '`'], ['\u201c', '\u201d'],
         ['<', '>'], ['(', ')'], ['[', ']'], ['{', '}'],
-        ['«', '»'], ['【', '】']]) {
+        ['«', '»'], ['【', '】'], ['~~', '~~'], ['||', '||'],
+        ['==', '=='], ['「', '」'], ['『', '』'], ['〈', '〉'],
+        ['\u2018', '\u2019']]) {
       if (text.startsWith(opener) && text.endsWith(closer)
           && text.length > opener.length + closer.length) {
         text = text.slice(opener.length, -closer.length);
@@ -246,7 +253,7 @@ function cleanResetCode(raw) {
       }
     }
   }
-  return text.replace(/[.,;:!…。]+$/, '');
+  return text.replace(/[.,;:!?…。]+$/, '');
 }
 
 /** Plain words for a failed auth request. The sign-in submit used
