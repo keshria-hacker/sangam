@@ -1,5 +1,33 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AQ lane C, local `raq/c`, base
+RAP seam `89401ba96`; no file/push/merge; blocked sangam-
+rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+defensive only — approval preview unwraps «»/“”/‘’/||/==
+and markdown-with-title, names display-name/and-joined
+recipients, bare IPv6, [IPv4]/[tel:], callto/skype,
+whatsapp phone, upi payee, https:host, scp-like and
+email-query destinations, data/javascript named honestly,
+pan/aadhar/voter/vin/chassis/nino/medicare/swift/bic/
+routing + serial/tax/vat/pass-word/pass-phrase/SAML/
+vehicle-registration redacted; fill plan hides the twin
+selectors; robots honours second/ms/minute/hour delay
+units, Request-rate and ;/| group lists; batch read no
+longer merges one.example.. with one.example; fix-verify
+accepts the same wraps, :L10 and wider line ranges and
+names baseline files when no filename is given; paired
+phone and PAT cannot export the whole code graph; tracker
+hosts adroll/go-mpulse/visualwebsiteoptimizer/kameleoon.eu/
+customer.io/iterable/braze/appboycdn/mparticle/adobedtm/
+everesttech/klaviyo/getdrip/honeybadger/datadoghq-browser-
+agent/sprig blocked; browser review bound to destination
+and consumed once, SSRF transition ranges agree (pins).
+test_raq_c 12 failed-first then 14 passed; lane-C
+neighbours 99 passed + 1 pre-existing test_rah_c failure
+(allow-notifications pin stale on the seam, untouched
+here), judge/security/account/approval neighbours 59
+passed isolated. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AP seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

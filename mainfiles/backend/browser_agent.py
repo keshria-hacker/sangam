@@ -565,6 +565,11 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # tint/coupon readable).
     "recovery", "biometric", "diagnosis", "prescription",
     "imei", "salary",
+    # RAQ-C: voter/vin/nino/medicare/medical/imsi/esim fields
+    # showed their values (segment match keeps destination/
+    # tint/coupon readable).
+    "voter", "vin", "nino", "medicare", "medical", "imsi",
+    "esim",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -641,7 +646,9 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAN-C: device/pairing/puk/branch codes.
                 "device", "pairing", "puk", "branch",
                 # RAO-C: unlock/activation/esim/sim codes.
-                "unlock", "activation", "esim", "sim"}:
+                "unlock", "activation", "esim", "sim",
+                # RAQ-C: redeem codes, the gift/voucher twin.
+                "redeem"}:
             return True
         # RAN-C: backup/key phrase twins of seed/recovery phrase.
         if "phrase" in segments and set(segments) & {
@@ -670,7 +677,47 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"bank", "balance"} <= set(segments)
                 or {"credit", "score"} <= set(segments)
                 or {"home", "address"} <= set(segments)
-                or {"precise", "location"} <= set(segments)):
+                or {"precise", "location"} <= set(segments)
+                # RAQ-C: pair-shaped identity/financial
+                # fields whose halves are ordinary alone
+                # (#chassis-number, #serial-number,
+                # #health-insurance, #tax-number, #vat-id,
+                # #saml-assertion, #vehicle-registration,
+                # #insurance-/policy-number, #voter-/ration-/
+                # health-/insurance-card, #health-id,
+                # #national-id, #sim-number, #device-serial,
+                # #engine-number, #license-plate,
+                # #driving-licence, #mac-address).
+                or {"chassis", "number"} <= set(segments)
+                or {"serial", "number"} <= set(segments)
+                or {"serial", "no"} <= set(segments)
+                or {"health", "insurance"} <= set(segments)
+                or {"tax", "number"} <= set(segments)
+                or {"vat", "id"} <= set(segments)
+                or {"vat", "number"} <= set(segments)
+                or {"saml", "assertion"} <= set(segments)
+                or {"saml", "response"} <= set(segments)
+                or {"vehicle", "registration"}
+                <= set(segments)
+                or {"insurance", "number"} <= set(segments)
+                or {"insurance", "no"} <= set(segments)
+                or {"policy", "number"} <= set(segments)
+                or {"policy", "no"} <= set(segments)
+                or {"voter", "card"} <= set(segments)
+                or {"ration", "card"} <= set(segments)
+                or {"health", "card"} <= set(segments)
+                or {"insurance", "card"} <= set(segments)
+                or {"health", "id"} <= set(segments)
+                or {"national", "id"} <= set(segments)
+                or {"sim", "number"} <= set(segments)
+                or {"sim", "no"} <= set(segments)
+                or {"device", "serial"} <= set(segments)
+                or {"engine", "number"} <= set(segments)
+                or {"license", "plate"} <= set(segments)
+                or {"licence", "plate"} <= set(segments)
+                or {"driving", "licence"} <= set(segments)
+                or {"driving", "license"} <= set(segments)
+                or {"mac", "address"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):

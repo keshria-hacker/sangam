@@ -3298,6 +3298,12 @@ _PAIRED_REFUSALS = (
     (_ANY, re.compile(
         r"^/eval-suites/[^/]+/(export|runs/[^/]+/export)$"),
      "export evaluation suites or runs"),
+    # RAQ-C: exporting the whole code graph is the same
+    # whole-store export twin, and the phone spelling also
+    # triggers the graph build the code-graph/files door
+    # already refuses; ordinary code-graph reads stay.
+    (_ANY, re.compile(r"^/code-graph/export$"),
+     "export the whole code graph"),
 )
 
 
