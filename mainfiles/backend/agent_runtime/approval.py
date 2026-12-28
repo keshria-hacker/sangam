@@ -610,7 +610,54 @@ _SECRET_IN_TEXT_RES = (
                r"|syphilis|herpes|hpv|prostate|colonoscopy"
                r"|mammogram|biopsy|chemotherapy|dialysis"
                r"|transplant|organ[_-]?donor"
-               r"|blood[_-]?donor))([=])"
+               r"|blood[_-]?donor"
+               # RAX-C: identity/health/legal/financial
+               # query secrets rode verbatim like sid
+               # (compound suffix spellings included).
+               r"|licen[cs]e[_-]?no|rc[_-]?number"
+               r"|android[_-]?id|advertising[_-]?id|gaid|idfa"
+               r"|dna[_-]?sample|genome|genetic[_-]?data"
+               r"|hiv[_-]?status|cancer[_-]?stage|tumou?r"
+               r"|depression|anxiety|schizophrenia|bipolar"
+               r"|ptsd|ocd|adhd|autism|dementia|alzheimer"
+               r"|parkinson|stroke|heart[_-]?attack"
+               r"|kidney[_-]?failure|liver[_-]?disease"
+               r"|thyroid|insulin|dosage"
+               r"|medication[_-]?list|drug[_-]?allergy"
+               r"|food[_-]?allergy|opioid|cannabis"
+               r"|alcohol[_-]?use|smoking[_-]?status"
+               r"|tobacco|nicotine|vaping|gambling[_-]?debt"
+               r"|loan[_-]?default|credit[_-]?default"
+               r"|eviction[_-]?notice|criminal[_-]?record"
+               r"|felony|misdemeanor|inmate[_-]?number"
+               r"|prison[_-]?id|court[_-]?case"
+               r"|fir[_-]?number|arrest[_-]?date"
+               r"|bail[_-]?amount|fine[_-]?amount"
+               r"|tax[_-]?notice|gst[_-]?notice|income[_-]?tax"
+               r"|khata[_-]?number|survey[_-]?number"
+               r"|plot[_-]?number|flat[_-]?no|door[_-]?no"
+               r"|postal[_-]?address|native[_-]?address"
+               r"|ancestral[_-]?address|burial[_-]?plot"
+               r"|grave[_-]?number|death[_-]?cause"
+               r"|postmortem|autopsy[_-]?report"
+               r"|organ[_-]?donation|sperm[_-]?donor"
+               r"|egg[_-]?donor|surrogate[_-]?name"
+               r"|adopted[_-]?child|foster[_-]?child"
+               r"|orphanage|custody[_-]?order"
+               r"|visitation[_-]?rights|child[_-]?support"
+               r"|spousal[_-]?support|divorce[_-]?decree"
+               r"|dowry[_-]?amount|stridhan|will[_-]?document"
+               r"|testament|executor[_-]?name"
+               r"|guardian[_-]?name|ward[_-]?name"
+               r"|minor[_-]?name|juvenile[_-]?record"
+               r"|roll[_-]?number|exam[_-]?score|cgpa"
+               r"|scholarship[_-]?amount|hostel[_-]?room"
+               r"|sick[_-]?leave|maternity[_-]?leave"
+               r"|paternity[_-]?leave"
+               r"|disciplinary[_-]?action|warning[_-]?letter"
+               r"|termination[_-]?reason"
+               r"|resignation[_-]?reason|notice[_-]?period"
+               r"|appraisal[_-]?rating|pip[_-]?status))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -1103,7 +1150,13 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         if re.fullmatch(r"\+\d[\d\s-]{6,}\d", text):
             return True
         # RAT-C: a UNC \\host\share spelling is that host.
-        if re.fullmatch(r"\\\\[^\\\s]+\\\S*", text):
+        # RAX-C: the same with a forward slash, and a
+        # backslash scheme spelling (https:\\host\x,
+        # https:/\host/x — a browser resolves both to
+        # that host), hid behind a long sibling.
+        if re.fullmatch(r"\\\\[^\\\s]+[/\\]\S*", text) \
+                or re.fullmatch(
+                    r"(?i)(https?|wss?|ftp):[\\/]+\S+", text):
             return True
         # RAW-C: one scheme address carrying a semicolon
         # parameter (;redirect=…) is one address — the
@@ -1278,7 +1331,13 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # reference-style uses name their destination;
                 # a definition alone hid it entirely.
                 r"!?\[[^\]]*\]\[[^\]]*\]",
-                r"\[\^?[^\]]+\]:\s*<?[^\s>]+>?",
+                # RAX-C: a titled reference definition
+                # ([x]: url "t") and a wiki external link
+                # ([url label]) name their destination.
+                r"\[\^?[^\]]+\]:\s*<?[^\s>]+>?"
+                r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?",
+                r"\[(?:https?://|www\.)[^\s\]]+"
+                r"(?:\s+[^\]]*)?\]",
                 # RAW-C: a CSS image-set/cross-fade wrapper
                 # around url() hid the destination inside.
                 r"(?i)(?:[a-z-]+\s*:\s*)?(?:image-set|"
@@ -1319,6 +1378,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             r"\.\.\s+(?:image|figure)::\s*(\S+)",
             r"\.\.\s+_\S+:\s*(\S+)",
             r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]",
+            # RAX-C: wiki external link destination.
+            r"\[((?:https?://|www\.)[^\s\]]+)"
+            r"(?:\s+[^\]]*)?\]",
         )
         for pattern in patterns:
             for dest in re.findall(pattern, value):
@@ -1372,7 +1434,20 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             # (?redirect=//host/y) is that host.
             if dest.startswith("//"):
                 dest = "https:" + dest
-            if "://" in dest and _exact_address(dest) \
+            # RAX-C: a bare-host, www. or mailto: landing
+            # (?next=evil.example/y, ?next=www.…,
+            # ?next=mailto:…) is that recipient too —
+            # only the outer host was named.
+            if "://" not in dest and (
+                    dest.lower().startswith(("www.", "mailto:"))
+                    or re.fullmatch(
+                        r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+"
+                        r"(:\d+)?(/\S*)?", dest)):
+                dest = dest if dest.lower().startswith(
+                    "mailto:") else "https://" + dest
+            if ("://" in dest
+                    or dest.lower().startswith("mailto:")) \
+                    and _exact_address(dest) \
                     and dest not in found \
                     and dest != value.strip():
                 found.append(dest)
@@ -1868,6 +1943,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     except Exception:  # noqa: BLE001 — keep raw
                         pass
                 scheme = (parsed.scheme or "").lower()
+                # RAX-C: www/m/mobile/old subdomain
+                # spellings of a recipient host name the
+                # same user/room (www.youtube.com/@x hid
+                # the channel the bare host named).
+                _bare_host = re.sub(
+                    r"^(?:www|m|mobile|old)\.", "", host)
                 # RAP judge: wa.me/<number>, tg://resolve?
                 # domain=x and upi://pay?pa=x@bank name no
                 # recipient in the generic host branch — the
@@ -1886,7 +1967,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                    if scheme == 'payto'
                                    else parsed.path
                                    or parsed.netloc}")
-                elif host in ("wa.me", "api.whatsapp.com"):
+                elif _bare_host in ("wa.me", "api.whatsapp.com"):
                     # RAU-C: api.whatsapp.com/send?phone=…
                     # names its recipient in the query.
                     _num = re.search(r"\d{7,}", parsed.path) \
@@ -1894,7 +1975,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                      parsed.query)
                     if _num:
                         _special = f"{host}/{_num.group(1) if _num.lastindex else _num.group(0)}"
-                elif host in ("t.me", "telegram.me",
+                elif _bare_host in ("t.me", "telegram.me",
                               # RAV-C: invite-code hosts name
                               # their room the same way.
                               "discord.gg",
@@ -1907,7 +1988,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     _chan = parsed.path.strip("/").split("/")[0]
                     if _chan:
                         _special = f"{host}/{_chan}"
-                elif host in ("discord.com", "zoom.us",
+                elif _bare_host in ("discord.com", "zoom.us",
                               "youtube.com"):
                     # RAW-C: the invite/room/user code is
                     # the recipient judged, not the host.
@@ -1920,15 +2001,22 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                     f"/{_parts[1]}")
                     elif _parts and _parts[0].startswith("@"):
                         _special = f"{host}/{_parts[0]}"
-                elif host in ("instagram.com", "x.com",
+                elif _bare_host in ("instagram.com", "x.com",
                               "github.com", "gitlab.com",
-                              "twitch.tv"):
+                              "twitch.tv",
+                              # RAX-C: user/payee hosts name
+                              # their first path segment.
+                              "facebook.com", "tiktok.com",
+                              "medium.com", "paypal.me",
+                              "patreon.com", "venmo.com",
+                              "ko-fi.com", "kick.com",
+                              "cash.app"):
                     # RAW judge: the user is the recipient
                     # judged, not only the host.
                     _chan = parsed.path.strip("/").split("/")[0]
                     if _chan:
                         _special = f"{host}/{_chan}"
-                elif host in ("reddit.com",
+                elif _bare_host in ("reddit.com",
                               "open.spotify.com"):
                     # RAW judge: r/<sub> and user/<user>
                     # name the room/person judged.
@@ -1939,7 +2027,23 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                             "r", "user"):
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
-                elif host.endswith(".group") and parsed.fragment:
+                elif _bare_host in ("linkedin.com",
+                              "quora.com", "figma.com",
+                              "canva.com", "npmjs.com",
+                              "pypi.org"):
+                    # RAX-C: in/<user>, profile/<user>,
+                    # file/<id>, design/<id>,
+                    # package/<name>, project/<name>
+                    # name the recipient judged.
+                    _parts = [p for p in
+                              parsed.path.strip("/").split("/")
+                              if p]
+                    if len(_parts) > 1 and _parts[0] in (
+                            "in", "profile", "file",
+                            "design", "package", "project"):
+                        _special = (f"{host}/{_parts[0]}"
+                                    f"/{_parts[1]}")
+                elif _bare_host.endswith(".group") and parsed.fragment:
                     # RAW-C: a group invite code rides the
                     # fragment; it is the room judged.
                     _code = parsed.fragment.strip("#/")
@@ -2057,7 +2161,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 elif scheme == "magnet":
                     _special = "magnet:" + (
                         parsed.query or parsed.path)
-                elif host.startswith("signal."):
+                elif _bare_host.startswith("signal."):
                     # RAQ judge: the fragment number is the
                     # recipient judged, like wa.me.
                     _num = re.search(r"\d{7,}",

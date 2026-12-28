@@ -8075,7 +8075,10 @@ async def extract_urls(urls: list[str], *,
             "invalid_url",
             "Each page address must be text — check the list and "
             "try again.")
-    cleaned = [u.strip() for u in urls]
+    # RAX-C: a tab/newline inside an address is stripped
+    # by a browser URL parser — that spelling fetched the
+    # same page beside the plain one.
+    cleaned = [re.sub(r"[\t\r\n]", "", u).strip() for u in urls]
     cleaned = [u for u in cleaned if u]
     if not cleaned:
         raise ExtractError("invalid_url", "Paste a web page address first.")
@@ -8107,6 +8110,17 @@ async def extract_urls(urls: list[str], *,
         # RAW-C: a browser reads a backslash in an
         # http(s) address as a slash — that spelling
         # fetched the same page beside the slash one.
+        # RAX-C: a backslash scheme spelling
+        # (https:\\host\a, https:/\host/a) likewise.
+        _scheme = re.match(r"(?i)(https?):[\\/]+(.*)$", target,
+                           re.S)
+        if _scheme and not target.lower().startswith(
+                ("http://", "https://")):
+            _rest = _scheme.group(2).lstrip("/\\")
+            _head, _sep, _tail = _rest.partition("?")
+            target = (_scheme.group(1).lower() + "://"
+                      + _head.replace("\\", "/")
+                      + (_sep + _tail if _sep else ""))
         if re.match(r"(?i)https?://", target):
             head, sep, tail = target.partition("?")
             head = head.replace("\\", "/")
@@ -8147,6 +8161,11 @@ async def extract_urls(urls: list[str], *,
             if chr(int(m.group(1), 16))
             in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
                "abcdefghijklmnopqrstuvwxyz0123456789-._~"
+               # RAX-C: a percent-encoded path sub-delim
+               # is the literal page (/a%2Bb == /a+b,
+               # /a%24b, /a%40b); separator escapes
+               # (%2F/%26/%3B/%3D) stay encoded.
+               "+$@!'()*"
             else "%" + m.group(1).upper(), path)
         # RAL-C: query spellings canonicalise like the path —
         # ?x=%7E and ?x=~ (and ?x=a+b vs ?x=a%20b, the same
@@ -8173,6 +8192,13 @@ async def extract_urls(urls: list[str], *,
         path = _encode(path)
         raw_query = _encode(raw_query)
         pairs = [pair for pair in raw_query.split("&") if pair]
+        # RAX-C: a literal = inside a query value is the
+        # %3D value (?x=a=b == ?x=a%3Db); a bare key and
+        # an empty value stay distinct.
+        pairs = [
+            pair.split("=", 1)[0] + "="
+            + pair.split("=", 1)[1].replace("=", "%3D")
+            if "=" in pair else pair for pair in pairs]
         # RAO-C: sorting repeated keys merged ?x=1&x=2 with
         # ?x=2&x=1 — a server may answer the first value, so
         # the second spelling was served the first page.
