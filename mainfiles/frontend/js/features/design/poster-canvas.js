@@ -1863,6 +1863,11 @@ export async function renderPosterSection(bodyEl) {
         .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
         .replace(/^-+|-+$/g, '').toLowerCase() || 'poster';
       const name = `${base}.${kind}`;
+      // RAV-D: a 200 error page saved as the poster file.
+      if (blob.type.startsWith('text/html')
+          || blob.type.startsWith('application/json')) {
+        throw new Error('The download came back as an error page, so nothing was saved to your device. Sign in again, then retry.');
+      }
       downloadBlob(blob, name);
       announce(`${kind.toUpperCase()} downloaded.`);
       // RAM-D: editing stays live while the file renders, so

@@ -176,13 +176,15 @@ function saveFormDraft(rec) {
         url.username = '';
         url.password = '';
         for (const name of [...url.searchParams.keys()]) {
-          if (/^(api[-_]?key|key|token|access[-_]?token|auth|password|secret|signature|sig|x-amz-.*)$/i
+          // RAV-D: client_secret / refresh_token / session
+          // spellings were kept whole beside api_key.
+          if (/^(api[-_]?key|key|token|access[-_]?token|refresh[-_]?token|id[-_]?token|client[-_]?secret|private[-_]?key|session([-_]?id)?|credential|bearer|auth|password|secret|signature|sig|x-amz-.*)$/i
               .test(name)) {
             url.searchParams.delete(name);
             stripped = true;
           }
         }
-        if (/token|key|secret|auth/i.test(url.hash)) {
+        if (/token|key|secret|auth|session|credential/i.test(url.hash)) {
           url.hash = '';
           stripped = true;
         }
@@ -200,7 +202,7 @@ function saveFormDraft(rec) {
           }
         }
       } catch {
-        if (/api[-_]?key|token|secret|password/i.test(value)) value = '';
+        if (/api[-_]?key|token|secret|password|session|credential|private[-_]?key/i.test(value)) value = '';
       }
     }
     // RAE-D: clearing a prefilled field is a kept change too —

@@ -2124,7 +2124,36 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
       .map((s) => s.name);
     const notedCells = Object.values(current.cells || {})
       .filter((cell) => cell?.note || cell?.link).length;
+    // RAV-D: hidden/filter-hidden rows and columns and
+    // cells outside the saved print areas also stay out —
+    // that was silent beside the notes above.
+    const hiddenRows = (current.hidden_rows || []).length
+      + Object.keys(current.cells || {}).filter((ref) => {
+        const row = Number(ref.replace(/^[A-Z]+/, ''));
+        return row > 1 && rowHiddenByFilter(current, values, row)
+          && !(current.hidden_rows || []).includes(row);
+      }).length;
+    const hiddenCols = (current.hidden_cols || []).length;
+    const outsideArea = current.print_areas?.length
+      ? Object.entries(current.cells || {}).filter(([ref, cell]) => {
+        if (!String(cell?.v ?? '').trim() && !cell?.note
+            && !cell?.link) return false;
+        const row = Number(ref.replace(/^[A-Z]+/, ''));
+        const col = lettersToCol(ref.replace(/[0-9]+$/, ''));
+        return !areas.some((a) => row >= a.r1 && row <= a.r2
+          && col >= a.c1 && col <= a.c2);
+      }).length : 0;
     const leftOut = [
+      hiddenRows
+        ? `${hiddenRows} hidden row${hiddenRows === 1 ? '' : 's'}`
+        : '',
+      hiddenCols
+        ? `${hiddenCols} hidden column${hiddenCols === 1 ? '' : 's'}`
+        : '',
+      outsideArea
+        ? `${outsideArea} filled cell${outsideArea === 1 ? '' : 's'} `
+          + 'outside the print area'
+        : '',
       otherSheets.length
         ? `the other sheet${otherSheets.length === 1 ? '' : 's'} `
           + `(${otherSheets.join(', ')})` : '',

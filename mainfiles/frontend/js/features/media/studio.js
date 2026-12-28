@@ -835,8 +835,12 @@ export async function renderStudioSection(container) {
             // player plus a download of the error itself.
             const fileRes = await apiFetch(`/media/${encodeURIComponent(r.media_id)}`);
             const blob = fileRes.ok ? await fileRes.blob() : null;
-            if (!blob || blob.size === 0) {
-              genResult.innerHTML = '<p class="settings-hint">That finished, but the file could not be fetched from Sangam, so there is nothing to play or download yet. Try generating again.</p>';
+            // RAV-D: a 200 error page became the player and
+            // its download, like an empty reply beside it.
+            if (!blob || blob.size === 0
+                || blob.type.startsWith('text/html')
+                || blob.type.startsWith('application/json')) {
+              genResult.innerHTML = '<p class="settings-hint">That finished, but the file came back as an error page or could not be fetched from Sangam, so there is nothing to play or download yet. Try generating again.</p>';
               btn.disabled = false;
               container.removeAttribute('data-workspace-pending-action');
               return;

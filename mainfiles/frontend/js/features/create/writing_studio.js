@@ -761,7 +761,11 @@ export async function renderWritingStudio(bodyEl) {
         polishRender();
         return;
       }
-      if (data.skipped?.length) {
+      if (!data.text?.trim()) {
+        // RAV-D: an empty reply replaced the whole draft
+        // with nothing and said "Applied".
+        status.textContent = 'That fix came back empty, so your draft is unchanged. Press Check writing again.';
+      } else if (data.skipped?.length) {
         status.textContent = 'That fix no longer matches the text — re-run the check.';
       } else {
         $('[data-ws-polish-input]').value = data.text;
@@ -798,6 +802,12 @@ export async function renderWritingStudio(bodyEl) {
       if ($('[data-ws-polish-input]').value !== snapshot) {
         polishSuggestions = []; checkedText = null;
         status.textContent = 'Your newer words were kept, so those fixes were not applied. Press Check writing again.';
+        polishRender();
+        return;
+      }
+      if (!data.text?.trim()) {
+        // RAV-D: same empty-reply guard as one fix above.
+        status.textContent = 'Those fixes came back empty, so your draft is unchanged. Press Check writing again.';
         polishRender();
         return;
       }
