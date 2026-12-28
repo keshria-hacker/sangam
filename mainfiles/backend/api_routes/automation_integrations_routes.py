@@ -31,7 +31,11 @@ from backend.automation_integrations import normalize_integration_type
 from ..database import get_db
 from ..run_guardrails import RunTrigger
 from backend.single_call_once import KeyedIn, PreEffectRefusal, run_create_once
-from .common import refuse_unknown_query, router
+from .common import (
+    refuse_duplicate_body_keys,
+    refuse_unknown_query,
+    router,
+)
 
 
 class IntegrationIn(KeyedIn):
@@ -119,6 +123,13 @@ async def create_integration(request: Request, payload: IntegrationIn,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """P41-AUTO-AGENT: one integration per intent — a retry used
     to create a second enabled integration posting every run
@@ -223,6 +234,13 @@ async def update_integration(request: Request, integration_id: str, payload: Int
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     row = await db.get(AutomationIntegration, integration_id)
     if not row or row.user_id != user.id:
@@ -316,21 +334,32 @@ async def delete_integration(integration_id: str, request: Request,
 
 @router.get("/automation-integrations/{integration_id}/attempts")
 async def list_attempts(integration_id: str, request: Request,
+                        limit: int = 50, offset: int = 0,
                         db: AsyncSession = Depends(get_db),
                         user=Depends(get_current_user)):
     # RAJ-E: a misspelt query key was ignored, so this
     # read/delete silently widened, cut or ran anyway.
     refuse_unknown_query(
-        request, set(),
+        request, {"limit", "offset"},
         "That detail is not understood — reload the page and try again.")
-
+    # RAL-E: the fixed 50-row page stated has_more with no way
+    # to reach older attempts; limit/offset page it plainly.
+    if limit < 1 or offset < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 attempt at a time, from "
+                   "the beginning of the list or later.")
+    limit = min(limit, 200)
+    offset = min(offset, 100_000_000)
     row = await db.get(AutomationIntegration, integration_id)
     if not row or row.user_id != user.id:
         raise HTTPException(status_code=404, detail="Integration not found")
     rows = (await db.execute(
         select(IntegrationPostAttempt).where(
             IntegrationPostAttempt.integration_id == integration_id)
-        .order_by(desc(IntegrationPostAttempt.created_at)).limit(50)
+        .order_by(desc(IntegrationPostAttempt.created_at),
+                  desc(IntegrationPostAttempt.id))
+        .limit(limit).offset(offset)
     )).scalars().all()
     # RAJ-E: the 50-row cap cut older attempts silently;
     # state the exact total beside the page.
@@ -340,7 +369,9 @@ async def list_attempts(integration_id: str, request: Request,
             == integration_id)) or 0
     return {"integration_id": integration_id,
             "attempts": [_attempt_out(r) for r in rows],
-            "total": total, "has_more": total > len(rows)}
+            "total": total,
+            "has_more": offset + len(rows) < total,
+            "limit": limit, "offset": offset}
 
 
 class IntegrationTestIn(KeyedIn):
@@ -360,6 +391,13 @@ async def test_integration(request: Request, integration_id: str,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Post a ``test`` event through the integration's own sender.
 

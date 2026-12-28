@@ -28,7 +28,12 @@ from ..life_data import (  # noqa: TID252
     summarise,
     validate_entry,
 )
-from .common import refuse_unknown_body, refuse_unknown_query, router
+from .common import (
+    refuse_duplicate_body_keys,
+    refuse_unknown_body,
+    refuse_unknown_query,
+    router,
+)
 
 
 class LifeIn(BaseModel):
@@ -187,6 +192,13 @@ async def create_life_entry(request: Request, payload: LifeIn, db: AsyncSession 
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     try:
         kind, title, amount, currency = validate_entry(
@@ -213,6 +225,13 @@ async def patch_life_entry(request: Request, entry_id: str, payload: LifePatchIn
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     entry = await _owned(db, entry_id, user.id)
     from ..undo_journal import journal_add, life_snapshot, state_fingerprint
@@ -380,6 +399,12 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
     currency/due/done) are skipped, so importing the same file twice
     never piles up duplicates; unusable rows are skipped and counted
     in plain numbers instead of failing the whole file."""
+    # RAL-E: a repeated key in the file kept the last value.
+    await refuse_duplicate_body_keys(
+        request,
+        "That file repeats a detail, so it could not be "
+        "read. Export your life data from Sangam first, "
+        "then import that file. Nothing was imported.")
     try:
         payload = await request.json()
     except Exception as exc:  # noqa: BLE001 — plain refusal below
@@ -413,6 +438,20 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
                    "Export your life data from Sangam first, then "
                    "import that file. Nothing was imported.")
     entries = payload["entries"]
+    # RAL-E: the export's stated total was ignored, so a cut
+    # or padded file imported as if it were whole. A stated
+    # total must be the real count; omitted stays welcome.
+    if "total" in payload and (
+            isinstance(payload["total"], bool)
+            or not isinstance(payload["total"], int)
+            or payload["total"] != len(entries)):
+        raise HTTPException(
+            status_code=422,
+            detail="That life-data file does not add up — "
+                   "its stated count is not the number of "
+                   "entries in it, so nothing was imported. "
+                   "Export your life data from Sangam first, "
+                   "then import that file.")
     if not entries:
         raise HTTPException(
             status_code=422,
@@ -464,12 +503,26 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
             # RAF-E: due_at:"" silently imported with the date
             # dropped, beside the RAE-E false/0 fix.
             if raw.get("due_at") == "" \
-                    or raw.get("created_at") == "":
+                    or raw.get("created_at") == "" \
+                    or raw.get("updated_at") == "":
                 raise ValueError("empty date")
+            # RAL-E: wrong-shape id/overdue imported silently,
+            # and updated_at was dropped (reset to created).
+            if raw.get("id") is not None \
+                    and not isinstance(raw.get("id"), str):
+                raise ValueError("id must be text")
+            if raw.get("overdue") is not None \
+                    and not isinstance(raw.get("overdue"), bool):
+                raise ValueError("overdue must be true/false")
             due_at = _parse_due(raw.get("due_at")) \
                 if raw.get("due_at") is not None else None
             created_at = _parse_due(raw.get("created_at")) \
                 if raw.get("created_at") is not None else None
+            updated_at = _parse_due(raw.get("updated_at")) \
+                if raw.get("updated_at") is not None else None
+            if created_at is not None and updated_at is not None \
+                    and updated_at < created_at:
+                raise ValueError("updated before created")
         except (ValueError, HTTPException):
             invalid += 1
             continue
@@ -492,7 +545,9 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
         if created_at is not None:
             # Keep the original date so this month's money stays honest.
             entry.created_at = created_at
-            entry.updated_at = created_at
+            entry.updated_at = updated_at or created_at
+        elif updated_at is not None:
+            entry.updated_at = updated_at
         db.add(entry)
         imported += 1
     if not imported and not duplicates:
@@ -554,6 +609,13 @@ async def life_calculate(request: Request, payload: CalcIn, user=Depends(get_cur
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Safe calculator: the workflow restricted-expression evaluator."""
     from ..workflows import WorkflowError, eval_code_expression
@@ -603,6 +665,13 @@ async def life_convert(request: Request, payload: ConvertIn, user=Depends(get_cu
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     value = payload.value
     if isinstance(value, str):

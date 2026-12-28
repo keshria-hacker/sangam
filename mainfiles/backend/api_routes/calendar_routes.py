@@ -157,6 +157,7 @@ async def list_calendar_events(request: Request,
             "recurring": bool(ev.recurrence_json),
         } for ev, start, end in ordered], "total": total,
             "has_more": offset + len(ordered) < total,
+            "limit": limit, "offset": offset,
             "search": needle}
     try:
         window_start = parse_instant(start) if start else datetime.now(UTC)
@@ -172,6 +173,18 @@ async def list_calendar_events(request: Request,
             detail=f"Choose a span of {MAX_WINDOW_DAYS} days or less.")
     occurrences = await list_occurrences(db, user.id, window_start, window_end)
     # RAK-E: state the exact total beside the window list.
+    # RAL-E: an explicit limit/offset was validated then
+    # ignored (limit=1 returned the whole window); page when
+    # asked, whole window when not (the month view).
+    if "limit" in request.query_params \
+            or "offset" in request.query_params:
+        offset = min(offset, 100_000_000)
+        page = occurrences[offset:offset + limit]
+        return {"events": page, "total": len(occurrences),
+                "has_more": offset + len(page) < len(occurrences),
+                "limit": limit, "offset": offset,
+                "window": {"start": iso_utc(window_start),
+                           "end": iso_utc(window_end)}}
     return {"events": occurrences, "total": len(occurrences),
             "has_more": False,
             "window": {"start": iso_utc(window_start), "end": iso_utc(window_end)}}
@@ -470,8 +483,12 @@ async def import_calendar(request: Request,
         raw.extend(chunk)
     if "application/json" in content_type:
         try:
-            payload = json.loads(bytes(raw)) or {}
-        except (ValueError, RecursionError):
+            # RAL-E: a repeated key kept the last value.
+            from .common import _DuplicateKey, _no_duplicate_keys
+            payload = json.loads(
+                bytes(raw),
+                object_pairs_hook=_no_duplicate_keys) or {}
+        except (ValueError, RecursionError, _DuplicateKey):
             raise HTTPException(status_code=422,
                                 detail="That calendar file could not be read. Choose the .ics file again.") from None
         # RAH-E: a wrapper "timezone"/unknown key was silently

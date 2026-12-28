@@ -22,7 +22,12 @@ from ..models import Notification
 from ..notifications import reconcile_scheduled_notifications
 from ..telling_models import TellingEvent  # noqa: F401 — P47-TELLING table registration at startup
 from ..undo_journal_models import UndoJournalEntry  # noqa: F401 — P48-UNDO table registration at startup
-from .common import refuse_unknown_body, refuse_unknown_query, router
+from .common import (
+    refuse_duplicate_body_keys,
+    refuse_unknown_body,
+    refuse_unknown_query,
+    router,
+)
 
 
 def _note_out(note: Notification) -> dict:
@@ -41,6 +46,7 @@ def _note_out(note: Notification) -> dict:
 
 @router.get("/notifications")
 async def list_notifications(unread_only: bool = False, limit: int = 50,
+                             offset: int = 0,
                              db: AsyncSession = Depends(get_db),
                              user=Depends(get_current_user),
                              request: Request = None):
@@ -54,21 +60,25 @@ async def list_notifications(unread_only: bool = False, limit: int = 50,
     # the default page returned, unlike the lane-E neighbours.
     if request is not None:
         refuse_unknown_query(
-            request, {"unread_only", "limit"},
+            request, {"unread_only", "limit", "offset"},
             "That detail is not understood — reload the page "
             "and try again.")
-    if limit < 1:  # RAK-E: 0 silently became the default page
+    if limit < 1 or offset < 0:  # RAK-E/RAL-E: plain refusal
         raise HTTPException(
             status_code=422,
-            detail="Show at least 1 notification at a time.")
+            detail="Show at least 1 notification at a time, "
+                   "from the beginning of the list or later.")
     limit = min(limit, 200)
+    offset = min(offset, 100_000_000)
     where = [Notification.user_id == user.id]
-    # RAK-E: the page cap cut older notifications silently;
-    # state the exact total beside the page.
-    total = await db.scalar(select(func.count(Notification.id))
-                            .where(*where)) or 0
     if unread_only:
         where.append(Notification.read.is_(False))
+    # RAK-E: state the exact total beside the page. RAL-E: the
+    # total counted read mail too, so the unread page claimed
+    # more waiting; count the filtered list, and offset pages
+    # to the tail the has_more promised.
+    total = await db.scalar(select(func.count(Notification.id))
+                            .where(*where)) or 0
     # FIX43-D: fingerprint first (background-turns precedent) — an
     # unchanged bell reopen hauled every body (50 x 2,000 chars),
     # built and hashed the whole payload just to earn its 304
@@ -85,9 +95,11 @@ async def list_notifications(unread_only: bool = False, limit: int = 50,
             Notification.source_type, Notification.source_id,
             Notification.run_id, Notification.read,
             Notification.created_at).where(*where)
-            .order_by(desc(Notification.created_at)).limit(limit))).all()
+            .order_by(desc(Notification.created_at),
+                      desc(Notification.id))
+            .limit(limit).offset(offset))).all()
         fingerprint = json.dumps(
-            [total] + [[value.isoformat() if hasattr(value, "isoformat")
+            [total, limit, offset, unread_only] + [[value.isoformat() if hasattr(value, "isoformat")
               else value for value in row] for row in light],
             ensure_ascii=False, separators=(",", ":"), default=str)
         etag = '"' + hashlib.sha256(
@@ -101,10 +113,14 @@ async def list_notifications(unread_only: bool = False, limit: int = 50,
         Notification.body, Notification.source_type,
         Notification.source_id, Notification.run_id,
         Notification.read, Notification.created_at).where(*where)
-        .order_by(desc(Notification.created_at)).limit(limit))).all()
+        .order_by(desc(Notification.created_at),
+                  desc(Notification.id))
+        .limit(limit).offset(offset))).all()
     return conditional_json(
         request, {"notifications": [_note_out(r) for r in rows],
-                  "total": total, "has_more": total > len(rows)},
+                  "total": total,
+                  "has_more": offset + len(rows) < total,
+                  "limit": limit, "offset": offset},
         etag=etag)
 
 
@@ -317,6 +333,13 @@ async def telling_ack_all(request: Request, payload: _TellingAckAllIn,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Acknowledge every pending telling (or one importance, e.g.
     dismissing the calm info digest without touching needs-you)."""
@@ -344,6 +367,13 @@ async def telling_spoken(request: Request, payload: _TellingSpokenIn,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Mark tellings as spoken so Sangam never says the same thing
     twice (the one escalation re-tell resets this)."""
@@ -378,6 +408,13 @@ async def telling_settings_put(request: Request, payload: _TellingSettingsIn,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Quiet hours, per-source toggles, spoken-urgent opt-in."""
     from ..telling import save_prefs
@@ -398,20 +435,22 @@ async def telling_settings_put(request: Request, payload: _TellingSettingsIn,
 
 @router.get("/undo")
 async def undo_list(request: Request, limit: int = 50,
-                    pending_only: bool = True,
+                    offset: int = 0, pending_only: bool = True,
                     db: AsyncSession = Depends(get_db),
                     user=Depends(get_current_user)):
     """Recent journal entries, newest first (no payloads)."""
     # RAJ-E: a misspelt query key was ignored, so this
     # read/delete silently widened, cut or ran anyway.
     refuse_unknown_query(
-        request, {"limit", "pending_only"},
+        request, {"limit", "offset", "pending_only"},
         "That detail is not understood — reload the page and try again.")
 
-    if limit < 1:  # RAK-E: 0 silently became the default page
+    if limit < 1 or offset < 0:  # RAK-E/RAL-E: plain refusal
         raise HTTPException(
             status_code=422,
-            detail="Show at least 1 undo entry at a time.")
+            detail="Show at least 1 undo entry at a time, "
+                   "from the beginning of the list or later.")
+    offset = min(offset, 100_000_000)
     from ..undo_journal import RETENTION_NOTE, list_entries
     from ..undo_journal_models import UndoJournalEntry
 
@@ -423,10 +462,14 @@ async def undo_list(request: Request, limit: int = 50,
     total = await db.scalar(
         select(func.count(UndoJournalEntry.id)).where(*where)) or 0
     entries = await list_entries(db, user.id, limit=limit,
+                                 offset=offset,
                                  pending_only=pending_only)
-    # P49-UNDO: pruning is stated, never silent.
+    # P49-UNDO: pruning is stated, never silent. RAL-E: offset
+    # reaches the tail has_more promised.
     return {"entries": entries, "count": len(entries),
-            "total": total, "has_more": total > len(entries),
+            "total": total,
+            "has_more": offset + len(entries) < total,
+            "limit": min(limit, 200), "offset": offset,
             "retention": RETENTION_NOTE}
 
 
@@ -512,7 +555,10 @@ class _NightQueueIn(_BaseModel):
     title: str
     task: str = ""
     model: str = ""
-    budget_usd_cap: float | None = None
+    # RAL-E: Any, not float — pydantic turned true into a
+    # $1.00 cap and "0.5" into $0.50 before queue_item's
+    # wrong-shape refusal could see them.
+    budget_usd_cap: object = None
     run_after: str | None = None
     dedupe_key: str = ""
 
@@ -543,6 +589,13 @@ async def night_queue(request: Request, payload: _NightQueueIn,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Queue one task for tonight. Agent tasks need an explicit
     budget cap; deterministic kinds (briefing/backup/chat) spend
@@ -570,17 +623,19 @@ async def night_queue(request: Request, payload: _NightQueueIn,
 
 @router.get("/night/queue")
 async def night_queue_list(request: Request, night_date: str = "",
-                           limit: int = 50,
+                           limit: int = 50, offset: int = 0,
                            db: AsyncSession = Depends(get_db),
                            user=Depends(get_current_user)):
     refuse_unknown_query(  # RAK-E: ?limt= silently widened
-        request, {"night_date", "limit"},
+        request, {"night_date", "limit", "offset"},
         "That detail is not understood — reload the page "
         "and try again.")
-    if limit < 1:  # RAK-E: 0 silently became the default page
+    if limit < 1 or offset < 0:  # RAK-E/RAL-E: plain refusal
         raise HTTPException(
             status_code=422,
-            detail="Show at least 1 night task at a time.")
+            detail="Show at least 1 night task at a time, "
+                   "from the beginning of the list or later.")
+    offset = min(offset, 100_000_000)
     from ..night import item_out, list_items, scheduler_enabled_async
     from ..night_models import NightItem
 
@@ -591,9 +646,11 @@ async def night_queue_list(request: Request, night_date: str = "",
     total = await db.scalar(select(func.count(NightItem.id))
                             .where(*where)) or 0
     items = await list_items(db, user_id=user.id, night_date=night_date,
-                             limit=limit)
+                             limit=limit, offset=offset)
     return {"items": [item_out(i) for i in items],
-            "total": total, "has_more": total > len(items),
+            "total": total,
+            "has_more": offset + len(items) < total,
+            "limit": min(limit, 200), "offset": offset,
             "scheduler_enabled": await scheduler_enabled_async(db)}
 
 
@@ -648,6 +705,13 @@ async def night_run_due(request: Request, payload: _NightRunDueIn | None = None,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Run the caller's due night tasks now (the scheduler tick does
     the same when enabled). ``force`` = he is present and wants due
@@ -704,6 +768,13 @@ async def night_settings_put(request: Request, payload: _NightSettingsIn,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Night envelope caps: on/off, max tasks a night, per-item and
     per-night budget ceilings."""

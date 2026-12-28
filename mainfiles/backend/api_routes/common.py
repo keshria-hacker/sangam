@@ -59,6 +59,38 @@ def content_disposition(filename: str, disposition: str = "attachment") -> str:
             f"filename*=UTF-8''{quote(name, safe='')}")
 
 
+class _DuplicateKey(Exception):
+    """RAL-E: one JSON object repeated a key (last value won)."""
+
+
+def _no_duplicate_keys(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise _DuplicateKey(key)
+        out[key] = value
+    return out
+
+
+async def refuse_duplicate_body_keys(request, plain: str) -> None:
+    """RAL-E: pydantic-model handlers receive an already-parsed
+    dict, so a repeated JSON key ({"enabled":false,
+    "enabled":true}) had silently kept the last value before
+    the handler ran. Re-read the raw body (Starlette caches it)
+    and refuse the ambiguous spelling before any effect. An
+    empty or unparseable body is the model's own 422, already
+    answered, so it is not re-judged here."""
+    raw = await request.body()
+    if not raw or not raw.strip():
+        return
+    try:
+        json.loads(raw, object_pairs_hook=_no_duplicate_keys)
+    except _DuplicateKey:
+        raise HTTPException(status_code=422, detail=plain) from None
+    except (ValueError, RecursionError):
+        return
+
+
 async def json_body(request) -> dict:
     """Request JSON body as a dict, or a plain 422 (WB-CODE).
 
@@ -73,7 +105,17 @@ async def json_body(request) -> dict:
     if not raw or not raw.strip():
         return {}
     try:
-        payload = json.loads(raw)
+        # RAL-E: a repeated key kept the last value silently, so
+        # {"confirm":false,"confirm":true} passed a send gate and
+        # {"enabled":false,"enabled":true} was born on. Refuse
+        # the ambiguous spelling plainly, at any nesting level.
+        payload = json.loads(raw, object_pairs_hook=_no_duplicate_keys)
+    except _DuplicateKey:
+        raise HTTPException(
+            status_code=422,
+            detail="That request repeats a detail, so it was "
+                   "not understood — reload the page and try "
+                   "again, so nothing was changed.") from None
     except (ValueError, RecursionError):
         raise HTTPException(
             status_code=422,
@@ -90,7 +132,11 @@ def refuse_unknown_query(request, allowed: set, plain: str) -> None:
     """RAI-E: a misspelt query key was ignored, so the list
     silently widened (``?accountt=`` = every account) or fell
     back to UTC (``?timezome=Asia/Kolkata``). Refuse plainly."""
-    if set(request.query_params) - allowed:
+    keys = [key for key, _ in request.query_params.multi_items()]
+    # RAL-E: a repeated key (?kind=reminder&kind=expense,
+    # ?limit=1&limit=50) silently kept one value; refuse the
+    # ambiguous spelling like an unknown key.
+    if set(keys) - allowed or len(keys) != len(set(keys)):
         raise HTTPException(status_code=422, detail=plain)
 
 
