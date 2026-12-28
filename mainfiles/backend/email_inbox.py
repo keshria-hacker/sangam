@@ -1260,6 +1260,16 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"[\[(](\S+@\S+)[\])]", value)
             if bracketed:
                 value = bracketed.group(1)
+            # RAV judge: "Friend: a@x" name-colon paste and
+            # an unmatched closing bracket from a sentence
+            # copy ("a@x)") store the plain address shown.
+            named = re.fullmatch(
+                r"[^@<>:]+:\s*(\S+@\S+)", value)
+            if named:
+                value = named.group(1)
+            if value and value[-1] in ")]}>" and not any(
+                    opener in value for opener in "([{<"):
+                value = value[:-1]
             value = value.rstrip(".;,").strip()
         address = _check_address(value, label)
         if address.lower() not in seen:

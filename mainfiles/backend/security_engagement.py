@@ -421,8 +421,9 @@ def fix_verification_record(*, before_validated: int,
         # "(copy)"/"(1)" stay a different file.
         text = re.sub(
             r"\s*(?:[\(\[]\s*(?:modified|fixed|updated|new|"
-            r"changed|edited)\s*[\)\]]|[-–—]\s*"
-            r"(?:modified|fixed|updated|changed|edited))$",
+            r"changed|edited|checked|verified|done)\s*[\)\]]"
+            r"|[-–—]\s*(?:modified|fixed|updated|changed|"
+            r"edited|checked|verified|done))$",
             "", text, flags=re.IGNORECASE)
         # RAL judge: trailing colon / unmatched paren too.
         text = text.rstrip(".,;:!)]}")
@@ -440,7 +441,7 @@ def fix_verification_record(*, before_validated: int,
     # ("src/app.py, src/other.py" / "… and …") re-checks
     # each of them; one of several stays not-fully-checked.
     _split = [part for part in re.split(
-        r"\s*[,;]\s*|\s+and\s+", checked_file)
+        r"\s*[,;]\s*|\s+and\s+|\s*[+&]\s*", checked_file)
         if part.strip()] if isinstance(checked_file, str) else []
     # A comma line list ("src/app.py:10,20,30") is one file:
     # only split when every part names a file-like path.

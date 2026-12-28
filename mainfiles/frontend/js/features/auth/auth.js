@@ -184,7 +184,7 @@ function passwordRuleError(password) {
 }
 
 // RAN-B/judge: one username paste cleaner for sign-in and
-// forgot, mirroring the server shapes.
+// forgot (server mirror).
 function cleanUsernamePaste(value) {
   return String(value || '').normalize('NFKC')
     .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
@@ -201,17 +201,14 @@ function cleanUsernamePaste(value) {
     .replace(/^([‘“])(.+)\1$/, '$2')  // RAV-B opening quotes
     .replace(/^•(?=[A-Za-z0-9])/, '')  // RAU-B bullet, space lost
     .replace(/^\[(?:username|user\s+name|user|login\s+id|login|account|handle|id)\]\s*/i, '')
-    // RAO-B: heading/checkbox/emoji-bullet lines, an
-    // italic/underscore-bold label, a fullwidth colon or
-    // en/em dash label, guillemet/CJK wrapping and a trailing
-    // ellipsis mirror the server shapes.
+    // RAO-B: heading/bullet/bold/fullwidth-colon labels.
     .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
     .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
     // RAP-B: "Sign in as …", semicolon/arrow/tab labels mirror.
     .replace(/^(?:sign(?:ed)?\s+in|log(?:ged)?\s+in|login|registered)\s+as\s+/i, '')  // RAT-B
     // RAQ-B: "name:"/"account name:"/"userid:" labels,
     // spoiler/CJK wrapping and "(name)." mirror the server.
-    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign-in\s+name|full\s+name|profile\s+name|user-?id|email\s*\/\s*username|username\s*\/\s*email|email\s+or\s+username|screen\s+name|display\s+name|member\s+name|account\s+id|sign-?in\s+id|log-?in\s+name|sangam\s+(?:username|user\s+name|login|account)|login\s+username|account\s+username|member\s+id|profile\s+id|customer\s+name|owner\s+name|name)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign[- ]in\s+name|full\s+name|profile\s+name|user-?id|email\s*\/\s*username|username\s*\/\s*email|email\s+or\s+username|screen\s+name|display\s+name|member\s+name|account\s+id|sign-?in\s+id|log-?in\s+name|sangam\s+(?:username|user\s+name|login|account)|login\s+username|account\s+username|member\s+id|profile\s+id|customer\s+name|owner\s+name|name)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
     .trim().replace(/[,;.!?…。]+$/, '')
     .trim().replace(/^(\*\*|__|~~|==|\|\||["'`~\u201c\u2018\u201e\u201a\u2019\u201d(\[{<«‹【「『〈])+|(\*\*|__|~~|==|\|\||["'`~\u201d\u2019\u201c\u2018)\]}>»›】」』〉])+$/g, '').trim()  // RAT-B low quotes
     .replace(/^@(?=[^@]+$)/, '')

@@ -643,7 +643,7 @@ def clean_username_paste(value: str) -> str:
         # RAQ-B: "name:"/"account name:"/"login name:"/
         # "userid:" labels copied from a note are the same shape.
         r"|login|account|handle|id|account\s+name|login\s+name"
-        r"|sign-in\s+name|full\s+name|profile\s+name|user-?id"
+        r"|sign[- ]in\s+name|full\s+name|profile\s+name|user-?id"
         # RAS-B: "email/username:" / "email or username:" too.
         r"|email\s*/\s*username|username\s*/\s*email"
         r"|email\s+or\s+username"

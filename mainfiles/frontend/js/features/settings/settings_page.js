@@ -822,6 +822,24 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'courier post office speed post parcel tracking registered post'],
     ['Birthday wishes & wedding invitation', 'There is no birthday-wishes or wedding-invitation switch in Sangam — just ask in chat and Sangam will write the wishes or invitation words with you. This guide is in Data overview.',
       '[data-camera-guide]', 'birthday wishes wedding invitation invitation card good morning message anniversary wishes'],
+    // RAV-F rows restored by RAV judge: the B+F seam merge
+    // dropped them while test_rav_f still pinned them.
+    ['Calculators — age, BMI, SIP, EMI & CGPA', 'There is no calculator switch in Sangam — just ask in chat with your numbers and Sangam will work it out with you, showing the steps. This guide is in Data overview.',
+      '[data-camera-guide]', 'age bmi sip emi cgpa calculator loan gst percentage salary attendance gpa fd'],
+    ['Birth, marriage certificate & rent agreement', 'There is no birth-certificate, marriage-certificate or rent-agreement switch in Sangam — ask in chat to draft or explain one, and the official certificate or registration itself stays with the official service. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'birth certificate marriage certificate rent agreement'],
+    ['Jobs, scholarship, admission & exam practice', 'There is no job-search, scholarship, admission, mock-test, typing-test or spoken-english switch in Sangam — ask in chat to practise, prepare a resume, or explain a topic, and applying itself stays on the official service. This guide is in Data overview.',
+      '[data-camera-guide]', 'job search scholarship admission mock test typing spoken english previous year notes download essay letter application anchoring'],
+    ['Wishes, photo editing, PPT & poster maker', 'There is no birthday-wishes, good-morning, photo-editing, ppt, poster or invitation switch in Sangam — ask in chat for the words, make pictures in the Image tool and slides or documents in Create, and the editing itself stays in your photo app. This guide is in Data overview.',
+      '[data-camera-guide]', 'birthday wishes good morning photo editing ppt poster invitation card anniversary status video background remover image compressor pdf word presentation visiting certificate maker'],
+    // RAV judge: everyday errand/document words that
+    // dead-ended; honest guides, no filing/paying/live data.
+    ['Bus ticket, mobile recharge & bills', 'There is no bus-ticket, mobile-recharge, electricity-bill, water-bill, gas-booking, property-tax or school-fees switch in Sangam — ask in chat for help understanding a bill or drafting a complaint, and booking, recharging or paying itself stays with the service. Never paste account numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'bus ticket mobile recharge electricity bill water bill gas booking property tax school fees'],
+    ['Exam result, hall ticket & certificates', 'There is no exam-result, hall-ticket, admit-card, bonafide-certificate, transfer-certificate, migration-certificate or provisional-certificate switch in Sangam — ask in chat for study help or a draft application, and results or certificates themselves stay with your school, college or board. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'exam result hall ticket admit card bonafide certificate transfer certificate migration certificate provisional certificate'],
+    ['Salary slip, payslip, ITR & share market', 'There is no salary-slip, payslip, itr or share-market switch in Sangam — ask in chat to explain a slip or a tax word, and filing, paying or investing itself stays with your employer, the tax website or your broker. This guide is in Data overview.',
+      '[data-camera-guide]', 'salary slip payslip itr share market income tax return'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
