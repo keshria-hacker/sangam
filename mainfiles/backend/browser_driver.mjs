@@ -460,6 +460,14 @@ const TRACKER_HOST_SUFFIXES = [
   'udc.yahoo.com', 'geo.yahoo.com', 'zergnet.com',
   'content.ad', 'undertone.com', 'adblade.com',
   'adtech.de',
+  // RAS-C: more well-known tracker/analytics/ad
+  // subresource hosts that still loaded.
+  'sovrn.com', 'appnexus.com', 'spotxchange.com',
+  'spotx.tv', 'sizmek.com', 'ligatus.com', 'plista.com',
+  'exoclick.com', 'adsterra.com', 'propellerads.com',
+  'kargo.com', 'yieldmo.com', 'owneriq.net',
+  'smartclip.net', 'freewheel.tv', 'adition.com',
+  'trafficjunky.net',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

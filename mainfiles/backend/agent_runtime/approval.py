@@ -145,6 +145,11 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "din", "fssai", "udyam", "rera", "khata", "electricity",
     # RAR judge: epf is the ppf/nps twin.
     "epf",
+    # RAS-C: income/nominee/beneficiary and health/legal
+    # identifiers rode verbatim (segment match keeps
+    # destination/tint readable).
+    "income", "nominee", "beneficiary", "allergies",
+    "disability",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -415,7 +420,14 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "faceid", "insurancepolicy",
                       "claimnumber", "loanaccount",
                       "tradingaccount", "mothermaiden",
-                      "refreshcode")
+                      "refreshcode",
+                      # RAS-C: family/nominee/financial/legal
+                      # compounds rode verbatim.
+                      "networth", "lifeinsurance", "mothername",
+                      "fathername", "spousename",
+                      "emergencycontact", "nextofkin",
+                      "criminalrecord", "courtcase",
+                      "firnumber")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -454,7 +466,10 @@ _SECRET_IN_TEXT_RES = (
     # whole. Only credential-length values redact, so a short
     # product/country code stays readable.
     re.compile(r"(?i)([?&#](?:code|invite|magic|reset|verify|"
-               r"confirm|share|refresh|mfa|awsaccesskeyid))([=])"
+               r"confirm|share|refresh|mfa|awsaccesskeyid|"
+               # RAS-C: verification/2fa query secrets rode
+               # verbatim like mfa.
+               r"verification|2fa))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -489,6 +504,9 @@ def _is_secret_key(key: str) -> bool:
     # readable, so judge the exact key only.
     if lowered == ["fingerprint"]:
         return True
+    # RAS-C: a postal pin-code/pincode is not a PIN.
+    if lowered in (["pin", "code"], ["pincode"]):
+        return False
     if any(segment in _SECRET_KEY_SEGMENTS for segment in lowered):
         return True
     # RAQ-C: pass_word/pass_phrase (and passWord/passPhrase)
@@ -752,11 +770,15 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             if reference:
                 text = reference.group(1)
                 continue
+            # RAS-C: unquoted attributes and img/form/link/
+            # script/iframe destinations name theirs too.
             anchor = re.fullmatch(
-                r"(?is)<a\s+[^>]*href\s*=\s*"
-                r"[\"']([^\"']+)[\"'][^>]*>.*</a>", text)
+                r"(?is)<(?:a|img|form|link|script|iframe)\s+"
+                r"[^>]*(?:href|src|action)\s*=\s*"
+                r"(?:[\"']([^\"']+)[\"']|([^\s>]+))"
+                r"[^>]*>(?:.*</a>)?", text)
             if anchor:
-                text = anchor.group(1)
+                text = anchor.group(1) or anchor.group(2)
                 continue
             chat = re.fullmatch(r"<(\S+)\|[^>]*>", text)
             if chat:
@@ -785,7 +807,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             for left, right in (("«", "»"), ("“", "”"),
                                 ("‘", "’"), ("||", "||"),
                                 ("==", "=="), ("【", "】"),
-                                ("〈", "〉"), ("‹", "›")):
+                                ("〈", "〉"), ("‹", "›"),
+                                # RAS-C: 〚…〛 wrap likewise.
+                                ("〚", "〛")):
                 if len(text) > len(left) + len(right) \
                         and text.startswith(left) \
                         and text.endswith(right):
@@ -845,7 +869,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # RAR judge: UPI-app/intent/spotify/maps/
                 # vbscript destinations hid the same way.
                 r"|bhim|cred|jio|airtel|intent|spotify|maps"
-                r"|vbscript):\S+",
+                # RAS-C: smsto/sip/sips/signal/payto
+                # recipients hid the same way.
+                r"|vbscript|smsto|sip|sips|signal|payto):\S+",
                 text):
             return True
         # RAP judge: a bare international phone number is a
@@ -883,7 +909,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # RAR judge: UPI-app/intent/spotify/maps/
                 # vbscript destinations hid the same way.
                 r"|bhim|cred|jio|airtel|intent|spotify|maps"
-                r"|vbscript):\S+",
+                # RAS-C: smsto/sip/sips/signal/payto
+                # recipients hid the same way.
+                r"|vbscript|smsto|sip|sips|signal|payto):\S+",
                 text) or re.fullmatch(
                 r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?", text):
             return True
@@ -1136,11 +1164,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                         cleaned = reference.group(1)
                         continue
                     anchor = re.fullmatch(
-                        r"(?is)<a\s+[^>]*href\s*=\s*"
-                        r"[\"']([^\"']+)[\"'][^>]*>.*</a>",
-                        cleaned)
+                        r"(?is)<(?:a|img|form|link|script|"
+                        r"iframe)\s+[^>]*"
+                        r"(?:href|src|action)\s*=\s*"
+                        r"(?:[\"']([^\"']+)[\"']|([^\s>]+))"
+                        r"[^>]*>(?:.*</a>)?", cleaned)
                     if anchor:
-                        cleaned = anchor.group(1)
+                        cleaned = (anchor.group(1)
+                                   or anchor.group(2))
                         continue
                     display = re.fullmatch(
                         r"[^<>]+<([^<>\s]+)>", cleaned)
@@ -1165,7 +1196,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                         ("==", "=="),
                                         ("【", "】"),
                                         ("〈", "〉"),
-                                        ("‹", "›")):
+                                        ("‹", "›"),
+                                        ("〚", "〛")):
                         if len(cleaned) > len(left) + len(right) \
                                 and cleaned.startswith(left) \
                                 and cleaned.endswith(right):
@@ -1304,13 +1336,19 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # recipient in the generic host branch — the
                 # number/user/payee IS the destination judged.
                 _special = None
-                if scheme in ("tel", "sms", "callto", "skype") \
+                if scheme in ("tel", "sms", "callto", "skype",
+                              # RAS-C: smsto/sip/sips/payto
+                              # name their recipient in path.
+                              "smsto", "sip", "sips", "payto") \
                         and (parsed.path or parsed.netloc):
                     # RAR-C: tel:0091… parses the number as a
                     # host with an invalid port; it is the
                     # recipient, not a service.
                     _special = (f"{scheme}:"
-                                f"{parsed.path or parsed.netloc}")
+                                f"{parsed.netloc + parsed.path
+                                   if scheme == 'payto'
+                                   else parsed.path
+                                   or parsed.netloc}")
                 elif host in ("wa.me", "api.whatsapp.com"):
                     _num = re.search(r"\d{7,}", parsed.path)
                     if _num:
@@ -1328,6 +1366,13 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                        parsed.query)
                     if _phone:
                         _special = f"whatsapp:{_phone.group(1)}"
+                elif scheme == "signal":
+                    # RAS-C: signal://chat?number=91… named
+                    # only "chat" — the number is judged.
+                    _num = re.search(r"number=([^&]+)",
+                                       parsed.query)
+                    if _num:
+                        _special = f"signal:{_num.group(1)}"
                 elif scheme == "viber":
                     # RAR-C: viber://chat?number=91… named only
                     # "chat" — the number is the recipient.
@@ -1480,8 +1525,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             # RAP judge: a UPI payee is the destination
             # judged — the generic scrub redacts "upi:…"
             # as a labelled secret and hides it again.
-            hosts.append(host[:253] if host.startswith("upi:")
-                         and "@" in host else
+            # RAS-C: a payto IBAN is likewise the payee
+            # judged, not a labelled secret to hide again.
+            hosts.append(host[:253] if (
+                host.startswith("upi:") and "@" in host
+                or host.startswith("payto:")) else
                          _scrub_preview_text(host)[:253]
                          if host else "(address unreadable)")
     # RAC judge: the 500-char cap hid the last hosts of a full
