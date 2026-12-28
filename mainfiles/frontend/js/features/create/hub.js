@@ -964,9 +964,21 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
             throw new Error('The export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
           }
           const disposition = res.headers.get('Content-Disposition') || '';
-          const name = decodeURIComponent(
-            disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
-            || disposition.match(/filename="([^"]+)"/)?.[1] || 'document';
+          // RAW-D: no server name saved as bare "document"
+          // with no extension, and a malformed encoded name
+          // failed the whole export. Fall back to the
+          // exported title with the format's extension.
+          const encodedName = disposition
+            .match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '';
+          let decodedName = '';
+          try { decodedName = decodeURIComponent(encodedName); }
+          catch { decodedName = ''; }
+          const fallbackBase = (exportedTitle || a.title || 'document')
+            .trim().replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+            .replace(/^-+|-+$/g, '') || 'document';
+          const name = decodedName
+            || disposition.match(/filename="([^"]+)"/)?.[1]
+            || `${fallbackBase}.${b.dataset.export}`;
           const url = URL.createObjectURL(blob);
           const link = document.createElement('a');
           link.href = url; link.download = name; link.click();

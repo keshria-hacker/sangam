@@ -131,8 +131,10 @@ def test_kept_link_drafts_strip_more_secret_spellings():
     drafts = _read("js/shared/inline_editor_back.js")
     save = drafts.split("function saveFormDraft")[1].split(
         "function restoreFormDraft")[0]
-    for spelling in ("client[-_]?secret", "refresh[-_]?token",
-                     "id[-_]?token", "session", "private[-_]?key"):
+    # RAW-D superseded the whole-name regex with part-wise
+    # judging; these spellings strip by their parts now.
+    for spelling in ("'secret'", "'token'", "'session'",
+                     "'private'", "'clientsecret'"):
         assert spelling in save, spelling
 
 

@@ -143,6 +143,36 @@ first-load unchanged 419,865/455,000 B gz (35,135
 headroom, budget unchanged). Honest rejects in test
 docstring. Gate not passed, not perfect; Windows/live/
 phone/laptop owed.
+Updated 2026-12-28 (Round AW lane D, local `raw/d`, base
+RAV seam `1039259a4`; no file/push/merge): create
+journeys fresh variants fixed failing-first (test_raw_d
+7 failed-first then 7 passed; RAV/RAU/RAT D + RAV/RAU
+judge neighbours 52 passed isolated, RAS/RAQ/RAP/RAO/
+RAN/RAK D neighbours 52 passed + 1 RAO-D pin re-pinned
+truthfully for the prompt-named download; RAV-F
+profile-popup pin failure pre-existing on base, seam
+moved it eager) — design example and guide-file replace
+confirms and podcast episode-switch discard confirm
+guarded before they open (script words typed while
+deciding kept, episode not switched); design
+tokens.css/DESIGN.md and index.html downloads never save
+a 200 JSON error page (JSON stays the real Colours
+file); kept link/service addresses strip compound secret
+spellings by name parts (secret_key/auth_token/
+x-api-key/session_token/OAuth code; benign author/
+monkey/country_code kept whole), RAV-D pin re-pinned to
+the part-wise rule; document format export fallback
+name carries the exported title + format extension
+instead of bare "document", malformed encoded names
+fall back in Documents and Research instead of failing
+the export; generated video/music download named from
+the submitted prompt instead of one generic name.
+First-load unchanged 419,865/455,000 B gz (35,135
+headroom, budget unchanged; changed files are lazy
+surfaces). Rejects in test docstring. Residuals:
+Windows GUI, live provider/media/mic, real
+phone/laptop, CI green post-push owed; gate not
+passed, not perfect.
 Updated 2026-12-28 (Round AV judge, local `rav/judge`,
 seam `5d74f910c`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_rav_judge 9

@@ -40,7 +40,22 @@
   batch UTF-8/space/backslash canonical dedupe. Rejects
   pinned in test docstring. Gate not passed, not perfect;
   Windows/live/phone owed.
-
+- Round AW lane D (2026-12-28, local `raw/d`, base RAV
+  seam `1039259a4`; no file/push/merge): create journeys
+  fresh variants fixed failing-first (test_raw_d 7
+  failed-first then 7 passed; neighbours 52 + 52 passed
+  isolated, 1 pre-existing RAV-F pin failure on base) —
+  design example/guide-file and podcast episode-switch
+  double confirms guarded (script words typed while
+  deciding kept), design tokens/guide/HTML downloads
+  never save a JSON error page, kept link addresses strip
+  compound secret spellings by parts (benign author/
+  country_code kept), document export fallback name
+  carries title + extension and malformed names fall back
+  in Documents/Research, generated video/music download
+  named from the submitted prompt. First-load unchanged
+  419,865/455,000 B gz (lazy surfaces only). Gate not
+  passed, not perfect.
 - Round AV seam complete (2026-12-28, local only):
   evidence 55 passed isolated, browser 562 PASS
   (profile-popup fix + flake rerun), PoC PASS (69

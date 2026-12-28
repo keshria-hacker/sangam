@@ -594,8 +594,14 @@ export async function renderResearchWorkspace(body) {
               throw new Error('The export came back as an error page. Sign in again, then retry.');
             }
             const disposition = res.headers.get('Content-Disposition') || '';
-            const name = decodeURIComponent(
-              disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
+            // RAW-D: a malformed encoded name failed the
+            // whole export instead of falling back.
+            const encodedName = disposition
+              .match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '';
+            let decodedName = '';
+            try { decodedName = decodeURIComponent(encodedName); }
+            catch { decodedName = ''; }
+            const name = decodedName
               || disposition.match(/filename="([^"]+)"/)?.[1]
               || `${slug}.${format}`;
             downloadBlob(blob, name);
