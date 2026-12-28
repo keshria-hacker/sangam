@@ -154,6 +154,45 @@
   first-load unchanged 422,433/455,000 B gz (32,567
   headroom, budget unchanged). Rejects reasoned in the test
   docstring. Gate not passed, not perfect.
+- Round AQ lane E (2026-12-28, local `raq/e`, base RAP seam
+  `89401ba96`; no file/push/merge; blocked sangam-rai-d/
+  raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched): life/
+  email/calendar/automations fresh variants fixed
+  failing-first (test_raq_e 5 failed on base, then passed) —
+  the plain action phrases the refusal itself names (run the
+  agent/send a chat message/make a briefing/make a backup/
+  check dependencies) stored canonically, "@" triggers in
+  plain spelling (daily@9, daily@9am, daily@9pm,
+  weekday@09:00, monday@09:00) schedule the stated IST time,
+  briefing sections calendar-events/my-tasks/todos/needs-you
+  stored plainly (repeats after cleaning refuse); calendar
+  repeat days by name (["monday", " Wed ", 4]) as the refusal
+  always promised, natural repeats every-Monday-and-
+  Wednesday/weekdays/fortnightly/Mon,-Wed, count+until
+  together refuse plainly (stored legacy rows still expand,
+  export writes the true last date, never an invalid
+  COUNT+UNTIL RRULE), all-day weekly over the spring clock
+  change ends at local midnight not 1am, location stored
+  trimmed; goal/task in-progress/in-review/to-do read as
+  those choices and a parent id with surrounding spaces is
+  that parent; draft attachment unknown keys, name-instead-
+  of-filename, text size and path-shaped names refuse
+  plainly (nothing saved/sent), account label/username
+  stored trimmed; life import format line spaces/case read
+  plainly. Invariants re-checked: plainly-written daily 9am
+  Asia/Kolkata briefing born off, next run 9am IST, run
+  refused until on, undo-delete restores OFF; draft with a
+  real attachment never auto-sent. Rejects reasoned in the
+  test docstring (summary/brief/send-briefing ambiguous,
+  reminders not a section, tls/plain security refused,
+  monthly-31st skip rule stands). Neighbours isolated:
+  RAP/RAO/RAN/RAM/RAL/RAK/RAJ-E + RAP judge (36 passed,
+  5 scratch disk-full rerun green apart from 1 stale RAK
+  negative-page pin re-pinned to the RAM-judge wording),
+  calendar/attachment basics 25 passed, email/automation/
+  life basics 24 passed + 1 stale daily@9 pin re-pinned,
+  lane + p7_10 18 passed. Backend only, first-load
+  unchanged. Gate not passed, not perfect.
 - Round AP seam (2026-12-28, local only, no file/push/
   merge): lanes A-F + independent judge merged serially,
   blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/

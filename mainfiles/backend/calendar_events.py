@@ -88,7 +88,7 @@ def _safe_recurrence(raw: Any) -> dict | None:
     except (ValueError, TypeError):
         return None
     try:
-        return validate_recurrence(value)
+        return validate_recurrence(value, _stored=True)
     except Exception:  # noqa: BLE001 — corrupt shape degrades to none
         return None
 
@@ -449,6 +449,35 @@ def _natural_recurrence(raw: str) -> dict | None:
               "annually": "yearly", "every year": "yearly"}
     if text in simple:
         return {"freq": simple[text], "interval": 1}
+    # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
+    # Wednesday"/"Mon, Wed" refused while "every Monday" and
+    # "every 2 weeks" worked — same stated repeat.
+    if text in ("weekdays", "every weekday", "weekday"):
+        return {"freq": "weekly", "interval": 1,
+                "by_weekday": [0, 1, 2, 3, 4]}
+    if text in ("weekends", "every weekend", "weekend"):
+        return {"freq": "weekly", "interval": 1,
+                "by_weekday": [5, 6]}
+    if text in ("fortnightly", "every fortnight",
+                "every two weeks"):
+        return {"freq": "weekly", "interval": 2}
+    listed = re.fullmatch(
+        r"(?:every |on )?([a-z]+(?:\s*(?:,|and|&)\s*[a-z]+)+)",
+        text)
+    if listed:
+        words = [w.strip() for w in re.split(
+            r"\s*(?:,|and|&)\s*", listed.group(1)) if w.strip()]
+        days = []
+        for word in words:
+            if word not in _WEEKDAY_WORDS and word.endswith("s"):
+                word = word[:-1]
+            if word not in _WEEKDAY_WORDS:
+                days = None
+                break
+            days.append(_WEEKDAY_WORDS[word])
+        if days:
+            return {"freq": "weekly", "interval": 1,
+                    "by_weekday": sorted(set(days))}
     match = re.fullmatch(
         r"every (\d{1,3}) (day|days|week|weeks|month|months|"
         r"year|years)", text)
@@ -478,7 +507,8 @@ def _natural_recurrence(raw: str) -> dict | None:
         "every Monday, monthly or every 2 weeks.")
 
 
-def validate_recurrence(raw: Any, tz_name: str = "UTC") -> dict | None:  # noqa: PLR0912 — one branch per rule field
+def validate_recurrence(raw: Any, tz_name: str = "UTC",  # noqa: PLR0912 — one branch per rule field
+                        *, _stored: bool = False) -> dict | None:
     if raw is None:
         return None
     if isinstance(raw, str):
@@ -523,10 +553,30 @@ def validate_recurrence(raw: Any, tz_name: str = "UTC") -> dict | None:  # noqa:
                 "Wednesday — or leave the repeat days out.")
         if freq != "weekly":
             raise CalendarError("Choosing repeat days works only for a weekly repeat.")
-        if any(isinstance(d, bool) or not isinstance(d, int)
-               for d in by_weekday):
+        # RAQ-E: the refusal said "choose by name" but names
+        # (["monday", " Wed "]) refused — only numbers worked.
+        # Names, short forms and numbers all read as that day.
+        parsed_days = []
+        for d in by_weekday:
+            if isinstance(d, bool):
+                parsed_days = None
+                break
+            if isinstance(d, int):
+                parsed_days.append(d)
+            elif isinstance(d, str) and d.strip().lower() \
+                    in _WEEKDAY_WORDS:
+                parsed_days.append(
+                    _WEEKDAY_WORDS[d.strip().lower()])
+            elif isinstance(d, str) and d.strip().upper() \
+                    in WEEKDAY_CODES:
+                parsed_days.append(
+                    WEEKDAY_CODES.index(d.strip().upper()))
+            else:
+                parsed_days = None
+                break
+        if parsed_days is None:
             raise CalendarError("Choose the repeat days by name, like Monday and Wednesday.")
-        days = sorted(set(by_weekday))
+        days = sorted(set(parsed_days))
         if any(d < 0 or d > 6 for d in days):
             raise CalendarError("Choose repeat days from Monday to Sunday.")
         rule["by_weekday"] = days
@@ -561,6 +611,15 @@ def validate_recurrence(raw: Any, tz_name: str = "UTC") -> dict | None:  # noqa:
                 "The repeat-until date was not understood — "
                 "try 31 Dec 2026 or 2026-12-31.")
         rule["until"] = until_date.isoformat()
+    if not _stored and "count" in rule and "until" in rule:
+        # RAQ-E: both ends together saved, then exported as an
+        # invalid RRULE carrying COUNT and UNTIL. Choose one
+        # end plainly (stored legacy rows keep expanding with
+        # both, and export writes the true last date).
+        raise CalendarError(
+            "Choose one way for the repeat to end: after a "
+            "number of times, or on a date — not both, so "
+            "nothing was saved.")
     exdates = raw.get("exdates")
     if exdates is not None:
         # RAE-E: exdates 0/false/"" silently un-skipped every
@@ -667,9 +726,10 @@ def normalise_event_payload(payload: dict, *, existing: CalendarEvent | None = N
     description = text_field(
         "description", existing.description if existing else "",
         "description", 10000)
+    # RAQ-E: location kept surrounding spaces the title shed.
     location = text_field(
         "location", existing.location if existing else "",
-        "location", 200)
+        "location", 200).strip()
 
     def instant_field(key, label):
         # RAE-E: a falsy/wrong-shape start/end on edit silently
@@ -939,6 +999,24 @@ def _candidate_local_starts(ev: CalendarEvent, rule: dict, z: ZoneInfo,  # noqa:
             year += interval
 
 
+def _occurrence_end(ev: CalendarEvent, start: datetime,
+                    duration: timedelta, z: ZoneInfo) -> datetime:
+    """RAQ-E: a repeating occurrence ends at the same wall
+    time in the event's zone, not a fixed elapsed duration —
+    an all-day weekly event over the spring clock change
+    ended at 1am instead of midnight. ``start`` is aware UTC;
+    returns aware UTC."""
+    start_local = ev.starts_at.replace(tzinfo=UTC).astimezone(z)
+    end_local = ev.ends_at.replace(tzinfo=UTC).astimezone(z)
+    occ_local = start.astimezone(z)
+    day_offset = end_local.date() - start_local.date()
+    wall_end = datetime.combine(
+        occ_local.date() + day_offset,
+        end_local.timetz().replace(tzinfo=None), z)
+    end = wall_end.astimezone(UTC)
+    return end if end > start else start + duration
+
+
 def expand_event(ev: CalendarEvent, window_start: datetime,
                  window_end: datetime,
                  limit: int | None = MAX_OCCURRENCES_PER_QUERY,
@@ -956,7 +1034,8 @@ def expand_event(ev: CalendarEvent, window_start: datetime,
     if not rule:
         start = ev.starts_at.replace(tzinfo=UTC)
         if start < window_end and start + duration > window_start:
-            out.append(_occurrence(ev, start, duration, recurring=False))
+            out.append(_occurrence(ev, start, start + duration,
+                               recurring=False))
         return out
     z = zone(ev.timezone)
     exdates = set(rule.get("exdates") or [])
@@ -968,11 +1047,12 @@ def expand_event(ev: CalendarEvent, window_start: datetime,
         start = local_start.astimezone(UTC)
         if start >= window_end:
             break
-        if start + duration <= window_start:
+        end = _occurrence_end(ev, start, duration, z)
+        if end <= window_start:
             continue
         if iso_utc(start) in exdates:
             continue
-        out.append(_occurrence(ev, start, duration, recurring=True))
+        out.append(_occurrence(ev, start, end, recurring=True))
         if limit is not None and len(out) >= limit:
             break
     return out
@@ -996,7 +1076,7 @@ def next_or_last_occurrence(ev: CalendarEvent,
         return start, start + duration
     z = zone(ev.timezone)
     exdates = set(rule.get("exdates") or [])
-    last: datetime | None = None
+    last: tuple[datetime, datetime] | None = None
     # P17-PERF: skip to around now, but keep enough trailing periods
     # that a finished series still yields its last non-excepted
     # occurrence (at most len(exdates) consecutive exceptions).
@@ -1007,21 +1087,20 @@ def next_or_last_occurrence(ev: CalendarEvent,
         start = local_start.astimezone(UTC)
         if iso_utc(start) in exdates:
             continue
-        if start + duration > now:
-            return start, start + duration
-        last = start
-    if last is None:
-        return None
-    return last, last + duration
+        end = _occurrence_end(ev, start, duration, z)
+        if end > now:
+            return start, end
+        last = (start, end)
+    return last
 
 
-def _occurrence(ev: CalendarEvent, start: datetime, duration: timedelta,
+def _occurrence(ev: CalendarEvent, start: datetime, end: datetime,
                 *, recurring: bool) -> dict:
     base = event_out(ev)
     base.update({
         "event_id": ev.id,
         "occurrence_start": iso_utc(start),
-        "occurrence_end": iso_utc(start + duration),
+        "occurrence_end": iso_utc(end),
         "is_recurring": recurring,
     })
     return base
@@ -1612,9 +1691,21 @@ def export_ics(events: list[CalendarEvent]) -> str:
             if rule.get("by_weekday"):
                 rrule += ";BYDAY=" + ",".join(
                     WEEKDAY_CODES[d] for d in rule["by_weekday"])
-            if rule.get("count"):
+            if rule.get("count") and rule.get("until"):
+                # RAQ-E: a stored legacy rule with both ends
+                # exported an invalid RRULE (COUNT and UNTIL
+                # together). Write the true last date instead,
+                # which is the same set of occurrences.
+                last = None
+                for cand in _candidate_local_starts(
+                        ev, rule, zone(ev.timezone)):
+                    last = cand
+                until = (last.date().isoformat() if last
+                         else rule["until"])
+                rrule += ";UNTIL=" + until.replace("-", "")
+            elif rule.get("count"):
                 rrule += f";COUNT={rule['count']}"
-            if rule.get("until"):
+            elif rule.get("until"):
                 rrule += ";UNTIL=" + rule["until"].replace("-", "")
             lines.append(f"RRULE:{rrule}")
             for exdate in rule.get("exdates") or []:
