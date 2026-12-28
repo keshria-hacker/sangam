@@ -1,6 +1,151 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AQ seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
+sangam-ram-c untouched -- A controller/agent/MCP/model/
+file floors; B beginner paste/caps/draft/settings words;
+C defensive preview/hiding/robots/batch/fix-verify/
+paired/tracker; D create stale/download/draft honesty;
+E plain automation/calendar/email/life spellings; F drag
+handles/status-chip AA/colour-vision cues/settings words/
+CSS deferred; judge fresh breaks fixed failing-first,
+reads ordinary, stale allow-notifications pin truthful.
+Seam evidence final tree: RAQ A-F+judge+docs-drift 60
+passed isolated, browser release exact CI EXIT 0 562 PASS
+(fixtures copied from RAP seam after CDN 403), PoC
+changed-files PASS no new HIGH (69 files, 2 baseline),
+secret grep 0, first-load 422,514/455,000 B gz (32,486
+headroom, budget unchanged). Residuals: rai-d/raj-c/
+ral-a/ral-b/ram-c blocked pending owner yes; Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect.
+
+Updated 2026-12-28 (Round AQ judge, local `raq/judge`,
+base merged RAQ seam `076566ec2`; no file/push/merge;
+blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-
+ram-c untouched): independent fresh stranger variants
+fixed failing-first across dynamic/shell/code floors,
+browser/computer labels + refusal apps, MCP junk/env/
+display, secret stores, Auto local/needs, beginner
+paste, approval-preview destinations/credential hiding,
+fill-plan licence number, tracker hosts, robots
+compound delay, fix-verify @L10/lines-in-file, life
+PDF/photo empty-download honesty, automation plain
+triggers/actions/briefing sections (born off, IST
+exact), settings guide words; stale test_rah_c pin made
+truthful (#allow-notifications consequential, plain
+#notifications/#notification-settings ordinary, not
+weakened); rejects/deferred reasoned in test_raq_judge
+docstring. test_raq_judge 7 passed (7 failed-first),
+RAQ A-F + test_rah_c 65 passed, docs-drift + RAP judge
+10 passed isolated. First-load unchanged 422,514 B gz
+(32,486 B headroom of 455,000; frontend edits lazy).
+Gate not passed, not perfect.
+Updated 2026-12-28 (Round AQ lane A, local `raq/a`, base
+RAP seam `89401ba96`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): controller/agent/browser/MCP/model/file
+safety fresh variants fixed failing-first (dynamic/
+joined, shell/code, label alignment, refusal apps +
+already-open windows, MCP connection-string junk/env/
+display, PAT/paired doors pinned, restore render-user-
+markdown quarantine, secret stores, Auto local/needs;
+reads ordinary, rejects reasoned in test_raq_a
+docstring); test_raq_a 9 passed (8 failed-first),
+neighbours RAP-A+RAO-A 18 and RAP judge 7 passed
+isolated. Details in CHANGELOG. Gate not passed, not
+perfect.
+Updated 2026-12-28 (Round AQ lane C, local `raq/c`, base
+RAP seam `89401ba96`; no file/push/merge; blocked sangam-
+rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+defensive only — approval preview unwraps «»/“”/‘’/||/==
+and markdown-with-title, names display-name/and-joined
+recipients, bare IPv6, [IPv4]/[tel:], callto/skype,
+whatsapp phone, upi payee, https:host, scp-like and
+email-query destinations, data/javascript named honestly,
+pan/aadhar/voter/vin/chassis/nino/medicare/swift/bic/
+routing + serial/tax/vat/pass-word/pass-phrase/SAML/
+vehicle-registration redacted; fill plan hides the twin
+selectors; robots honours second/ms/minute/hour delay
+units, Request-rate and ;/| group lists; batch read no
+longer merges one.example.. with one.example; fix-verify
+accepts the same wraps, :L10 and wider line ranges and
+names baseline files when no filename is given; paired
+phone and PAT cannot export the whole code graph; tracker
+hosts adroll/go-mpulse/visualwebsiteoptimizer/kameleoon.eu/
+customer.io/iterable/braze/appboycdn/mparticle/adobedtm/
+everesttech/klaviyo/getdrip/honeybadger/datadoghq-browser-
+agent/sprig blocked; browser review bound to destination
+and consumed once, SSRF transition ranges agree (pins).
+test_raq_c 12 failed-first then 14 passed; lane-C
+neighbours 99 passed + 1 pre-existing test_rah_c failure
+(allow-notifications pin stale on the seam, untouched
+here), judge/security/account/approval neighbours 59
+passed isolated. Gate not passed, not perfect.
+Round AQ lane D (2026-12-28, local `raq/d` only, base RAP
+seam 89401ba96, no file/push/merge; blocked sangam-rai-d/
+raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched): create
+journeys fresh variants fixed failing-first (test_raq_d 9)
+— writing reader Copy feedback names earlier words, data
+finish line names the earlier run after edits while running,
+motion job/download/chat carry the submitted title, slide
+delete deletes the confirmed slide, spreadsheet import keeps
+edits made while uploading (one import at a time), document
+save names the earlier version when edited while saving,
+research Reject plan never blocked by a too-long edit,
+poster/diagram download failures say nothing was downloaded,
+poster delete captures the confirmed poster. Lane + prior-D
+neighbours + first-load pin 64 passed isolated; broader
+surface neighbours 247 passed, 4 skipped, 3 pre-existing
+OCR failures in test_document (frontend-only lane, no
+backend change). First-load unchanged 422,433/455,000 B gz
+(32,567 headroom, budget unchanged). Details in CHANGELOG.
+Gate not passed, not perfect.
+Updated 2026-12-28 (Round AQ lane F, local `raq/f`, base
+RAP seam `89401ba96`, unmerged, no file/push/merge;
+blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
+sangam-ram-c untouched): speed/a11y/settings search —
+coarse drag handles to the 24px floor (sidebar strip,
+panel divider, sheet column strip; poster handles hit
+area 44), Doctor/knowledge status chip words AA (85%
+status + 15% primary; was 4.41-4.49:1 dark), colour-
+vision non-colour cues eager for cache-miss first paint,
+settings beginner plain words (music/podcast/todo/habit/
+expense/resume/maps/photo-editor/spam/esim/keyboard-
+layout/thesaurus/password-generator families) as honest
+guides, settings-dialog/knowledge/poster/slide/palette/
+hub/email/about interaction CSS deferred to lazy sheet
+(chat/home/composer/figure/setup eager, palette-hint +
+calendar-width overrides re-asserted); test_raq_f 6
+failed-first then passed, lane+prior-F 32, pin
+neighbours 106 passed isolated, first-load
+422,197/455,000 B gz (32,803 headroom, budget unchanged;
+236 B reclaimed from RAP seam 422,433). Details in
+CHANGELOG. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AP seam complete, local only, no
+Updated 2026-12-28 (Round AQ lane E, local `raq/e`, base
+RAP seam `89401ba96`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): life/email/calendar/automations fresh variants
+fixed failing-first (test_raq_e 5) — plain action phrases
+the refusal names, "@" plain triggers (daily@9/9am/9pm,
+weekday@/monday@) at the stated IST time, briefing section
+plain spellings, calendar repeat days by name + natural
+multi-day/weekdays/fortnightly repeats, count+until refuse
+(legacy export valid), all-day DST end at local midnight,
+goal/task hyphen statuses + parent spaces, draft
+attachment unknown/name/size/path shapes refuse, account
+label/username trimmed, life import format plain. Born-off
+9am IST + undo-OFF + never-auto-send re-checked; neighbours
+green apart from scratch disk-full reruns and 2 stale pins
+re-pinned truthfully. Details in CHANGELOG. Gate not
+passed, not perfect; Windows/live/phone/laptop/CI proof
+owed.
+
+Round AP seam complete (2026-12-28, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
 sangam-ram-c untouched -- A controller/agent/MCP/model/
@@ -21,6 +166,35 @@ ral-a/ral-b/ram-c blocked pending owner yes; Windows
 GUI/controller, live provider/mailbox/media/mic, real
 phone/screen-reader, owner laptop, CI green post-push;
 gate not passed, not perfect.
+
+Round AQ lane B (2026-12-28, local `raq/b`, base RAP seam
+89401ba96, unmerged, no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): beginner fresh variants fixed failing-first
+(test_raq_b 7) — strikethrough/spoiler/highlight/CJK-
+bracket/smart-quote wrapping, ▶/⇒/»/›/◦/▪ bullets,
+"(value)."/"[value]," and trailing ;:? sentence marks
+across username/reset/setup key/gateway/folder/one-time
+and pair codes (page mirrors auth + folder; relative
+folder never widened, non-http gateway still refuses
+plainly); plain labels name/account-name/login-name/
+userid, recovery-code/reset-token, provider/OpenAI key,
+server-url/link/api-base/endpoint-is, workspace/project-
+folder, verification/security/totp/2fa code, pair/device/
+phone code; provider+gateway key server caps clean
+before capping (near-cap "Authorization: Bearer …" key
+accepted, over-long cleaned key refuses plainly, secret
+never in the message); pending submitted-draft cap keeps
+newest; settings guides locked-out/lost-phone/new-laptop/
+sign-out-everywhere; Caps Lock hint on Settings password
+boxes (shared helper + profile). Rejects reasoned in the
+test docstring. test_raq_b + RAF-RAP B/judge/folder/draft/
+first-load neighbours 89 passed isolated (1 pre-existing
+base failure in test_fix6_chat voice import, untouched).
+First-load re-pinned 422,750/455,000 B gz (32,250
+headroom, budget unchanged). Details in CHANGELOG. Gate
+not passed, not perfect; Windows/live/phone/laptop proof
+owed.
 
 Round AP judge (2026-12-28, local `rap/judge`, base merged
 seam c0f7d357e lanes A-F; no file/push/merge; blocked

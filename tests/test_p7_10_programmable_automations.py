@@ -106,10 +106,12 @@ def test_weekday_weekend_and_time_schedules():
         datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
     assert parse_schedule("weekends@09:00", friday) == \
         datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
+    # RAQ-E re-pin: "daily@9" is the daily 9am schedule in
+    # plain spelling, like "daily 9am" already was.
     for ok in ("hourly", "daily", "weekly", "weekdays", "weekends@23:59",
-               "0 9 * * 1"):
+               "0 9 * * 1", "daily@9"):
         assert validate_automation(ok, "chat") is None, ok
-    for bad in ("weekdays@24:00", "weekday", "daily@9", "monthly"):
+    for bad in ("weekdays@24:00", "weekday", "monthly"):
         assert validate_automation(bad, "chat") is not None, bad
 
 

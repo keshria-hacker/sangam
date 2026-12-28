@@ -427,8 +427,13 @@ async def life_import(request: Request, db: AsyncSession = Depends(get_db),
                                    "life-data file. Export your life "
                                    "data from Sangam first, then "
                                    "import that file.") from exc
+    # RAQ-E: the format line with surrounding spaces/case
+    # refused as not a Sangam file.
+    _format = payload.get("format") if isinstance(payload, dict) \
+        else None
     if not isinstance(payload, dict) \
-            or payload.get("format") != "sangam-life-data" \
+            or not isinstance(_format, str) \
+            or _format.strip().lower() != "sangam-life-data" \
             or not isinstance(payload.get("entries"), list):
         raise HTTPException(
             status_code=422,

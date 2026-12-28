@@ -376,7 +376,8 @@ def _parse_robots_groups(
         # RAN judge: CrawlDelay / UserAgent camel spellings
         # dropped the delay / whole group.
         key = {"crawldelay": "crawl-delay",
-               "useragent": "user-agent"}.get(key, key)
+               "useragent": "user-agent",
+               "requestrate": "request-rate"}.get(key, key)
         value = value.strip()
         if key == "user-agent":
             # A User-agent line after rules starts a new group;
@@ -397,7 +398,10 @@ def _parse_robots_groups(
                 # RAK-C: a comma list ("Sangam, Other") and a
                 # quoted name ('"Sangam"') name the same group;
                 # the comma/quote glued to the token missed it.
-                for part in value.split(","):
+                # RAQ-C: a list spelled with ; or |
+                # ("Sangam; Other") named the same group;
+                # only the comma spelling was split.
+                for part in re.split(r"[,;|]", value):
                     token = re.split(
                         r"[/\s(]", part.strip().strip("\"'").lower(),
                         maxsplit=1)[0].strip("\"'")
@@ -407,7 +411,7 @@ def _parse_robots_groups(
             seen_rule = True
             if value:  # empty Disallow/Allow restricts nothing
                 current_rules.append((value, key == "allow"))
-        elif key == "crawl-delay":
+        elif key in ("crawl-delay", "request-rate"):
             # RAB-F (given #125): a stated pause between reads is part
             # of the site's terms, not decoration. It also ends the
             # User-agent run, like any other rule line. A malformed or
@@ -419,13 +423,63 @@ def _parse_robots_groups(
             # RAL-C: ".5"/"5." are stated delays too.
             # RAN-C: quoted ("'5'") and exponent ("1e1") delays
             # are stated pauses too.
-            match = re.match(
-                r"[\"']?\+?(\d+(?:[.,]\d*)?(?:e[+-]?\d+)?"
-                r"|[.,]\d+)"
-                r"\s*(?:s|sec|secs|seconds)?;?[\"']?$",
-                value.strip().lower())
-            delay = (float(match.group(1).replace(",", "."))
-                     if match else -1.0)
+            # RAQ-C: "5 second", "5 sec.", "500ms", "1m" and
+            # "2 minutes" are stated pauses too — dropping
+            # them read as no pause asked for. Request-rate
+            # (1/5, 10/1m) states the same pause as a rate:
+            # period/count seconds between reads.
+            unit_seconds = {
+                "": 1.0, "s": 1.0, "sec": 1.0, "secs": 1.0,
+                "second": 1.0, "seconds": 1.0,
+                "ms": 0.001, "millisecond": 0.001,
+                "milliseconds": 0.001,
+                "m": 60.0, "min": 60.0, "mins": 60.0,
+                "minute": 60.0, "minutes": 60.0,
+                "h": 3600.0, "hr": 3600.0, "hrs": 3600.0,
+                "hour": 3600.0, "hours": 3600.0,
+            }
+            number = (r"(\d+(?:[.,]\d*)?(?:e[+-]?\d+)?"
+                      r"|[.,]\d+)")
+            unit = (r"(milliseconds?|ms|seconds?|secs?|s|"
+                    r"minutes?|mins?|m|hours?|hrs?|h)?")
+            delay = -1.0
+            if key == "request-rate":
+                match = re.match(
+                    rf"[\"']?\+?{number}\s*/\s*\+?{number}"
+                    rf"\s*{unit}\.?;?[\"']?$",
+                    value.strip().lower())
+                if match:
+                    count = float(
+                        match.group(1).replace(",", "."))
+                    period = float(
+                        match.group(2).replace(",", ".")) \
+                        * unit_seconds[match.group(3) or ""]
+                    if count > 0:
+                        delay = period / count
+            else:
+                match = re.match(
+                    rf"[\"']?\+?{number}\s*{unit}\.?;?[\"']?$",
+                    value.strip().lower())
+                if match:
+                    delay = float(
+                        match.group(1).replace(",", ".")) \
+                        * unit_seconds[match.group(2) or ""]
+                else:
+                    # RAQ judge: a compound pause ("1m30s")
+                    # states the same delay in two parts.
+                    compound = re.match(
+                        rf"[\"']?\+?{number}\s*{unit}\s*"
+                        rf"\+?{number}\s*{unit}\.?;?[\"']?$",
+                        value.strip().lower())
+                    if compound and compound.group(2) \
+                            and compound.group(4):
+                        delay = (
+                            float(compound.group(1)
+                                  .replace(",", "."))
+                            * unit_seconds[compound.group(2)]
+                            + float(compound.group(3)
+                                    .replace(",", "."))
+                            * unit_seconds[compound.group(4)])
             if delay >= 0:
                 clamped = min(delay, 3600.0)
                 current_delay = (clamped if current_delay is None

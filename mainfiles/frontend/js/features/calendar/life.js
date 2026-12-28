@@ -1123,6 +1123,10 @@ export function renderEverydaySection(container) {
     try {
       const response = await apiPostForm('/everyday/pdf', form);
       const blob = await response.blob();
+      // RAQ judge: an empty reply is not a download.
+      if (!blob.size) throw new Error(
+        'The PDF came back empty, so nothing was downloaded. '
+        + 'Try again, or choose a different PDF.');
       const pages = response.headers.get('X-Sangam-Pages');
       const before = Number(response.headers.get('X-Sangam-Size-Before') || 0);
       const after = Number(response.headers.get('X-Sangam-Size-After') || blob.size);
@@ -1752,6 +1756,10 @@ export function renderEverydaySection(container) {
       const response = await apiPostForm(
         '/everyday/image', new FormData(e.target));
       const blob = await response.blob();
+      // RAQ judge: an empty reply is not a download.
+      if (!blob.size) throw new Error(
+        'The photo came back empty, so nothing was downloaded. '
+        + 'Try again, or choose a different photo.');
       const ext = { 'image/jpeg': 'jpg', 'image/png': 'png',
         'image/webp': 'webp' }[blob.type] || 'jpg';
       downloadBlob(blob, `sangam-photo.${ext}`);

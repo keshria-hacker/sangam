@@ -246,14 +246,17 @@ def _clean_reset_code(raw: str) -> str:
         if table:
             text = table.group(1).strip()
         text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                      r"|[-*+•·→➜>]|\d+[.)]"
+                      r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
                       r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
                       "", text)
         text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                       r"\1 ", text, flags=re.DOTALL)
         text = re.sub(
             # RAP judge: "My reset code is …" likewise.
-            r"^(?:(?:your|my)\s+)?(?:password\s+)?reset[\s-]+code\s*"
+            # RAQ-B: "recovery code:"/"reset token:" labels too.
+            r"^(?:(?:your|my)\s+)?(?:password\s+)?"
+            r"(?:reset[\s-]+code|recovery\s+code|reset\s+token"
+            r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
             r"|\s*>\s*|\s+[-–—]\s+)",
@@ -267,12 +270,19 @@ def _clean_reset_code(raw: str) -> str:
                                ('"', '"'), ("'", "'"),
                                ("`", "`"), ("“", "”"), ("<", ">"),
                                ("(", ")"), ("[", "]"), ("{", "}"),
-                               ("«", "»"), ("【", "】")):
+                               ("«", "»"), ("【", "】"),
+                               # RAQ-B: strikethrough/spoiler/
+                               # highlight, CJK brackets, smart
+                               # single quotes.
+                               ("~~", "~~"), ("||", "||"),
+                               ("==", "=="), ("「", "」"),
+                               ("『", "』"), ("〈", "〉"),
+                               ("\u2018", "\u2019")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)].strip()
                 break
-        text = text.rstrip(".,;:!…。")
+        text = text.rstrip(".,;:!?…。")
         if text == before:
             break
     return re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", text)

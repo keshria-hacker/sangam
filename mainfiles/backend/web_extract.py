@@ -7673,13 +7673,22 @@ def _canonical_host_key(url: str) -> str:
 
 def _canonical_host_port(url: str) -> tuple[str, int | None]:
     parsed = urlparse(url)
-    host = (parsed.hostname or "").lower().rstrip(".")
+    host = (parsed.hostname or "").lower()
+    # RAQ-C: one trailing dot is the same host; two
+    # (one.example..) is an invalid spelling — stripping
+    # both merged it with the plain host, so the plain
+    # page was served the invalid spelling's result and
+    # both shared one gate/robots cache.
+    if host.endswith(".") and not host.endswith(".."):
+        host = host[:-1]
     # RAN-C: a percent-spelt host (%6fne.example) keyed a
     # different gate/robots cache from its plain spelling.
     if "%" in host:
         from urllib.parse import unquote as _unquote
 
-        host = _unquote(host).lower().rstrip(".")
+        host = _unquote(host).lower()
+        if host.endswith(".") and not host.endswith(".."):
+            host = host[:-1]
     # RAO-C: numeric IPv4 spellings (0x08080808, 134744072)
     # and expanded/mapped IPv6 spellings keyed a different
     # gate/robots cache/page from the dotted/compressed

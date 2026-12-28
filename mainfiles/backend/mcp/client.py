@@ -161,7 +161,18 @@ _LABELLED_SECRET_RE = re.compile(
     r"fingerprint template|medical record|diagnosis|"
     r"prescription|blood type|aadhaar number|imei|salary|"
     r"bank balance|credit score|home address|"
-    r"precise location)"
+    r"precise location|"
+    # RAQ-A: database-url/connection-string/pgp-key/
+    # activation-key labels rode whole; guides stay readable.
+    r"database url|connection string|pgp key|activation key|"
+    # RAQ judge: identity/health/financial/code/link labels
+    # rode whole; guides stay readable.
+    r"pgp private|ration card|health insurance|tax number|"
+    r"vat number|saml assertion|biometric data|"
+    r"fingerprint data|face data|voice data|location data|"
+    r"health data|medical data|financial data|debit card|"
+    r"pin number|two factor code|mfa code|login code|"
+    r"magic link|signed url|presigned url)"
     r"(\s*[:=]\s*|\s+is\s+)"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
@@ -559,7 +570,22 @@ class MCPClient:
                         "ORACLE_HOME", "JETTY_HOME",
                         "GLASSFISH_HOME", "WEBLOGIC_HOME",
                         "PACKER_CACHE_DIR", "CONSUL_TOKEN",
-                        "NOMAD_TOKEN", "VAULT_TOKEN"}
+                        "NOMAD_TOKEN", "VAULT_TOKEN",
+                        # RAQ-A: npm/pyenv/sdkman/asdf/pnpm/gh
+                        # homes redirect code/credentials the
+                        # same way.
+                        "NPM_CONFIG_PREFIX", "PYENV_VERSION",
+                        "SDKMAN_DIR", "ASDF_DIR", "PNPM_HOME",
+                        "GH_CONFIG_DIR",
+                        # RAQ judge: display/session/app-data/
+                        # temp/editor/pager/locale/identity
+                        # pointers redirect code/credentials
+                        # the same way.
+                        "DISPLAY", "SESSION_MANAGER", "APPDATA",
+                        "LOCALAPPDATA", "USERPROFILE", "TEMP",
+                        "TMP", "TMPDIR", "EDITOR", "VISUAL",
+                        "PAGER", "TERM", "LANG", "TZ", "HOSTNAME",
+                        "USER", "LOGNAME", "MAIL"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -751,7 +777,23 @@ class MCPClient:
                         "mental_health", "disability", "religion",
                         "political_affiliation",
                         "sexual_orientation", "union_membership",
-                        "child_name", "school_record"} \
+                        "child_name", "school_record",
+                        # RAQ-A: database/redis/mongo connection
+                        # strings in a query leak credentials
+                        # like the token spellings.
+                        "database_url", "redis_url", "mongo_uri",
+                        "connection_string",
+                        # RAQ judge: recovery/session/identity/
+                        # health/financial data keys leak like
+                        # the rest (plain ids stay ordinary).
+                        "recovery_phrase", "session_cookie",
+                        "pgp_private", "ration_card",
+                        "health_insurance", "tax_number",
+                        "biometric_data", "fingerprint_data",
+                        "face_data", "voice_data", "location_data",
+                        "health_data", "medical_data",
+                        "financial_data", "debit_card",
+                        "pin_number"} \
                     or any(k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",

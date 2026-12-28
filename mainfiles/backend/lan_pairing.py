@@ -181,12 +181,14 @@ def clean_pair_code(presented: str | None) -> str:
     # RAO-B: heading/checkbox/emoji-bullet lines and an
     # italic/underscore-bold label are the same paste shape.
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                  r"|[-*+•·→➜>]|\d+[.)]"
+                  r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
                   "", text)
     text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                   r"\1 ", text, flags=re.DOTALL)
     text = text.strip()
+    # RAQ-B: "(123456)." / "[123456]," sentence wrapping.
+    text = re.sub(r"([)\]])[.,;]+$", r"\1", text)
     changed = True
     while changed and len(text) >= 2:
         changed = False
@@ -195,7 +197,14 @@ def clean_pair_code(presented: str | None) -> str:
                                ("“", "”"), ("(", ")"),
                                ("[", "]"), ("{", "}"), ("<", ">"),
                                ("__", "__"), ("«", "»"),
-                               ("【", "】")):
+                               ("【", "】"),
+                               # RAQ-B: strikethrough/spoiler/
+                               # highlight, CJK brackets, smart
+                               # single quotes.
+                               ("~~", "~~"), ("||", "||"),
+                               ("==", "=="), ("「", "」"),
+                               ("『", "』"), ("〈", "〉"),
+                               ("\u2018", "\u2019")):
             if text.startswith(opener) \
                     and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
@@ -212,12 +221,18 @@ def clean_pair_code(presented: str | None) -> str:
         # RAP-B: "Enter (this) code …", semicolon/arrow
         # labels and pair-grouped digits ("12 34 56", the
         # way people read a code aloud in pairs).
-        r"(?:(?:your|enter(?:\s+this)?)\s+)?"
+        r"(?:(?:your|my|enter(?:\s+this)?)\s+)?"
         r"(?:pair(?:ing)?\s+code"
+        # RAQ-B: "pair:"/"device code:"/"phone code:" labels.
+        r"|pairing|pair|device\s+code|phone\s+code"
+        r"|connect\s+code"
+        # RAQ judge: sms/email/login/sign-in code labels.
+        r"|sms\s+code|email\s+code|login\s+code"
+        r"|sign-?in\s+code"
         r"|verification\s+code|code|otp|pin|passcode)\s*"
         r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
-        r"(?:[.!?…]+,?)?",
+        r"(?:[.!?…;:,]+)?",
         text, re.IGNORECASE)
     if labelled:
         return re.sub(r"\D", "", labelled.group(1))
@@ -226,7 +241,7 @@ def clean_pair_code(presented: str | None) -> str:
         # code" are the same paste shape.
         r"((?:\d[-._ ]?){5}\d)"
         r"(?:\s+is\s+(?:your\s+)?(?:code|otp))?"
-        r"(?:[.!?…]+,?)?", text, re.IGNORECASE)
+        r"(?:[.!?…;:,]+)?", text, re.IGNORECASE)
     return re.sub(r"\D", "", bare.group(1)) if bare else text
 
 

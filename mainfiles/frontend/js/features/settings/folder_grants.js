@@ -86,27 +86,29 @@ export function cleanFolderPathInput(raw) {
   // RAO-B: an italic/underscore-bold folder label mirrors the
   // server; the label step below still needs a full path.
   path = path.replace(
-    /^(?:\*\*|__|\*)((?:folder(?:\s+path)?|path|directory|dir|location)\s*[:=：]?)(?:\*\*|__|\*)\s*/i,
+    // RAQ-B: "workspace:"/"project folder:" labels,
+    // spoiler/CJK wrapping mirror the server.
+    /^(?:\*\*|__|\*)((?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location)\s*[:=：]?)(?:\*\*|__|\*)\s*/i,
     '$1 ');
   for (const shape of [
     // RAN judge: mirror the server — quote marker and a
     // "Location: /path" label; a full path must follow.
-    /^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+(.+)$/su,
+    /^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+(.+)$/su,
     // RAP-B: table row, "Folder is …", "Use this folder: …",
     // "open /path", "cd /path && ls" and semicolon/arrow
     // labels mirror the server; a full path must follow.
     /^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$/s,
-    /^(?:(?:your|my)\s+)?(?:folder|directory|path)\s+is\s+(.+)$/is,
+    /^(?:(?:your|my)\s+)?(?:folder|directory|path|location|workspace)\s+is\s+(.+)$/is,
     /^use\s+this\s+(?:folder|directory|path)\s*(?:\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*)(.+)$/is,
     // RAP judge: "(Folder: /path)" and bullet/numbered
     // label lines mirror the server.
-    /^\((?:folder(?:\s+path)?|path|directory|dir|location)\s*[:=：;|]?\s*(.+)\)$/is,
-    /^(?:[-*+•·→➜>]|\d+[.)])\s+(?:folder(?:\s+path)?|path|directory|dir|location)\s*(?:[:=：;|]\s*|\s*(?:->|=>|→|➜|⇒)\s*)(.+)$/is,
+    /^\((?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location)\s*[:=：;|]?\s*(.+)\)$/is,
+    /^(?:[-*+•·→➜>▶⇒»›◦▪]|\d+[.)])\s+(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location)\s*(?:[:=：;|]\s*|\s*(?:->|=>|→|➜|⇒)\s*)(.+)$/is,
     /^open\s+(.+)$/is,
     /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
     /^cd\s+(\S+)\s+&&\s+.+$/is,
     /^cd\s+(.+)$/is,
-    /^(?:folder\s+path|path|folder|directory|dir|location)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
+    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
   ]) {
     const match = path.match(shape);
     if (match) {
@@ -135,7 +137,9 @@ export function cleanFolderPathInput(raw) {
       }
       for (const [op, cl] of [['**', '**'], ['__', '__'],
           ['<', '>'], ['(', ')'], ['[', ']'], ['«', '»'],
-          ['【', '】']]) {
+          ['【', '】'], ['~~', '~~'], ['||', '||'],
+          ['==', '=='], ['「', '」'], ['『', '』'],
+          ['〈', '〉']]) {
         if (stripped.length > op.length + cl.length
             && stripped.startsWith(op) && stripped.endsWith(cl)) {
           stripped = stripped.slice(op.length, -cl.length).trim();
@@ -147,6 +151,8 @@ export function cleanFolderPathInput(raw) {
     }
     return probe;
   };
+  // RAQ-B: "(/path)." / "[/path]," sentence wrapping.
+  path = path.replace(/([)\]])[.,;]+$/, '$1');
   for (let round = 0; round < 6; round += 1) {
     const before = path;
     while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {
@@ -154,7 +160,9 @@ export function cleanFolderPathInput(raw) {
     }
     for (const [opener, closer] of [['**', '**'], ['__', '__'],
         ['<', '>'], ['(', ')'], ['[', ']'], ['«', '»'],
-        ['【', '】']]) {
+        ['【', '】'], ['~~', '~~'], ['||', '||'],
+        ['==', '=='], ['「', '」'], ['『', '』'],
+        ['〈', '〉']]) {
       if (path.length > opener.length + closer.length
           && path.startsWith(opener) && path.endsWith(closer)) {
         const inner = path.slice(opener.length, -closer.length).trim();

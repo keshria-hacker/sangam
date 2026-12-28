@@ -281,6 +281,10 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # the paired floor already refuses it (RAP-C), a read PAT
     # must not be the wider door. Single reads stay ordinary.
     re.compile(r"^/eval-suites/[^/]+/(export|runs/[^/]+/export)$"),
+    # RAQ-C: exporting the whole code graph is the same
+    # whole-store export twin; the paired floor refuses it
+    # too. Ordinary code-graph reads stay ordinary.
+    re.compile(r"^/code-graph/export$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -1093,7 +1097,7 @@ def clean_pasted_code(code: str) -> str:
         normalised = table.group(1).strip()
     normalised = re.sub(
         r"^\s*(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-        r"|[-*+•·→➜>]|\d+[.)]"
+        r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
         r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
         "", normalised)
     normalised = re.sub(
@@ -1104,12 +1108,18 @@ def clean_pasted_code(code: str) -> str:
         # sentence comma glued on are paste shape too.
         # RAP-B: "Enter (this) code …", semicolon/arrow
         # labels and pair-grouped digits ("12 34 56").
-        r"\s*(?:(?:your|enter(?:\s+this)?)\s+)?"
+        r"\s*(?:(?:your|my|enter(?:\s+this)?)\s+)?"
         r"(?:verification\s+code|code|otp"
-        r"|one[- ]time code|pin|passcode)"
+        # RAQ-B: "verification:"/"security code:"/"totp:"/
+        # "2fa code:" labels copied from a note too.
+        r"|one[- ]time code|pin|passcode|verification"
+        r"|auth\s+code|security\s+code|login\s+code|totp"
+        # RAQ judge: sms/email/sign-in code labels.
+        r"|sms\s+code|email\s+code|sign-?in\s+code"
+        r"|2fa\s+code|mfa\s+code)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
-        r"(?:[.!?…]+,?)?\s*",
+        r"(?:[.!?…;:,]+)?\s*",
         normalised, re.IGNORECASE)
     if labelled:
         return re.sub(r"\D", "", labelled.group(1))
@@ -1118,11 +1128,13 @@ def clean_pasted_code(code: str) -> str:
         # code" are the same paste shape.
         r"\s*((?:\d[-._ ]?){5}\d)"
         r"(?:\s+is\s+(?:your\s+)?(?:code|otp))?"
-        r"(?:[.!?…]+,?)?\s*", normalised)
+        r"(?:[.!?…;:,]+)?\s*", normalised)
     if bare:
         return re.sub(r"\D", "", bare.group(1))
     # RAH judge: invisible characters and (code)/[code] wrapping.
     text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
+    # RAQ-B: "(123456)." / "[123456]," sentence wrapping.
+    text = re.sub(r"([)\]])[.,;]+$", r"\1", text)
     changed = True
     while changed and len(text) >= 2:
         changed = False
@@ -1130,7 +1142,14 @@ def clean_pasted_code(code: str) -> str:
                                ("`", "`"), ("\u201c", "\u201d"),
                                ("(", ")"), ("[", "]"), ("{", "}"),
                                ("<", ">"), ("__", "__"),
-                               ("«", "»"), ("【", "】")):
+                               ("«", "»"), ("【", "】"),
+                               # RAQ-B: strikethrough/spoiler/
+                               # highlight, CJK brackets, smart
+                               # single quotes.
+                               ("~~", "~~"), ("||", "||"),
+                               ("==", "=="), ("「", "」"),
+                               ("『", "』"), ("〈", "〉"),
+                               ("\u2018", "\u2019")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)]

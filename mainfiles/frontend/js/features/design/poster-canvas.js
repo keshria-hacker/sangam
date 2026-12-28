@@ -1733,25 +1733,30 @@ export async function renderPosterSection(bodyEl) {
 
   $('[data-poster-delete]').addEventListener('click', async () => {
     if (!artifactId || opBusy) return;
+    // RAQ-D: capture the poster the confirm names before it —
+    // reading id/title after it could delete a poster opened
+    // while deciding. RAP-D: the page as deleted, so Undo
+    // re-links to that saved state, not a later page.
+    const deletedId = artifactId;
+    const deletedVersion = version;
+    const deletedJson = designJson();
+    const deletedTitle = title;
     const approved = await showConfirmDialog({
-      title: `Delete "${title}" and all its versions?`,
+      title: `Delete "${deletedTitle}" and all its versions?`,
       message: 'You can undo this straight after deleting — the saved poster and its versions come back. The page on screen stays until you leave.',
       confirmLabel: 'Delete',
     });
     if (!approved) return;
     setOpBusy(true);
-    const deletedId = artifactId;
-    const deletedVersion = version;
-    // RAP-D: the page as deleted, so Undo re-links to that
-    // saved state — not to whatever the page became since.
-    const deletedJson = designJson();
-    const deletedTitle = title;
     try {
       const deleted = await (await apiDelete(
         `/artifacts/${deletedId}`)).json().catch(() => ({}));
-      artifactId = null;
-      version = null;
-      savedJson = null;
+      // Only unlink the page if it is still that poster.
+      if (artifactId === deletedId) {
+        artifactId = null;
+        version = null;
+        savedJson = null;
+      }
       showToast({ type: 'success', title: 'Saved poster deleted',
         message: deleted.undo_journal_id
           ? 'Undo brings it back with its versions.'
@@ -1850,8 +1855,12 @@ export async function renderPosterSection(bodyEl) {
       showToast({ type: 'success', title: `Downloaded ${name}`,
         message: notes.length ? notes.join(' ') : undefined });
     } catch (err) {
+      // RAQ-D: the reason alone left it unclear whether a
+      // file had landed; say plainly nothing was downloaded.
+      const reason = err?.message || String(err);
       showToast({ type: 'error', title: `Could not download ${kind.toUpperCase()}`,
-                  message: err?.message || String(err) });
+                  message: reason.includes('Nothing was downloaded')
+                    ? reason : `${reason} Nothing was downloaded.` });
     } finally {
       setOpBusy(false);
     }

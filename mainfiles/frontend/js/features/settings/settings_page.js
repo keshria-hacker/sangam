@@ -558,6 +558,24 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'software update system update restart shutdown reboot power off'],
     ['Passcode & profile picture', 'There is no passcode switch in Sangam — your device lock owns its passcode, and your Sangam password and profile picture (avatar photo) are in Profile & password. This guide is in Data overview.',
       '[data-camera-guide]', 'passcode profile picture avatar photo pin code'],
+    // RAQ judge: more beginner words that dead-ended; honest
+    // guides naming the device/browser owner or real place.
+    ['Wi-Fi, Bluetooth pairing & hotspot password', 'There is no Wi-Fi, Bluetooth-pairing or hotspot switch in Sangam — those passwords and pairings are your device settings. Pairing a phone with Sangam over Wi-Fi is in Devices & LAN access; this guide is in Data overview.',
+      '[data-camera-guide]', 'wifi password hotspot password bluetooth pairing pair device'],
+    ['Private browsing & downloads folder', 'Private browsing is your browser\u2019s incognito mode; a Sangam chat that saves nothing is a temporary chat. Downloads go to your browser\u2019s downloads folder — there is no download-location switch in Sangam. This guide is in Data overview.',
+      '[data-camera-guide]', 'private browsing incognito mode downloads folder download location'],
+    ['Auto update, sync & cleanup', 'There is no auto-update, cloud-sync or disk-cleanup switch in Sangam — updates, sync settings and storage cleanup are your device or browser settings. Sangam backups are in Backups; this guide is in Data overview.',
+      '[data-camera-guide]', 'auto update automatic updates cloud sync sync settings disk cleanup storage cleanup'],
+    ['Privacy: microphone, camera, location & ads', 'Microphone, camera and location permission are your browser or device privacy settings, and ad tracking is your browser or device choice — there is no such switch in Sangam. This guide is in Data overview.',
+      '[data-camera-guide]', 'microphone privacy camera privacy location privacy location permission ad tracking personalized ads'],
+    ['VPN, proxy, DNS & roaming', 'There is no VPN, proxy, DNS or data-roaming switch in Sangam — those are your device or router settings. Pairing a phone over Wi-Fi is in Devices & LAN access; this guide is in Data overview.',
+      '[data-camera-guide]', 'vpn settings proxy settings dns settings data roaming roaming'],
+    ['Calls, blocked numbers & emergency', 'Call forwarding, voicemail, blocked numbers, spam calls, emergency SOS and medical ID are your phone settings — Sangam has no phone-call switch. This guide is in Data overview.',
+      '[data-camera-guide]', 'call forwarding voicemail blocked numbers spam calls emergency sos medical id'],
+    ['Narrator, display scaling & casting', 'Narrator and other screen readers, display scaling, multiple displays, casting and screen mirroring are your device settings — Sangam works with your screen reader, and its own text size is in Appearance. This guide is in Data overview.',
+      '[data-camera-guide]', 'narrator screen reader display scaling multiple displays cast screen screen mirroring'],
+    ['Vibration, silent mode & other apps', 'Vibration and silent mode are your device settings. Sangam has no document-scanner, video-editor, ebook-reader, PDF-reader, file-manager, remote-desktop, screen-recorder or voice-recorder switch — files and documents you attach open in chat, and dictation is in Voice. This guide is in Data overview.',
+      '[data-camera-guide]', 'vibration silent mode document scanner video editor ebook reader pdf reader file manager remote desktop screen recorder voice recorder'],
     ['Location history & search history', 'There is no location-history or search-history switch in Sangam — Sangam stores location only coarse when you press the button, and your chats are in the chat list. What Sangam keeps is in Data overview.',
       '[data-camera-guide]', 'location history search history activity history watch history'],
     ['Recently deleted & cloud backup', 'There is no recently-deleted bin or cloud-backup switch in Sangam — deleted chats are gone unless you have a backup, and backups you make yourself are in Backups. This guide is in Data overview.',
@@ -672,6 +690,26 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'imei serial number model number device serial'],
     ['Build number, Android version & security patch', 'There is no build-number, Android-version or security-patch page in Sangam — those are your device settings. This guide is in Data overview.',
       '[data-camera-guide]', 'build number android version security patch software version kernel version'],
+    // RAQ-F: beginner words that dead-ended (device/browser-
+    // owned, or a real Sangam tool rather than a switch).
+    ['Music, podcast & video player', 'There is no music-player, podcast or video-player switch in Sangam — making music, voice-overs and video is the Video & audio tool, and playing your files is your device or browser player. This guide is in Data overview.',
+      '[data-camera-guide]', 'music podcast video player music player songs audio player movies'],
+    ['To-do, habit & expense tracking', 'There is no to-do, habit or expense tracker switch in Sangam — ask Sangam in chat to keep a list, and reminders are set by asking too. Model spending limits are in Budgets; this guide is in Data overview.',
+      '[data-camera-guide]', 'todo to do habit habits expense expenses spending tracker checklist task list'],
+    ['Resume, essay & signature', 'There is no resume-builder, essay or signature switch in Sangam — ask in chat or use Create to write and edit the document, and signing is your document app or device. This guide is in Data overview.',
+      '[data-camera-guide]', 'resume cv essay signature cover letter sign document'],
+    ['Maps, navigation & traffic', 'There is no maps or navigation switch in Sangam — ask in chat for directions or traffic, and turn-by-turn navigation is your device maps app. This guide is in Data overview.',
+      '[data-camera-guide]', 'maps navigation directions traffic route planner'],
+    ['Photo editor & document scan', 'There is no photo-editor or document-scanner switch in Sangam — generating and repainting images is the Image tool, and a document photo can be attached with the attach button beside the message box. Scanning is your device camera app; this guide is in Data overview.',
+      '[data-camera-guide]', 'photo editor edit photo document scan scanner scan document'],
+    ['Spam, junk & unsubscribe', 'There is no spam-filter or unsubscribe switch in Sangam — spam filtering and unsubscribe links belong to your mailbox provider, and the Email tool sorts suspected spam for you. This guide is in Data overview.',
+      '[data-camera-guide]', 'spam filter junk mail unsubscribe block sender'],
+    ['eSIM, SD card & USB storage', 'There is no eSIM, SD-card or USB-storage switch in Sangam — those are your phone and computer settings. Folders you choose to share with Sangam are in Agents & safety; this guide is in Data overview.',
+      '[data-camera-guide]', 'esim sd card usb storage memory card pendrive otg'],
+    ['Keyboard layout & thesaurus', 'There is no keyboard-layout or thesaurus switch in Sangam — keyboard layouts are your device keyboard settings, and synonyms or antonyms are one chat message away. Reply language is in Language; this guide is in Data overview.',
+      '[data-camera-guide]', 'keyboard layout thesaurus synonyms antonyms typing language'],
+    ['Password generator', 'There is no password-generator switch in Sangam — a password manager on your device generates and saves strong passwords, and your Sangam password itself is in Profile & password. This guide is in Data overview.',
+      '[data-camera-guide]', 'password generator generate password strong password random password'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -700,6 +738,9 @@ const CUSTOM_CONTROLS = {
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name emoji'],
     ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out login'],
+    // RAQ-B: "sign out everywhere" dead-ended; changing the
+    // password is what signs out every other session.
+    ['Sign out everywhere', 'Sign out here signs out this device only. To sign out everywhere else too, change your password here in Profile & password — that signs out every other session, unpairs phones and revokes API tokens.', '[data-pw-current]', 'sign out everywhere log out everywhere all devices other sessions'],
     // RAO-B: "change username" / "forgot username" dead-ended.
     ['Change or forgot username', 'Your username itself cannot be changed — it is shown at the top of Profile & password (Signed in as). The name on your messages is your display name, which you can change here.', '[data-profile-name]', 'change username forgot username rename username username change'],
     // RAN-B: "sign up" / "create account" dead-ended; a new
@@ -717,6 +758,9 @@ const CUSTOM_CONTROLS = {
   backups: [
     ['Restore a backup by hand', 'Restoring is not a button yet — the by-hand steps, and what comes back switched off, are in Backups.', '[data-backup-restore-guide] summary', 'restore backup recover bring back data undo manual hand'],
     ['Back up now', 'Save a copy of your data now, or check a copy can be restored.', '[data-backup-run]', 'backup now run snapshot automatic scheduled daily day save copy'],
+    // RAQ-B: "new laptop" dead-ended; moving is backup +
+    // restore-by-hand, or export/import your data.
+    ['Move to a new laptop or computer', 'Back up here first, then restore that copy on the new computer — restoring is by hand for now, and the steps are in Backups. Export your data (Make Sangam yours) moves settings and chats in one file too.', '[data-backup-run]', 'new laptop new computer move transfer another computer change laptop'],
   ],
   // RAJ-F: "fingerprint"/"face unlock"/"screen lock"
   // dead-ended; honest guide, no fake biometric switch.
@@ -731,6 +775,8 @@ const CUSTOM_CONTROLS = {
     ['Forgot PIN', 'Sangam has no PIN to forget — you sign in with your username and password, plus a one-time code here in Security if two-factor authentication is on. Forgot the password itself? Use Forgot password on the sign-in screen. Lost the one-time code? A recovery code from Security works in its place.', '[data-totp-area]', 'forgot pin lost pin pin forgotten reset pin'],
     ['Backup codes, security key & trusted devices', 'Sangam has no security-key or trusted-devices switch — backup codes are the recovery codes shown once when you turn on two-factor authentication here, in Security, and signed-in devices are managed in Devices & LAN access.',
       '[data-totp-area]', 'backup codes security key trusted devices sign in history login history recovery codes'],
+    // RAQ-B: "locked out" / "cant login" dead-ended.
+    ['Locked out — cannot sign in', 'Forgot the password? Use Forgot password on the sign-in screen — it shows a reset code. One-time code lost? A recovery code from here in Security works in its place. Caps Lock on also makes a right password look wrong.', '[data-totp-area]', 'locked out cant login cannot login can not login locked account sign in problem'],
     ['Scam, fraud & phishing messages', 'There is no scam switch in Sangam — Sangam never asks for your password or API key by message. If a message claims to be Sangam and asks for either, do not reply; change your password in Profile & password and turn on two-factor authentication here, in Security.',
       '[data-totp-area]', 'scam fraud phishing fake message impersonation'],
   ],
@@ -744,6 +790,8 @@ const CUSTOM_CONTROLS = {
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop pair pairing connect link'],
     ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
     ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],
+    // RAQ-B: "lost phone" dead-ended; revoking is the fix.
+    ['Lost or stolen phone', 'Remove the lost phone here in Devices & LAN access so it cannot reach Sangam any more — Revoke all paired devices ends every pairing at once, and you can pair your new phone after.', '[data-revoke-all]', 'lost phone stolen phone remove phone lost device stolen device'],
   ],
 };
 

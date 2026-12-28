@@ -58,16 +58,28 @@ DEFAULT_BRIEFING_SECTIONS = ("telling", "tasks", "workflows", "files", "chats")
 # stored under its plain canonical name.
 BRIEFING_SECTION_ALIASES = {
     "event": "calendar", "events": "calendar",
+    # RAQ-E: "calendar events"/"my tasks"/"todos"/"needs you"
+    # are those sections in plain words, beside the aliases
+    # above ("reminders" stays unknown — not a section).
+    "calendar events": "calendar", "my calendar": "calendar",
     "task": "tasks", "todo": "tasks", "to-do": "tasks",
-    "to do": "tasks", "emails": "email", "mail": "email",
+    "to do": "tasks", "todos": "tasks", "my tasks": "tasks",
+    "emails": "email", "mail": "email",
     "inbox": "email", "chat": "chats", "file": "files",
-    "workflow": "workflows"}
+    "workflow": "workflows", "needs you": "telling",
+    "what needs you": "telling", "needs-you": "telling",
+    # RAQ judge: possessive/plain spellings of the same
+    # sections (goals/habits/weather stay unknown).
+    "my emails": "email", "unread email": "email",
+    "my files": "files", "my chats": "chats",
+    "my workflows": "workflows", "approvals": "telling",
+    "waiting for you": "telling", "tasks due": "tasks"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
     if not isinstance(value, str):
         return value
-    cleaned = value.strip().lower()
+    cleaned = " ".join(value.strip().lower().split())
     return BRIEFING_SECTION_ALIASES.get(cleaned, cleaned)
 # SG-0733 reuses the same "needs attention" workflow-run statuses.
 WORKFLOW_ATTENTION_STATUSES = ("failed", "succeeded_with_errors",
@@ -189,6 +201,68 @@ def _canonical_trigger(trigger: Any) -> Any:
             flags=re.IGNORECASE)
         text = re.sub(r"^mon(?:day)?\s*-\s*fri(?:day)?@",
                       "weekdays@", text, flags=re.IGNORECASE)
+        # RAQ judge: "sat-sun@10:00" is the weekends
+        # schedule, "monthly@09:00" the monthly one on the
+        # 1st, and "mon,wed,fri@09:00" the named weekdays.
+        text = re.sub(r"^sat(?:urday)?\s*-\s*sun(?:day)?@",
+                      "weekends@", text, flags=re.IGNORECASE)
+        monthly = re.fullmatch(
+            r"monthly@(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?",
+            text, re.IGNORECASE)
+        if monthly:
+            clock = _clock(monthly.group(1), monthly.group(2),
+                           monthly.group(3).lower()
+                           if monthly.group(3) else None)
+            if clock is not None:
+                return (f"monthly 1st {clock[0]:02d}:"
+                        f"{clock[1]:02d}")
+        listed = re.fullmatch(
+            r"([a-z]+(?:\s*,\s*[a-z]+)+)@(\d{1,2})"
+            r"(?::([0-5]\d))?\s*(am|pm)?", text, re.IGNORECASE)
+        if listed:
+            words = [w.strip().lower()
+                     for w in listed.group(1).split(",")]
+            clock = _clock(listed.group(2), listed.group(3),
+                           listed.group(4).lower()
+                           if listed.group(4) else None)
+            if clock is not None and all(
+                    w in _WEEKDAY_WORDS for w in words):
+                names = ("Monday", "Tuesday", "Wednesday",
+                         "Thursday", "Friday", "Saturday",
+                         "Sunday")
+                days = ", ".join(
+                    names[_WEEKDAY_WORDS[w]] for w in words)
+                return (f"every {days} at {clock[0]:02d}:"
+                        f"{clock[1]:02d}")
+        # RAQ-E: "@" triggers in plain spelling ("daily@9",
+        # "daily@9am", "weekday@09:00", "monday@09:00") refused
+        # while "daily@09:00" worked — same stated schedule.
+        match = re.fullmatch(
+            r"(daily|weekdays?|weekends?)@(\d{1,2})"
+            r"(?::([0-5]\d))?\s*(am|pm)?", text, re.IGNORECASE)
+        if match:
+            clock = _clock(match.group(2), match.group(3),
+                           match.group(4).lower()
+                           if match.group(4) else None)
+            if clock is not None:
+                kind = match.group(1).lower()
+                kind = {"weekday": "weekdays",
+                        "weekend": "weekends"}.get(kind, kind)
+                return f"{kind}@{clock[0]:02d}:{clock[1]:02d}"
+        match = re.fullmatch(
+            r"([a-z]+)@(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?",
+            text, re.IGNORECASE)
+        if match and match.group(1).lower() in _WEEKDAY_WORDS:
+            clock = _clock(match.group(2), match.group(3),
+                           match.group(4).lower()
+                           if match.group(4) else None)
+            if clock is not None:
+                day = ("Monday", "Tuesday", "Wednesday",
+                       "Thursday", "Friday", "Saturday",
+                       "Sunday")[_WEEKDAY_WORDS[
+                           match.group(1).lower()]]
+                return (f"every {day} at "
+                        f"{clock[0]:02d}:{clock[1]:02d}")
         return _BARE_TRIGGER_SYNONYMS.get(
             " ".join(text.lower().split()), text)
     return trigger
@@ -202,7 +276,30 @@ def canonical_automation_action(action: Any) -> Any:
         cleaned = " ".join(action.strip().lower().split())
         if cleaned in ("morning briefing", "daily briefing"):
             return "briefing"
-        return cleaned
+        # RAQ-E: the refusal message names the choices in plain
+        # words ("run the agent, send a chat message, make a
+        # briefing, make a backup, or check dependencies") —
+        # those exact phrases refused. They are those choices,
+        # stored plainly (summary/brief stay ambiguous).
+        return {
+            "run the agent": "agent", "run agent": "agent",
+            "send a chat message": "chat",
+            "send chat message": "chat",
+            "send a message": "chat", "send message": "chat",
+            "make a briefing": "briefing",
+            "make briefing": "briefing",
+            "make a backup": "backup", "make backup": "backup",
+            # RAQ judge: plain verb spellings of the same
+            # choices.
+            "send me a briefing": "briefing",
+            "backup my data": "backup", "back up": "backup",
+            "ask the agent": "agent", "ask agent": "agent",
+            "chat message": "chat",
+            "dependency check": "dependency-brief",
+            "check dependencies": "dependency-brief",
+            "dependency brief": "dependency-brief",
+            "dependencies brief": "dependency-brief",
+        }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",
                     "शाम", "रात", "दोपहर"}

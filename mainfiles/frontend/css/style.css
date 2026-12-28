@@ -1016,14 +1016,6 @@ server auto-selected for the Code path or the artifact workspace. */
 .chat-attachment-view{display:grid; gap:var(--space-6); padding:var(--space-8); align-content:start; min-inline-size:0;}
 .chat-attachment-view h2{font-size:var(--text-title); margin:0; overflow-wrap:anywhere;}
 .chat-attachment-view [role="status"]{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}
-.settings-import-dialog{inline-size:min(32rem, calc(100% - 2rem));}
-.diagnostics-dialog{inline-size:min(36rem, calc(100% - 2rem));}
-.diagnostics-dialog pre{max-block-size:min(24rem, 45vh); overflow:auto; overscroll-behavior:contain; padding:var(--space-6);}
-.diagnostics-dialog .confirm-actions{flex-wrap:wrap;}
-.settings-import-changes{max-block-size:min(21rem, 45vh); overflow:auto; overscroll-behavior:contain;}
-.settings-import-changes ul{padding-inline-start:var(--space-11);}
-.settings-import-changes li{margin-block-end:var(--space-5); overflow-wrap:anywhere;}
-.settings-import-changes li span{display:block; color:var(--text-secondary);}
 .chat-attachment-view [role="status"]:empty{margin:0; line-height:0;}
 .chat-attachment-view img{display:block; max-inline-size:100%; max-block-size:75vh; object-fit:contain;}
 /* P3-24 annotated SVG overlays: the wrapper sizes to the image, the SVG */
@@ -1718,6 +1710,32 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 :root[data-colour-vision="protanopia"] body[data-code-theme="github-dark"] .code-block{--success:#5FD4C4!important;--warning:#FFE066!important;--danger:#FF8A5C!important;--danger-strong:#FF8A5C!important;--info:#D0A2F7!important;--reasoning:#4DA3FF!important;--success-bg:rgba(95,212,196,.14)!important;--warning-bg:rgba(255,224,102,.14)!important;--danger-bg:rgba(255,138,92,.14)!important;--danger-rgb:255,138,92!important;--on-danger:#241A12!important;--success-soft:rgba(95,212,196,.14)!important;--warning-soft:rgba(255,224,102,.14)!important;--danger-soft:rgba(255,138,92,.14)!important;--info-soft:rgba(208,162,247,.14)!important;--reasoning-soft:rgba(77,163,255,.14)!important;--hljs-keyword:#FF8A5C!important;--hljs-string:#5FD4C4!important;--hljs-number:#D0A2F7!important;--hljs-title:#4DA3FF!important;--hljs-type:#D0A2F7!important;--hljs-attr:#D0A2F7!important;--hljs-variable:#FFE066!important;}
 :root[data-colour-vision="tritanopia"] body[data-code-theme="github"] .code-block{--success:#176324!important;--warning:#78563C!important;--danger:#7F1D1D!important;--danger-strong:#7F1D1D!important;--info:#923A90!important;--reasoning:#5B3A8E!important;--success-bg:rgba(23,99,36,.14)!important;--warning-bg:rgba(120,86,60,.14)!important;--danger-bg:rgba(127,29,29,.14)!important;--danger-rgb:127,29,29!important;--on-danger:#FFF9F8!important;--success-soft:rgba(23,99,36,.14)!important;--warning-soft:rgba(120,86,60,.14)!important;--danger-soft:rgba(127,29,29,.14)!important;--info-soft:rgba(146,58,144,.14)!important;--reasoning-soft:rgba(91,58,142,.14)!important;--hljs-keyword:#7F1D1D!important;--hljs-string:#176324!important;--hljs-number:#923A90!important;--hljs-title:#5B3A8E!important;--hljs-type:#923A90!important;--hljs-attr:#923A90!important;--hljs-variable:#78563C!important;}
 :root[data-colour-vision="tritanopia"] body[data-code-theme="github-dark"] .code-block{--success:#35BE5C!important;--warning:#FFB26B!important;--danger:#FF7D5A!important;--danger-strong:#FF7D5A!important;--info:#E879C6!important;--reasoning:#C9A8E0!important;--success-bg:rgba(53,190,92,.14)!important;--warning-bg:rgba(255,178,107,.14)!important;--danger-bg:rgba(255,125,90,.14)!important;--danger-rgb:255,125,90!important;--on-danger:#241A12!important;--success-soft:rgba(53,190,92,.14)!important;--warning-soft:rgba(255,178,107,.14)!important;--danger-soft:rgba(255,125,90,.14)!important;--info-soft:rgba(232,121,198,.14)!important;--reasoning-soft:rgba(201,168,224,.14)!important;--hljs-keyword:#FF7D5A!important;--hljs-string:#35BE5C!important;--hljs-number:#E879C6!important;--hljs-title:#C9A8E0!important;--hljs-type:#E879C6!important;--hljs-attr:#E879C6!important;--hljs-variable:#FFB26B!important;}
+/* RAQ-F: non-colour status cues eager too — on a palette-
+   cache miss the colours above painted first, but toast
+   edge styles and the dashed invalid outline lived only
+   in the lazy JS palette, leaving colour-only status at
+   first paint. Identical rules; the lazy copy wins later. */
+:root[data-colour-vision="deuteranopia"] .toast.success{border-left:4px solid var(--success);}
+:root[data-colour-vision="deuteranopia"] .toast.warning{border-left:4px dashed var(--warning);}
+:root[data-colour-vision="deuteranopia"] .toast.error{border-left:6px double var(--danger);}
+:root[data-colour-vision="deuteranopia"] .toast.info{border-left:4px dotted var(--info);}
+:root[data-colour-vision="deuteranopia"] .toast.info .toast-icon{color:var(--info);background:var(--info-soft);}
+:root[data-colour-vision="deuteranopia"] .toast.info .toast-progress{background:var(--info);}
+:root[data-colour-vision="deuteranopia"] [aria-invalid="true"]{outline:2px dashed var(--danger);outline-offset:1px;}
+:root[data-colour-vision="protanopia"] .toast.success{border-left:4px solid var(--success);}
+:root[data-colour-vision="protanopia"] .toast.warning{border-left:4px dashed var(--warning);}
+:root[data-colour-vision="protanopia"] .toast.error{border-left:6px double var(--danger);}
+:root[data-colour-vision="protanopia"] .toast.info{border-left:4px dotted var(--info);}
+:root[data-colour-vision="protanopia"] .toast.info .toast-icon{color:var(--info);background:var(--info-soft);}
+:root[data-colour-vision="protanopia"] .toast.info .toast-progress{background:var(--info);}
+:root[data-colour-vision="protanopia"] [aria-invalid="true"]{outline:2px dashed var(--danger);outline-offset:1px;}
+:root[data-colour-vision="tritanopia"] .toast.success{border-left:4px solid var(--success);}
+:root[data-colour-vision="tritanopia"] .toast.warning{border-left:4px dashed var(--warning);}
+:root[data-colour-vision="tritanopia"] .toast.error{border-left:6px double var(--danger);}
+:root[data-colour-vision="tritanopia"] .toast.info{border-left:4px dotted var(--info);}
+:root[data-colour-vision="tritanopia"] .toast.info .toast-icon{color:var(--info);background:var(--info-soft);}
+:root[data-colour-vision="tritanopia"] .toast.info .toast-progress{background:var(--info);}
+:root[data-colour-vision="tritanopia"] [aria-invalid="true"]{outline:2px dashed var(--danger);outline-offset:1px;}
 :root[data-font-family="system"]{
   --font-body:ui-sans-serif, system-ui, sans-serif; --font-display:var(--font-body);
 }
@@ -3342,10 +3360,6 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 .sg-empty-actions{display:flex; gap:var(--space-4); flex-wrap:wrap;}
 /* Knowledge graph: content-first height, collapsed when empty so the
    landing is the actions, not a blank 480px panel. */
-.kn-graph-wrap .sg-skeleton{position:absolute; inset:0; justify-content:center;}
-.kn-graph-wrap.is-loading .kn-graph{visibility:hidden;}
-.kn-graph-wrap.is-empty .kn-graph{height:calc(var(--space-24) * 2);}
-.kn-graph-wrap.is-empty .kn-graph-controls{display:none;}
 @media (max-width:760px){
   .sg-panel,.lib-section,.kn-section{padding:var(--space-7);}
   .sg-panel-head{align-items:flex-start;}
@@ -3801,7 +3815,6 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 /* Sign-in help link: comfortable target, same quiet look. */
 
 /* Canvas head hint wraps as its own line, never over the Starts row. */
-.wf-canvas-head>.settings-hint{display:block; margin:var(--space-2) 0 var(--space-4);}
 /* Shortcut hints on the empty chat: readable, not 10px. */
 .welcome-keyhints kbd{font-size:var(--text-xs);}
 /* Exact developer name under an extension's plain name. */
@@ -3816,15 +3829,8 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 /* Slide reorder arrows: real targets, not 24x22. */
 .slide-thumb-move button{min-width:36px; min-height:36px; cursor:pointer;}
 
-/* P12-DESIGN: snap guide lines while dragging a poster layer —
-   a calm marigold rule, thin at any zoom. */
-.poster-guide{position:absolute; z-index:var(--z-raised-2); pointer-events:none;
-  background:var(--accent-text); opacity:0.85;}
-.poster-guide-x{top:0; bottom:0; width:calc(2px / var(--poster-scale));}
-.poster-guide-y{left:0; right:0; height:calc(2px / var(--poster-scale));}
 
 /*P13-UI6/P51B79-C: 32px comfort floor; colour width was 6px.*/
-[data-cal="prev"],[data-cal="next"]{min-width:36px;}
 input[type="color"]{min-width:32px;min-height:32px;}
 
 /* P19-UI12: hover-only controls are invisible-but-tappable on touch
@@ -3838,13 +3844,10 @@ input[type="color"]{min-width:32px;min-height:32px;}
    dynamic viewport; coarse pointers get comfortable targets. */
 .toast.warning{border-color:color-mix(in srgb, var(--warning) 28%, var(--border));}
 .toast.warning .toast-icon{color:var(--warning); background:var(--warning-soft);}
-.slide-present-bar{flex-wrap:wrap;justify-content:center;}
 @media (pointer:coarse){.toast-close,.tab .tab-close,.poster-layer-btn,.chat-group-export-btn{width:40px;height:40px;min-width:40px;min-height:40px;}}
 
 /* P22-UI15 keyboard blocks, touch resize, screen-capped menus. */
-.slide-block:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
 @media(pointer:coarse){.slide-resize{width:24px;height:24px}}
-.create-new-menu{max-width:calc(100vw - 2rem)}
 
 /* P38-COMPOSER customization: body[data-pref-composer-*] (appearance.js);
    defaults = Phase 23 compact composer, every rule opt-in. */
@@ -4344,12 +4347,6 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 @media (max-width:640px){
   .composer-controls{min-height:4.875rem;align-content:flex-start;}
 }
-/* Knowledge tab-row reserve (CLS) */
-.kn-tabs-reserve{height:2.5rem;}
-@media (pointer:coarse){
-  .kn-tabs-reserve{height:2.75rem;}
-  #knStats{min-height:4.1rem;}
-}
 /* Security catalog settles ~1,543px tall on phones from a one-line
    loading note, pushing New run / Past checks through the viewport
    (desktop CLS 0.135). Reserve past one viewport while loading. */
@@ -4358,16 +4355,10 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 /* Email: message list loading -> empty state grew the layout 43px
    and pushed Drafts down (desktop CLS 0.102); status lines insert
    text above panels. Reserve list + status line heights. */
-[data-email-list]:has(>p:only-child){min-height:9rem;}
-[data-email-list-status],[data-email-drafts-status],[data-email-count]{min-height:1.2em;}
 .email-nav select{width:min(11rem,100%);flex:none;}
 @media (min-width:761px){.email-toolbar,.email-nav{flex-wrap:nowrap;}}
 /* Settings About body loading -> 266px desktop / 369px mobile pushed
    Shortcuts down (CLS 0.070 desktop). */
-[data-about-body]:has(>p:only-child){min-height:16.6rem;}
-@media (max-width:760px){
-  [data-about-body]:has(>p:only-child){min-height:23rem;}
-}
 /* Home: everyday section settles 486px desktop (reserve was 24rem);
    suggested starts settle taller than the 15.5rem desktop reserve. */
 #homeEveryday{min-height:30.4rem;}
@@ -4459,7 +4450,6 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
 i.fa-solid,i.fa-regular,i.fa-brands{width:1.25em;text-align:center;}
 /* Knowledge header: stats chips arriving pushed Export 312px
    right. Stats take the free space; Export stays pinned. */
-.kn-stats{flex:1 1 auto;min-width:0;}
 /* Welcome: caption + shloka are filled by JS after first paint
    and pushed Begin down. Reserve their settled lines. */
 .auth-welcome-figure figcaption{min-height:1.2em;}
@@ -5307,8 +5297,6 @@ input[type="range"]{accent-color:var(--accent);}
 .sg-prose-toggle{display:block;padding-inline:0;
   margin-top:var(--space-1);text-align:start;}
 .tool-tab-body .hub-form{margin-inline:auto;}
-.hub-form input[type="time"],.hub-form input[type="date"]{
-  display:block;width:12rem;max-width:100%;margin-top:var(--space-2);}
 [data-qn-body]{border-radius:var(--radius-sm);
   font-size:var(--text-sm);}
 @media (pointer:coarse){[data-qn-body]{font-size:var(--text-input-mobile);}}
@@ -5320,8 +5308,6 @@ input[type="range"]{accent-color:var(--accent);}
   font-weight:600;color:var(--text-secondary);}
 
 /* FIX16-UI: chat chrome placement (docs/planning/fix16/). Measured */
-.palette-list:empty{display:none;}
-.palette-hint{font-size:var(--text-meta);}
 @media (min-width:641px){
   .msg-response-time{margin-left:0;}
   .msg-time,.msg-response-time{font-size:var(--text-meta);}

@@ -2272,7 +2272,47 @@ def is_secret_file_path(path: str) -> bool:
                  "database.sqlite3", "app.db", "dump.sql",
                  "backup.sql", "users.csv", "customers.json",
                  "employees.json", "payroll.xlsx",
-                 "salary.xlsx") or \
+                 "salary.xlsx",
+                 # RAQ-A: password-manager/wallet/provider/
+                 # bank/HR/identity/cloud JSON stores and
+                 # mfa/session/refresh/connection/pgp/gpg
+                 # stores are credential material by exact
+                 # name; guides beside them stay readable.
+                 "keeper.json", "roboform.json", "enpass.json",
+                 "keepass.json", "proton-pass.json",
+                 "ledger-live.json", "trezor-suite.json",
+                 "exodus-wallet.json", "electrum-wallet.json",
+                 "phantom-wallet.json", "solflare.json",
+                 "trust-wallet.json", "kraken-api.json",
+                 "gemini-api.json", "bank-of-america.json",
+                 "capital-one.json", "workday.json",
+                 "rippling.json", "jumpcloud.json",
+                 "cyberark.json", "oracle-cloud.json",
+                 "snowflake-key.json", "databricks-token.json",
+                 "mfa-codes.txt", "session-token.json",
+                 "refresh-token.json", "database-url.txt",
+                 "connection-string.txt", "pgp-key.asc",
+                 "gpg-key.asc",
+                 # RAQ judge: bank/fintech/cloud-token/
+                 # accounting/HR stores and key/code/card/
+                 # identity stores are credential material
+                 # by exact name; guides stay readable.
+                 "chase.json", "wells-fargo.json",
+                 "revolut.json", "cloudflare-token.json",
+                 "digitalocean-token.json", "linode-token.json",
+                 "vultr-api.json", "hetzner-token.json",
+                 "namecheap.json", "godaddy.json",
+                 "quickbooks.json", "xero.json", "adp.json",
+                 "gusto.json", "mercury-bank.json", "brex.json",
+                 "ramp.json", "payoneer.json", "venmo.json",
+                 "cash-app.json", "zerodha.json", "groww.json",
+                 "coindcx.json", "ssh-keys.json",
+                 "signing-keys.json", "csrf-token.json",
+                 "session-cookie.json", "otp-codes.txt",
+                 "card-number.json", "cvv.json",
+                 "swift-code.json", "routing-number.json",
+                 "account-number.json", "policy-number.json",
+                 "health-insurance.json", "wallet-seed.txt") or \
         (name.startswith("pulumi.") and
          name.endswith((".yaml", ".yml")) and
          name not in ("pulumi.yaml", "pulumi.yml")) or \

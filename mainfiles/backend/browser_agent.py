@@ -565,6 +565,11 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # tint/coupon readable).
     "recovery", "biometric", "diagnosis", "prescription",
     "imei", "salary",
+    # RAQ-C: voter/vin/nino/medicare/medical/imsi/esim fields
+    # showed their values (segment match keeps destination/
+    # tint/coupon readable).
+    "voter", "vin", "nino", "medicare", "medical", "imsi",
+    "esim",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -641,7 +646,9 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAN-C: device/pairing/puk/branch codes.
                 "device", "pairing", "puk", "branch",
                 # RAO-C: unlock/activation/esim/sim codes.
-                "unlock", "activation", "esim", "sim"}:
+                "unlock", "activation", "esim", "sim",
+                # RAQ-C: redeem codes, the gift/voucher twin.
+                "redeem"}:
             return True
         # RAN-C: backup/key phrase twins of seed/recovery phrase.
         if "phrase" in segments and set(segments) & {
@@ -670,7 +677,52 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"bank", "balance"} <= set(segments)
                 or {"credit", "score"} <= set(segments)
                 or {"home", "address"} <= set(segments)
-                or {"precise", "location"} <= set(segments)):
+                or {"precise", "location"} <= set(segments)
+                # RAQ-C: pair-shaped identity/financial
+                # fields whose halves are ordinary alone
+                # (#chassis-number, #serial-number,
+                # #health-insurance, #tax-number, #vat-id,
+                # #saml-assertion, #vehicle-registration,
+                # #insurance-/policy-number, #voter-/ration-/
+                # health-/insurance-card, #health-id,
+                # #national-id, #sim-number, #device-serial,
+                # #engine-number, #license-plate,
+                # #driving-licence, #mac-address).
+                or {"chassis", "number"} <= set(segments)
+                or {"serial", "number"} <= set(segments)
+                or {"serial", "no"} <= set(segments)
+                or {"health", "insurance"} <= set(segments)
+                or {"tax", "number"} <= set(segments)
+                or {"vat", "id"} <= set(segments)
+                or {"vat", "number"} <= set(segments)
+                or {"saml", "assertion"} <= set(segments)
+                or {"saml", "response"} <= set(segments)
+                or {"vehicle", "registration"}
+                <= set(segments)
+                or {"insurance", "number"} <= set(segments)
+                or {"insurance", "no"} <= set(segments)
+                or {"policy", "number"} <= set(segments)
+                or {"policy", "no"} <= set(segments)
+                or {"voter", "card"} <= set(segments)
+                or {"ration", "card"} <= set(segments)
+                or {"health", "card"} <= set(segments)
+                or {"insurance", "card"} <= set(segments)
+                or {"health", "id"} <= set(segments)
+                or {"national", "id"} <= set(segments)
+                or {"sim", "number"} <= set(segments)
+                or {"sim", "no"} <= set(segments)
+                or {"device", "serial"} <= set(segments)
+                or {"engine", "number"} <= set(segments)
+                or {"license", "plate"} <= set(segments)
+                or {"licence", "plate"} <= set(segments)
+                or {"driving", "licence"} <= set(segments)
+                or {"driving", "license"} <= set(segments)
+                or {"mac", "address"} <= set(segments)
+                # RAQ judge: licence/license number identity.
+                or {"license", "number"} <= set(segments)
+                or {"licence", "number"} <= set(segments)
+                or {"license", "no"} <= set(segments)
+                or {"licence", "no"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -803,7 +855,11 @@ def consequential_action(action: dict) -> dict | None:
                        # Order history.
                        "policy",
                        # RAP-A: Credit score reads.
-                       "score"}
+                       "score",
+                       # RAQ-A: Share price / Refund status read.
+                       "price", "status",
+                       # RAQ judge: Credit report reads.
+                       "report"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -836,11 +892,23 @@ def consequential_action(action: dict) -> dict | None:
                                        # RAO-A: Property list
                                        # reads; List property
                                        # (verb first) asks.
-                                       "property"):
+                                       "property",
+                                       # RAQ-A: Share price and
+                                       # the other noun views read.
+                                       "share", "patient", "tax",
+                                       "payroll", "employee",
+                                       "application",
+                                       "certificate"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
                        "offer", "bid", "wire", "refund",
-                       "invoice", "list"}
+                       "invoice", "list",
+                       # RAQ-A: Share price is a view, not
+                       # the share verb.
+                       "share",
+                       # RAQ judge: Credit report is a view,
+                       # not the report verb.
+                       "report"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -874,7 +942,9 @@ def consequential_action(action: dict) -> dict | None:
                          # ends a paid thing likewise.
                          "policy", "hotel",
                          # RAP-A: cancelling a flight likewise.
-                         "flight"}
+                         "flight",
+                         # RAQ-A: cancelling surgery likewise.
+                         "surgery"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -1489,7 +1559,62 @@ def consequential_action(action: dict) -> dict | None:
                 ({"close", "issue"}, "form"),
                 ({"generate", "token"}, "form"),
                 ({"branch", "protection"}, "form"),
-                ({"revert", "commit"}, "form")):
+                ({"revert", "commit"}, "form"),
+                # RAQ-A: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"prescribe", "medicine"}, "form"),
+                ({"register", "birth"}, "form"),
+                ({"declare", "dividend"}, "purchase"),
+                ({"appoint", "director"}, "form"),
+                ({"recall", "product"}, "form"),
+                ({"payout", "seller"}, "purchase"),
+                ({"enrol", "child"}, "form"),
+                ({"enroll", "child"}, "form"),
+                ({"award", "degree"}, "form"),
+                ({"offer", "admission"}, "form"),
+                ({"register", "deed"}, "form"),
+                ({"auction", "property"}, "purchase"),
+                # RAQ judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"ship", "package"}, "form"),
+                ({"run", "ad"}, "purchase"),
+                ({"pause", "campaign"}, "form"),
+                ({"allow", "location"}, "form"),
+                ({"allow", "microphone"}, "form"),
+                ({"turn", "notifications"}, "form"),
+                ({"leave", "meeting"}, "form"),
+                ({"present", "screen"}, "form"),
+                ({"lock", "meeting"}, "form"),
+                ({"enable", "waiting", "room"}, "form"),
+                ({"apply", "passport"}, "form"),
+                ({"create", "poll"}, "form"),
+                ({"close", "poll"}, "form"),
+                ({"mark", "sold"}, "form"),
+                ({"leave", "review"}, "form"),
+                ({"moderate", "content"}, "form"),
+                ({"update", "card"}, "purchase"),
+                ({"verify", "degree"}, "form"),
+                ({"issue", "transcript"}, "form"),
+                ({"clock", "in"}, "form"),
+                ({"clock", "out"}, "form"),
+                ({"issue", "offer", "letter"}, "form"),
+                ({"select", "seat"}, "purchase"),
+                ({"add", "meal"}, "purchase"),
+                ({"return", "car"}, "form"),
+                ({"assign", "driver"}, "form"),
+                ({"change", "nameserver"}, "form"),
+                ({"add", "webhook"}, "form"),
+                ({"tag", "release"}, "form"),
+                ({"serve", "notice"}, "form"),
+                ({"file", "lawsuit"}, "form"),
+                ({"post", "bail"}, "purchase"),
+                ({"impound", "vehicle"}, "form"),
+                ({"demonetize", "channel"}, "form"),
+                ({"age", "restrict"}, "form"),
+                ({"set", "limit"}, "form"),
+                ({"raise", "limit"}, "form"),
+                ({"enable", "2fa"}, "form"),
+                ({"disable", "2fa"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

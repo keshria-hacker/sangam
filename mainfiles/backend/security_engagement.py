@@ -313,12 +313,26 @@ def fix_verification_record(*, before_validated: int,
         text = path.strip().strip("\"'`").strip()
         # RAL-C: angle-bracketed, parenthesised and
         # markdown-linked pastes name the same file.
-        markdown = re.fullmatch(r"\[[^\]]*\]\(([^)]+)\)", text)
+        # RAQ-C: image markdown and markdown with a title
+        # name the same file too.
+        markdown = re.fullmatch(
+            r"!?\[[^\]]*\]\(<?([^<>\s]+)>?"
+            r"(?:\s+[\"'][^\"']*[\"'])?\)", text)
         if markdown:
             text = markdown.group(1).strip()
         if len(text) > 2 and text[0] in "<(" \
                 and text[-1] in ">)":
             text = text[1:-1].strip()
+        # RAQ-C: «…»/“…”/‘…’ quote wraps and ||…||/==…==
+        # wraps name the same file too.
+        for left, right in (("«", "»"), ("“", "”"),
+                            ("‘", "’"), ("||", "||"),
+                            ("==", "==")):
+            if len(text) > len(left) + len(right) \
+                    and text.startswith(left) \
+                    and text.endswith(right):
+                text = text[len(left):-len(right)].strip()
+                break
         # RAN-C: [ ]/{ } and ** wraps name the same file too.
         # RAO-C: single */_/~ and ~~ emphasis wraps, and an
         # unmatched opening bracket from a paste, likewise.
@@ -348,15 +362,30 @@ def fix_verification_record(*, before_validated: int,
         from urllib.parse import unquote
 
         text = unquote(text.split("#", 1)[0].split("?", 1)[0])
+        # RAQ-C: line words first, so a combined spelling
+        # ("src/app.py:10-20 (line 10)") sheds both suffixes;
+        # "lines 10 to 20", "line: 10" and "[line 10]" are
+        # where, not which, like "(line 10)".
+        text = re.sub(
+            r"\s*[\(\[]?\s*,?\s*lines?\s*:?\s*\d+"
+            r"(?:\s*(?:-|–|—|,|to)\s*\d+)?[\)\]]?$",
+            "", text, flags=re.IGNORECASE)
+        # RAQ judge: "lines 10-20 in src/app.py" and the
+        # @L10 editor suffix are where, not which.
+        text = re.sub(
+            r"^lines?\s*:?\s*\d+"
+            r"(?:\s*(?:-|–|—|,|to)\s*\d+)?\s+in\s+",
+            "", text, flags=re.IGNORECASE)
+        text = re.sub(r"@L\d+(?:-L?\d+)?$", "", text,
+                      flags=re.IGNORECASE)
         # RAO-C: a :10-20 line range is where, not which,
         # like the :42[:7] suffix. RAP-C: the comma spelling
-        # :10,20 likewise.
-        text = re.sub(r":\d+(?:[-,]\d+)?(?::\d+)?$", "", text)
-        # RAO judge: "src/app.py (line 10)" / "src/app.py,
-        # line 10" — the line words are where, not which.
+        # :10,20 likewise. RAQ-C: :L10, :10,20,30,
+        # :10-20,30-40, an en-dash range, :10..20 and a
+        # trailing colon after the range likewise.
         text = re.sub(
-            r"\s*\(?\s*,?\s*lines?\s+\d+(?:-\d+)?\)?$",
-            "", text, flags=re.IGNORECASE)
+            r":L?\d+(?:\s*(?:[-–—,]|\.\.)\s*L?\d+)*"
+            r"(?::\d+)?\s*:?$", "", text, flags=re.IGNORECASE)
         # RAL judge: trailing colon / unmatched paren too.
         text = text.rstrip(".,;:!)]}")
         cleaned = posixpath.normpath(unicodedata.normalize(
@@ -430,6 +459,16 @@ def fix_verification_record(*, before_validated: int,
     if unchecked and verdict in ("partly-fixed", "still-present"):
         summary += (f" {', '.join(unchecked)} was not "
                     "re-checked either.")
+    if not checked and known_files and verdict in (
+            "verified-fixed", "partly-fixed", "still-present"):
+        # RAQ-C: no filename named keeps the counts verdict,
+        # but the summary must not imply every baseline file
+        # was re-checked — it cannot say which of them this
+        # paste came from.
+        summary += (
+            " No filename was named for this check, so it "
+            "does not say which of "
+            f"{', '.join(sorted(known_files))} it checked.")
     if after_unvalidated:
         # RAH-C: unconfirmed candidates still showing were
         # silently dropped from the summary — "none confirmed"

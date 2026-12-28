@@ -100,7 +100,10 @@ _STATUS_WORDS = {"planned": "planned", "active": "being worked on",
 
 
 def _clean_status(value: str, allowed, words, label: str) -> str:
-    status = " ".join(value.strip().lower().split())
+    # RAQ-E: "in-progress"/"in-review"/"to-do" refused while
+    # "in progress"/"in_progress" worked — same choice.
+    status = " ".join(
+        value.strip().lower().replace("-", " ").split())
     status = words.get(status, status)
     if status not in allowed:
         choices = ", ".join(_STATUS_WORDS[s] for s in allowed)
@@ -205,7 +208,9 @@ def _clean_parent(value: str | None, label: str) -> str | None:
             status_code=422,
             detail=f"Choose the larger {label} from the list, "
                    "or leave it empty — nothing was saved.")
-    return value or None
+    # RAQ-E: a real parent id with surrounding spaces 404'd
+    # as a deleted goal/task.
+    return value.strip() if value else None
 
 
 @router.post("/goals", status_code=201)

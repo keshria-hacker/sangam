@@ -71,7 +71,11 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     # RAG judge: (key) / [key] / *key* chat wrapping.
                     "(": ")", "[": "]", "*": "*",
                     # RAO-B: guillemet / CJK bracket wrapping.
-                    "«": "»", "【": "】"}
+                    "«": "»", "【": "】",
+                    # RAQ-B: CJK corner brackets.
+                    "「": "」", "『": "』", "〈": "〉",
+                    # RAQ judge: brace wrapping.
+                    "{": "}"}
 # An env/JSON assignment a beginner copies from setup instructions:
 # OPENAI_API_KEY=…, export …="…", "api_key": "…". The name must
 # signal a secret (KEY/TOKEN/SECRET) so a bare key containing '='
@@ -136,7 +140,7 @@ def clean_pasted_api_key(raw: Any) -> str:
     if table:
         text = table.group(1).strip()
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                  r"|[-*+•·→➜>]|\d+[.)]"
+                  r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
                   "", text)
     text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
@@ -150,7 +154,10 @@ def clean_pasted_api_key(raw: Any) -> str:
         # RAP-B: "Paste/Use this key: …", semicolon/arrow labels.
         r"^(?:(?:your|my)\s+|(?:paste|use)\s+this\s+)?"
         r"(?:api\s+key|secret\s+key|access\s+key"
-        r"|access\s+token|key|token|secret)"
+        # RAQ-B: "OpenAI key:"/"provider key:"/"auth token is"
+        # labels copied from a note are the same shape.
+        r"|access\s+token|auth\s+token|[a-z]+\s+key"
+        r"|key|token|secret)"
         r"\s*(?:is\s*:?\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)",
         "", text, flags=re.IGNORECASE)
@@ -215,7 +222,7 @@ def clean_pasted_api_key(raw: Any) -> str:
         text = _KEY_HEADER.sub("", text)
         # RAK-B: a sentence full stop glued on ("API key: ….")
         # is wrapping; provider keys never end with one.
-        text = text.rstrip(",;.!…。").strip()
+        text = text.rstrip(",;.!?…。").strip()
         # RAK judge: a closing bracket glued on ("(key)" copied
         # without its opening, or a sentence bracket) is
         # wrapping; provider keys never end with one.
@@ -223,11 +230,10 @@ def clean_pasted_api_key(raw: Any) -> str:
             text = text[:-1].rstrip(",;.!…。").strip()
         # RAG-B: markdown bold from a chat message, and the
         # angle brackets of a filled-in <your-key> placeholder.
-        if len(text) >= 4 and text.startswith("**") \
-                and text.endswith("**"):
-            text = text[2:-2].strip()
-        elif len(text) >= 4 and text.startswith("__") \
-                and text.endswith("__"):
+        # RAQ-B: strikethrough/spoiler/highlight wrapping.
+        if len(text) >= 4 and text[:2] in ("**", "__", "~~",
+                                           "||", "==") \
+                and text.endswith(text[:2]):
             text = text[2:-2].strip()
         elif len(text) >= 2 and text[0] == "<" and text[-1] == ">":
             text = text[1:-1].strip()

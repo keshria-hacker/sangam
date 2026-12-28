@@ -245,7 +245,10 @@ def normalise_account_payload(payload: dict, *,
                 f"That {label} is too long — keep it to "
                 f"{limit} characters or fewer, so nothing "
                 "was saved.")
-        return raw
+        # RAQ-E: label/username kept surrounding spaces, so
+        # the saved login was not the one typed and then
+        # failed. Store them plainly, like the address/host.
+        return raw.strip()
     email_address = _check_address(
         payload.get("email_address", cur.email_address if cur else ""),
         "account")
@@ -1252,17 +1255,36 @@ def _check_draft_attachments(values: Any) -> list[dict]:
     for item in values:
         if not isinstance(item, dict):
             raise EmailError("Each attachment must be an object")
+        # RAQ-E: an unknown attachment key was silently
+        # dropped, a "name" instead of "filename" silently
+        # became "attachment", a text "size" was silently
+        # ignored and a path-shaped name ("../evil.txt")
+        # saved as-is. Refuse plainly, save/send nothing.
+        if set(item) - {"filename", "content_type", "size",
+                        "content_b64"}:
+            raise EmailError(
+                "That extra attachment detail is not accepted "
+                "here — attach the file again. Nothing was "
+                "saved or sent.")
+        if "size" in item and item["size"] is not None and (
+                isinstance(item["size"], bool)
+                or not isinstance(item["size"], int)):
+            raise EmailError(
+                "That attachment size could not be read — "
+                "attach the file again. Nothing was saved "
+                "or sent.")
         # RAD-E: a list filename was stringified ("['x.pdf']")
         # and a long one silently cut — the sent file then had
         # a name the person never gave. Refuse at save time;
         # stored legacy rows keep the send-time cleaning.
         filename = item.get("filename")
-        if filename is not None and (
+        if filename is None or (
                 not isinstance(filename, str) or len(filename) > 300
                 # RAF-E: a blank name silently became
                 # "attachment" — the sent file then had a name
                 # the person never gave.
-                or not _clean_header_text(filename, 300)):
+                or not _clean_header_text(filename, 300)
+                or "/" in filename or "\\" in filename):
             raise EmailError(
                 "That attachment name could not be read — rename "
                 "the file to 300 characters or fewer and attach "

@@ -76,9 +76,11 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     # RAP judge: "(Base URL: http://…)" and a bullet/numbered
     # label line ("• Base URL: …", "1. Base URL: …") are the
     # same paste shape; the scheme check still runs below.
+    # RAQ-B: "(addr)." / "[addr]," sentence wrapping.
+    ep = re.sub(r"([)\]])[.,;]+$", r"\1", ep)
     if len(ep) >= 2 and ep[0] == "(" and ep[-1] == ")":
         ep = ep[1:-1].strip()
-    ep = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+"
+    ep = re.sub(r"^(?:[-*+•·→➜>▶⇒»›◦▪]|\d+[.)])\s+"
                 r"(?=(?:url|uri|address|base\s+url|server|"
                 r"ollama|api\s+endpoint|api\s+address|endpoint|"
                 r"host|gateway|server\s+address|"
@@ -128,9 +130,9 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     ep = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                 r"\1 ", ep, flags=re.DOTALL)
     ep = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                r"|[-*+•·→➜>]|\d+[.)]"
+                r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
                 r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+"
-                r"(?=[\"'`*(\[«【]?https?://)", "", ep)
+                r"(?=[\"'`*(\[«【「『〈~|=]?https?://)", "", ep)
     ep = re.sub(r"^(?:your\s+gateway\s+is\s+"
                 # RAP-B: "My server is …" / "Server address
                 # is …" sentences, "Gateway URL:" / "API
@@ -144,8 +146,14 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 r"|(?:url|uri|address|base\s+url|server|ollama"
                 r"|api\s+endpoint|api\s+address|endpoint|host"
                 r"|gateway(?:\s+(?:address|url))?|server\s+address"
-                r"|use\s+this\s+address)"
-                r"\s*(?:\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
+                # RAQ-B: "server url:"/"link:"/"api base:"/
+                # "endpoint is"/"gateway is" labels too; a real
+                # http(s) address must still follow.
+                r"|server\s+url|api\s+link|link|api\s+base|base"
+                # RAQ judge: "api url:"/"endpoint url:" labels.
+                r"|api\s+url|endpoint\s+url"
+                r"|openai\s+base\s+url|use\s+this\s+address)"
+                r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
     ep = re.sub(r"^(?:url|uri)\s*=\s*(?=[\"']?https?://)",
@@ -154,29 +162,34 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     for _ in range(4):
         before = ep
         ep = ep.strip().strip('"\'`').strip()
-        if len(ep) >= 4 and ep.startswith("**") and ep.endswith("**"):
-            ep = ep[2:-2].strip()
-        elif len(ep) >= 4 and ep.startswith("__") \
-                and ep.endswith("__"):
+        # RAQ-B: strikethrough/spoiler/highlight wrapping.
+        if len(ep) >= 4 and ep[:2] in ("**", "__", "~~", "||",
+                                       "==") \
+                and ep.endswith(ep[:2]):
             ep = ep[2:-2].strip()
         elif len(ep) >= 2 and ep[0] == "<" and ep[-1] == ">":
             ep = ep[1:-1].strip()
         # RAG judge: (addr) / [addr] / *addr* chat wrapping.
         elif len(ep) >= 2 and (ep[0], ep[-1]) in (
                 ("(", ")"), ("[", "]"), ("*", "*"),
-                ("«", "»"), ("【", "】")):
+                ("«", "»"), ("【", "】"),
+                # RAQ-B: CJK brackets, smart quotes.
+                ("「", "」"), ("『", "』"), ("〈", "〉"),
+                ("\u201c", "\u201d"), ("\u2018", "\u2019"),
+                # RAQ judge: brace wrapping.
+                ("{", "}")):
             ep = ep[1:-1].strip()
         if ep == before:
             break
     # RAG judge: a sentence full stop / comma glued to the
     # copied address is wrapping, not part of the path.
     if "://" in ep:
-        ep = ep.rstrip(".,;…。")
+        ep = ep.rstrip(".,;!…。")
         # RAI judge: a sentence closing bracket glued to the
         # copied address (…/v1) in a chat message) is wrapping
         # when no opening bracket balances it.
         while ep.endswith(")") and ep.count(")") > ep.count("("):
-            ep = ep[:-1].rstrip(".,;…。")
+            ep = ep[:-1].rstrip(".,;!…。")
     # RAI-B: a query/fragment copied with the address
     # (…/chat/completions?api-version=…, …/v1#frag) is not part
     # of the base address — Sangam appends /models itself, so

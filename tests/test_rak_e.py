@@ -350,8 +350,11 @@ def test_lists_state_totals_and_limits_refuse_plainly(
                 "/api/night/suggestions?lookback_days=0"):
         r = client.get(url, headers=h)
         assert r.status_code == 422, (url, r.text)
+        # RAQ-E re-pin: RAM judge gave the negative calendar
+        # page its own plain wording.
         assert ("at least 1" in r.json()["detail"]
-                or "between 1 and 50" in r.json()["detail"]), (url, r.text)
+                or "between 1 and 50" in r.json()["detail"]
+                or "does not exist" in r.json()["detail"]), (url, r.text)
 
 
 def test_invariants_still_hold(tmp_path, monkeypatch):
