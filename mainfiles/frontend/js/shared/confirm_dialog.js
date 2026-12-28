@@ -28,8 +28,17 @@ import {
 import { lockBodyScroll, unlockBodyScroll } from './utils.js';
 
 let confirmNumber = 0;
+// RAZ-D: confirms were guarded per caller only, so a second
+// path (Back, a tab, another button) stacked a second modal
+// over the first and the two decisions raced. One confirm at
+// a time: a second ask while one is open answers cancel, so
+// the first decision stands alone and nothing is discarded,
+// deleted or sent by the stacked ask.
+let confirmOpen = false;
 
 export function showConfirmDialog({ title, message, confirmLabel = 'Delete', cancelLabel = 'Cancel', danger = true }, openerHint = null) {
+  if (confirmOpen) return Promise.resolve(false);
+  confirmOpen = true;
   // FIX37-C: the opener may already be disabled (double-click
   // guard), which drops focus to <body>; the eager shim captured
   // the last focused control at call time and passes it here.
@@ -71,6 +80,7 @@ export function showConfirmDialog({ title, message, confirmLabel = 'Delete', can
     const close = (value) => {
       if (settled) return;
       settled = true;
+      confirmOpen = false;
       popOverlayHistory(backClose);
       releaseTrap();
       overlay.remove();

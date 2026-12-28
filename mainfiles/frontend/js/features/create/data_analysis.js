@@ -384,7 +384,10 @@ export async function renderDataSection(container) {
           }
           // RAU-D: a 200 HTML/JSON error page (ended sign-in
           // behind a proxy) saved as the report/CSV itself.
-          if (blob.type.startsWith('text/html')
+          // RAZ-D: a type-less error body too (plain text is
+          // the genuine report/CSV file, so it stays whole).
+          if (blob.type === ''
+              || blob.type.startsWith('text/html')
               || blob.type.startsWith('application/json')
               || blob.type.startsWith('application/problem+json')
               || blob.type.startsWith('application/problem+xml')

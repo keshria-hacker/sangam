@@ -581,12 +581,20 @@ export async function renderDiagramsSection(bodyEl) {
     if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); markInvalid(savedSel); return; }
     // RAS judge: snapshot before the confirm — edits made
     // while deciding were discarded by the open (poster twin).
+    // RAZ-D: the name and the saved pick snapshot too — a
+    // name typed or a different pick made while deciding or
+    // fetching was discarded unnamed when the earlier pick
+    // opened over it.
     const before = editor.value;
+    const nameSnapshot = nameInput.value;
+    const pickSnapshot = savedSel.value;
     // RAU-D: guard before the confirm — a double-click
     // opened two confirms (poster RAT-D twin).
     setOpBusy(true);
     if (!(await confirmReplace())) { setOpBusy(false); return; }
-    if (editor.value !== before) {
+    if (editor.value !== before
+        || nameInput.value !== nameSnapshot
+        || savedSel.value !== pickSnapshot) {
       setOpBusy(false);
       showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the saved diagram was not opened. Your newer words are kept.' });
       return;
@@ -595,6 +603,11 @@ export async function renderDiagramsSection(bodyEl) {
     try {
       const data = await (await apiGet(`/artifacts/${encodeURIComponent(id)}`)).json();
       if (!bodyEl.isConnected) return;
+      if (nameInput.value !== nameSnapshot
+          || savedSel.value !== pickSnapshot) {
+        showToast({ type: 'info', message: 'Your diagram name or pick changed while that saved diagram was opening, so it was not opened. Your newer name and pick are kept.' });
+        return;
+      }
       if (editor.value !== before) {
         // RAY-D: snapshot for this confirm too — words typed
         // while deciding it were discarded unnamed (AX twin).
@@ -606,7 +619,9 @@ export async function renderDiagramsSection(bodyEl) {
           danger: false,
         });
         if (!approved) return;
-        if (editor.value !== decidingSnapshot) {
+        if (editor.value !== decidingSnapshot
+            || nameInput.value !== nameSnapshot
+            || savedSel.value !== pickSnapshot) {
           showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the saved diagram was not opened. Your newer words are kept.' });
           return;
         }
@@ -865,6 +880,10 @@ export async function renderDiagramsSection(bodyEl) {
       }
       // RAV-D: a 200 HTML/JSON error page (ended sign-in
       // behind a proxy) saved under this file name.
+      // RAZ-D: image/svg+xml is the genuine standalone SVG
+      // — the +xml guard refused every SVG export whole;
+      // and a text/plain or type-less error body saved as
+      // the PNG/SVG beside it.
       if (blob.type.startsWith('text/html')
           || blob.type.startsWith('application/json')
           || blob.type.startsWith('application/problem+json')
@@ -872,9 +891,15 @@ export async function renderDiagramsSection(bodyEl) {
           || blob.type.startsWith('application/xhtml+xml')
           || blob.type.startsWith('application/xml')
           || blob.type.startsWith('text/xml')
+          || blob.type.startsWith('text/plain')
+          || blob.type === ''
               || blob.type.startsWith('text/json')  // RAX judge +json/+xml suffix error pages
               || /\+json(;|$)/.test(blob.type)
-              || /\+xml(;|$)/.test(blob.type)) {
+              || (/\+xml(;|$)/.test(blob.type)
+                && !(kind === 'svg'
+                  && blob.type.startsWith('image/svg+xml')))
+              || (kind !== 'svg'
+                && blob.type.startsWith('image/svg+xml'))) {
         throw new Error('The export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
       }
       download(exportedName, blob);
