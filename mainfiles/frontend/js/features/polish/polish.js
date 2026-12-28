@@ -795,6 +795,12 @@ export async function renderPodcastSection(container) {
           'The audio came back empty, so nothing was rendered. '
           + 'Try rendering again.');
       }
+      // RAV-D: a 200 error page became the player/download.
+      if (blob.type.startsWith('text/html')
+          || blob.type.startsWith('application/json')) {
+        throw new Error(
+          'The audio came back as an error page, so nothing was rendered. Sign in again, then retry.');
+      }
       const url = URL.createObjectURL(blob);
       const audio = document.createElement('audio');
       audio.controls = true;

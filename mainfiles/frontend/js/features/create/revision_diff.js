@@ -305,6 +305,12 @@ export function wireChangeReview(panel, artifact, { onUseDraft, onClose } = {}) 
       if (blob.size === 0) {
         throw new Error('The Word file came back empty, so nothing was saved to your device. Try again.');
       }
+      // RAV-D: a 200 HTML/JSON error page (ended sign-in
+      // behind a proxy) saved under this file name.
+      if (blob.type.startsWith('text/html')
+          || blob.type.startsWith('application/json')) {
+        throw new Error('The Word file came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+      }
       const disposition = res.headers.get('Content-Disposition') || '';
       const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '';
       let decoded = '';

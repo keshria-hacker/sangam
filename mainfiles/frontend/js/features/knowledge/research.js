@@ -588,6 +588,11 @@ export async function renderResearchWorkspace(body) {
             if (blob.size === 0) {
               throw new Error('The export came back empty. Try again.');
             }
+            // RAV-D: a 200 error page saved as the Word/PDF.
+            if (blob.type.startsWith('text/html')
+                || blob.type.startsWith('application/json')) {
+              throw new Error('The export came back as an error page. Sign in again, then retry.');
+            }
             const disposition = res.headers.get('Content-Disposition') || '';
             const name = decodeURIComponent(
               disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1] || '')
@@ -864,12 +869,30 @@ export async function renderResearchWorkspace(body) {
   jobs.addEventListener('change', async () => {
     const id = jobs.value;
     if (planDirty && id !== displayedJobId) {
-      const approved = await showConfirmDialog({
-        title: 'Discard your plan edits?',
-        message: 'The searches, notes and skips you typed in the plan have not been approved yet.',
-        confirmLabel: 'Discard plan edits',
-      });
-      if (!approved) { jobs.value = displayedJobId; return; }
+      // RAV-D: guard before the confirm — a second pick
+      // while deciding opened a second confirm and the
+      // first answer loaded over it; plan words typed
+      // while deciding were discarded unnamed.
+      const planBefore = activePlanDraftKey
+        ? JSON.stringify(readExtraDraft(activePlanDraftKey)) : '';
+      jobs.disabled = true;
+      let approved;
+      try {
+        approved = await showConfirmDialog({
+          title: 'Discard your plan edits?',
+          message: 'The searches, notes and skips you typed in the plan have not been approved yet.',
+          confirmLabel: 'Discard plan edits',
+        });
+      } finally { jobs.disabled = false; }
+      const planNow = activePlanDraftKey
+        ? JSON.stringify(readExtraDraft(activePlanDraftKey)) : '';
+      if (!approved || planNow !== planBefore) {
+        jobs.value = displayedJobId;
+        if (approved) {
+          status.textContent = 'Your plan changed while you were deciding, so it was kept.';
+        }
+        return;
+      }
       planDirty = false;
       if (activePlanDraftKey) saveExtraDraft(activePlanDraftKey, null);
     }
@@ -1069,6 +1092,7 @@ export async function renderResearchWorkspace(body) {
     card.addEventListener('change', syncLabel);
     syncLabel();
     let deciding = false;
+    let planCloseConfirmOpen = false; // RAV-D: double Back, two confirms
     const decide = async (decision) => {
       const expectedProvider = recipient.read();
       if (decision === 'approve' && !expectedProvider) {
@@ -1184,7 +1208,7 @@ export async function renderResearchWorkspace(body) {
       visible: () => editorVisible(card),
       close: async (closer) => {
         const rearm = () => pushOverlayHistory(closer);
-        if (deciding) {
+        if (deciding || planCloseConfirmOpen) {
           cardStatus.textContent = 'Wait for that decision to finish, then go back.';
           rearm();
           return;
@@ -1192,11 +1216,15 @@ export async function renderResearchWorkspace(body) {
         if (isChanged()) {
           const before = JSON.stringify(rows.map(
             (r) => [r.text.value, r.comment.value, r.skip.checked]));
-          const approved = await showConfirmDialog({
-            title: 'Discard your plan edits?',
-            message: 'The searches, notes and skips you typed in the plan have not been approved yet.',
-            confirmLabel: 'Discard plan edits',
-          });
+          planCloseConfirmOpen = true;
+          let approved;
+          try {
+            approved = await showConfirmDialog({
+              title: 'Discard your plan edits?',
+              message: 'The searches, notes and skips you typed in the plan have not been approved yet.',
+              confirmLabel: 'Discard plan edits',
+            });
+          } finally { planCloseConfirmOpen = false; }
           const now = JSON.stringify(rows.map(
             (r) => [r.text.value, r.comment.value, r.skip.checked]));
           if (!approved || now !== before) {

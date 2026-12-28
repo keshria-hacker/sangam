@@ -856,6 +856,12 @@ export async function renderDiagramsSection(bodyEl) {
       if (blob.size === 0) {
         throw new Error('The export came back empty, so nothing was downloaded. Try again.');
       }
+      // RAV-D: a 200 HTML/JSON error page (ended sign-in
+      // behind a proxy) saved under this file name.
+      if (blob.type.startsWith('text/html')
+          || blob.type.startsWith('application/json')) {
+        throw new Error('The export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+      }
       download(exportedName, blob);
       // RAO-D: a name typed while exporting was unnamed, so
       // the file silently held the earlier name.
