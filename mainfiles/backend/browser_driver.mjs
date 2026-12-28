@@ -521,6 +521,23 @@ const TRACKER_HOST_SUFFIXES = [
   'custora.com', 'liveintent.com', 'exelator.com',
   'mediametrix.com', 'bizographics.com', 'adadvisor.net',
   'invitemedia.com', 'eyeota.com', 'neustar.biz',
+  // RAX-C: more well-known tracker/ad subresource hosts
+  // that still loaded (content CDNs stay loadable).
+  'adzerk.net', 'adsymptotic.com', 'adthrive.com',
+  'adtelligent.com', 'appier.net', 'bidr.io',
+  'btloader.com', 'clicktale.net', 'districtm.io',
+  'emxdgt.com', 'fluct.jp', 'getsitecontrol.com',
+  'innity.com', 'intentiq.com', 'justpremium.com',
+  'lytics.io', 'marfeel.com', 'nativo.com',
+  'netseer.com', 'nuggad.net', 'openads.net',
+  'pixfuture.com', 'pulsepoint.com', 'rfihub.com',
+  'richaudience.com', 'simpli.fi',
+  'siteimproveanalytics.com', 'smaato.net',
+  'stickyadstv.com', 'telaria.com', 'tidaltv.com',
+  'turn.com', 'unrulymedia.com', 'vdopia.com',
+  'vidoomy.com', 'vizury.com', 'weborama.fr',
+  'xaxis.com', 'yieldlab.net', 'zedo.com',
+  'zemanta.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');
