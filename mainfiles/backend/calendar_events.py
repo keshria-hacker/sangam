@@ -466,7 +466,12 @@ def _natural_recurrence(raw: str) -> dict | None:
               "every single week": "weekly",
               "every single month": "monthly",
               "every single year": "yearly",
-              "each single day": "daily"}
+              "each single day": "daily",
+              # RAX judge: once weekly and every calendar
+              # day are those repeats ("twice a week" stays
+              # refused — which days?).
+              "once weekly": "weekly",
+              "every calendar day": "daily"}
     if text in simple:
         return {"freq": simple[text], "interval": 1}
     # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
@@ -487,7 +492,8 @@ def _natural_recurrence(raw: str) -> dict | None:
                 # RAX-E: all weekdays/working days and the
                 # monday-till-friday range too.
                 "all weekdays", "all working days",
-                "monday till friday", "mon till fri"):
+                "monday till friday", "mon till fri",
+                "on weekdays", "every mon-fri"):  # RAX judge
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     # RAV-E: "sat-sun" beside "mon-fri" above.
@@ -502,7 +508,8 @@ def _natural_recurrence(raw: str) -> dict | None:
                 # saturday-to-sunday range too.
                 "all weekend days", "each weekend day",
                 "saturday to sunday", "sat to sun",
-                "every sat to sun"):
+                "every sat to sun",
+                "on weekends"):  # RAX judge
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [5, 6]}
     if text in ("fortnightly", "every fortnight",

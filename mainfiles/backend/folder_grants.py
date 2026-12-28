@@ -103,7 +103,8 @@ _QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                 "»": "«", "›": "‹", "《": "》",  # RAW-B/judge
                 # RAX-B: tortoise/lenticular/heavy/math/prime.
                 "〔": "〕", "〖": "〗", "❝": "❞",
-                "⟨": "⟩", "〝": "〞"}
+                "⟨": "⟩", "〝": "〞", "〚": "〛", "〘": "〙",
+             "❮": "❯", "⟦": "⟧", "⟪": "⟫"}
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -240,7 +241,7 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"\s*[:=：;|]?\s*(.+)«$",
                    # RAX-B: fresh-wrap whole label + new labels;
                    # a full path must still follow.
-                   r"^[〔〖❝⟨〝](?:folder(?:\s+path)?|path"
+                   r"^[〔〖❝⟨〝〚〘❮⟦⟪](?:folder(?:\s+path)?|path"
                    r"|directory|dir|location|workspace"
                    r"|project\s+folder|chosen\s+folder"
                    r"|folder\s+location|documents"
@@ -252,7 +253,7 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|camera\s+folder|gallery\s+folder"
                    r"|whatsapp\s+folder|code\s+folder"
                    r"|app\s+folder|sangam\s+folder)"
-                   r"\s*[:=：;|]?\s*(.+?)[〕〗❞⟩〞]$",
+                   r"\s*[:=：;|]?\s*(.+?)[〕〗❞⟩〞〛〙❯⟧⟫]$",
                    r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
@@ -342,7 +343,11 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|college\s+folder|school\s+folder"
         r"|office\s+folder|study\s+folder"
         r"|camera\s+folder|gallery\s+folder"
-        r"|whatsapp\s+folder)"
+        r"|whatsapp\s+folder"
+        # RAX judge: video/picture/root folder, folder
+        # directory, storage path; full path must follow.
+        r"|video\s+folder|picture\s+folder|root\s+folder"
+        r"|folder\s+directory|storage\s+path)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
         r"|[-–—]\s+)(.+)$",
@@ -394,6 +399,7 @@ def clean_folder_path_input(raw: Any) -> str:
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"), ("‹", "›"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
+            ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
                                ("{", "}"),
                                # RAS judge: ~/path~ and */path*.
                                ("~", "~"), ("*", "*")):
@@ -425,6 +431,7 @@ def clean_folder_path_input(raw: Any) -> str:
                                      ("「", "」"), ("『", "』"),
                                      ("〈", "〉"), ("‹", "›"),
                                      ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
+            ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
                                      ("\u201e", "\u201c"),
                                      ("\u201a", "\u2018")):
                         if len(stripped) > len(op2) + len(cl2) \

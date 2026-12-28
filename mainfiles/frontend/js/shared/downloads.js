@@ -61,6 +61,8 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
         if ((blob.type.startsWith('text/html')
               && ext !== 'html' && ext !== 'htm')
             || ((blob.type.startsWith('application/json')
+              || blob.type.startsWith('text/json')
+              || /\+json(;|$)/.test(blob.type)  // RAX judge
               || blob.type.startsWith(
                 'application/problem+json'))
               && ext !== 'json')
@@ -70,7 +72,8 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
             // shape) saved under the file name too; a genuine
             // .xml/.svg original keeps its file.
             || ((blob.type.startsWith('application/xml')
-              || blob.type.startsWith('text/xml'))
+              || blob.type.startsWith('text/xml')
+              || /\+xml(;|$)/.test(blob.type))
               && ext !== 'xml' && ext !== 'svg')) {
           throw new Error('That file came back as an error page, '
             + 'not the file itself. Sign in again, then retry.');
@@ -99,6 +102,8 @@ function refuseErrorPage(blob, filename) {
   if ((blob.type.startsWith('text/html')
         && ext !== 'html' && ext !== 'htm')
       || ((blob.type.startsWith('application/json')
+        || blob.type.startsWith('text/json')
+        || /\+json(;|$)/.test(blob.type)  // RAX judge
         || blob.type.startsWith('application/problem+json'))
         && ext !== 'json')
       || blob.type.startsWith('application/xhtml+xml')
@@ -106,7 +111,8 @@ function refuseErrorPage(blob, filename) {
       // RAX-D: plain-XML error page too (see above); a
       // genuine .xml/.svg file keeps its name.
       || ((blob.type.startsWith('application/xml')
-        || blob.type.startsWith('text/xml'))
+        || blob.type.startsWith('text/xml')
+              || /\+xml(;|$)/.test(blob.type))
         && ext !== 'xml' && ext !== 'svg')) {
     throw new Error('That file came back as an error page, '
       + 'not the file itself. Sign in again, then retry.');

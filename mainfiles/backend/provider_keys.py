@@ -84,7 +84,8 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     "{": "}",
                     # RAX-B: tortoise/lenticular/heavy/math/prime.
                     "〔": "〕", "〖": "〗", "❝": "❞",
-                    "⟨": "⟩", "〝": "〞"}
+                    "⟨": "⟩", "〝": "〞", "〚": "〛", "〘": "〙",
+             "❮": "❯", "⟦": "⟧", "⟪": "⟫"}
 # An env/JSON assignment a beginner copies from setup instructions:
 # OPENAI_API_KEY=…, export …="…", "api_key": "…". The name must
 # signal a secret (KEY/TOKEN/SECRET) so a bare key containing '='
@@ -161,7 +162,7 @@ def clean_pasted_api_key(raw: Any) -> str:
     # stay (JSON extraction below needs them).
     if len(text) >= 2 and (text[0], text[-1]) in (
             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"),
-            ("⟨", "⟩"), ("〝", "〞")):
+            ("⟨", "⟩"), ("〝", "〞"), ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫")):
         text = text[1:-1].strip()
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                   r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
@@ -192,6 +193,9 @@ def clean_pasted_api_key(raw: Any) -> str:
         r"|personal\s+token|access\s+secret"
         # RAX-B: "model token:" / "ai token:" labels too.
         r"|model\s+token|ai\s+token"
+        # RAX judge: app/service/provider/inference token.
+        r"|app\s+token|service\s+token|provider\s+token"
+        r"|inference\s+token"
         # RAQ-B: "OpenAI key:"/"provider key:"/"auth token is"
         # labels copied from a note are the same shape.
         r"|access\s+token|auth\s+token|api\s+token|[a-z]+\s+api\s+key"

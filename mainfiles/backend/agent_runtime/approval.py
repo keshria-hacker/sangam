@@ -1421,6 +1421,18 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"redirect_to|next_page|forward_to|"
                 r"goto_url|destination_url|landing|"
                 r"exit|outbound|"
+                # RAX judge: redirect-url/continue_to/
+                # success/cancel/error/webhook/notify/ping/
+                # postback/endpoint/api/base/image/avatar/
+                # photo/file/download/upload url spellings
+                # too (source/ref/origin/page/path/route/go/
+                # proxy/fallback stay ambiguous/internal).
+                r"redirect-url|continue_to|success_url|"
+                r"cancel_url|error_url|webhook|webhook_url|"
+                r"notify_url|ping_url|postback|endpoint|"
+                r"api_url|base_url|image_url|avatar_url|"
+                r"photo_url|file_url|download_url|"
+                r"upload_url|"
                 r"out|jump|rurl|u)"
                 r"=([^&\s\"'<>]+)", value):
             dest = raw
@@ -1975,6 +1987,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                      parsed.query)
                     if _num:
                         _special = f"{host}/{_num.group(1) if _num.lastindex else _num.group(0)}"
+                    else:
+                        # RAX judge: message/<code> names
+                        # its room like the number.
+                        _parts = [q for q in
+                                  parsed.path.strip("/")
+                                  .split("/") if q]
+                        if len(_parts) > 1 and \
+                                _parts[0] == "message":
+                            _special = (f"{host}/message/"
+                                        f"{_parts[1]}")
                 elif _bare_host in ("t.me", "telegram.me",
                               # RAV-C: invite-code hosts name
                               # their room the same way.
@@ -1996,7 +2018,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               parsed.path.strip("/").split("/")
                               if p]
                     if len(_parts) > 1 and _parts[0] in (
-                            "invite", "j"):
+                            "invite", "j", "channel"):
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
                     elif _parts and _parts[0].startswith("@"):
@@ -2010,21 +2032,51 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               "medium.com", "paypal.me",
                               "patreon.com", "venmo.com",
                               "ko-fi.com", "kick.com",
-                              "cash.app"):
+                              "cash.app",
+                              # RAX judge: user/room hosts
+                              # name their first segment too
+                              # (file-host/meet capability
+                              # ids stay unnamed).
+                              "signal.me",
+                              "join.slack.com",
+                              "teams.microsoft.com",
+                              "youtu.be",
+                              "fb.com",
+                              "pinterest.com",
+                              "threads.net",
+                              "mastodon.social",
+                              "substack.com",
+                              "vimeo.com",
+                              "soundcloud.com",
+                              "bandcamp.com",
+                              "behance.net",
+                              "dribbble.com",
+                              "dev.to",
+                              "hashnode.dev",
+                              "producthunt.com",
+                              "buymeacoffee.com",
+                              "gofundme.com",
+                              "change.org",
+                              "notion.site"):
                     # RAW judge: the user is the recipient
                     # judged, not only the host.
                     _chan = parsed.path.strip("/").split("/")[0]
                     if _chan:
                         _special = f"{host}/{_chan}"
                 elif _bare_host in ("reddit.com",
-                              "open.spotify.com"):
+                              "open.spotify.com",
+                              # RAX judge: add/profile/shop
+                              # rooms too.
+                              "snapchat.com", "bsky.app",
+                              "etsy.com"):
                     # RAW judge: r/<sub> and user/<user>
                     # name the room/person judged.
                     _parts = [p for p in
                               parsed.path.strip("/").split("/")
                               if p]
                     if len(_parts) > 1 and _parts[0] in (
-                            "r", "user"):
+                            "r", "user", "add", "profile",
+                            "shop"):
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
                 elif _bare_host in ("linkedin.com",

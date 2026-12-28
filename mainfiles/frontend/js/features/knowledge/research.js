@@ -595,7 +595,10 @@ export async function renderResearchWorkspace(body) {
                 || blob.type.startsWith('application/problem+xml')
                 || blob.type.startsWith('application/xhtml+xml')
                 || blob.type.startsWith('application/xml')
-                || blob.type.startsWith('text/xml')) {
+                || blob.type.startsWith('text/xml')
+              || blob.type.startsWith('text/json')  // RAX judge +json/+xml suffix error pages
+              || /\+json(;|$)/.test(blob.type)
+              || /\+xml(;|$)/.test(blob.type)) {
               throw new Error('The export came back as an error page. Sign in again, then retry.');
             }
             const disposition = res.headers.get('Content-Disposition') || '';

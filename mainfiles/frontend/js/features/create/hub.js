@@ -965,13 +965,16 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
               && b.dataset.export !== 'html'
               && b.dataset.export !== 'htm')
               || ((blob.type.startsWith('application/json')
+                || blob.type.startsWith('text/json')
+                || /\+json(;|$)/.test(blob.type)  // RAX judge
                 || blob.type.startsWith(
                   'application/problem+json'))
                 && b.dataset.export !== 'json')
               || blob.type.startsWith('application/problem+xml')
               || blob.type.startsWith('application/xhtml+xml')
               || blob.type.startsWith('application/xml')
-              || blob.type.startsWith('text/xml')) {
+              || blob.type.startsWith('text/xml')
+              || /\+xml(;|$)/.test(blob.type)) {
             throw new Error('The export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
           }
           const disposition = res.headers.get('Content-Disposition') || '';

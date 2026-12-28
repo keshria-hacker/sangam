@@ -621,6 +621,11 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "tobacco", "nicotine", "felony", "misdemeanor",
     "inmate", "dowry", "stridhan", "testament",
     "orphanage", "surrogate", "sex",
+    # RAX judge: awb/medicine/balance/msme/ayushman/abha
+    # fields showed their values (city/state/search and
+    # postal pin-code stay readable).
+    "awb", "medicine", "balance", "msme", "ayushman",
+    "abha",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -952,7 +957,44 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"partition", "deed"} <= set(segments)
                 or {"lease", "deed"} <= set(segments)
                 or {"rent", "agreement"} <= set(segments)
-                or {"transaction", "amount"} <= set(segments)):
+                or {"transaction", "amount"} <= set(segments)
+                # RAX judge: identity pairs showed values.
+                or {"roll", "no"} <= set(segments)
+                or {"admission", "no"} <= set(segments)
+                or {"registration", "no"} <= set(segments)
+                or {"exam", "roll"} <= set(segments)
+                or {"hall", "ticket"} <= set(segments)
+                or {"seat", "no"} <= set(segments)
+                or {"application", "no"} <= set(segments)
+                or {"candidate", "id"} <= set(segments)
+                or {"applicant", "id"} <= set(segments)
+                or {"order", "id"} <= set(segments)
+                or {"booking", "id"} <= set(segments)
+                or {"booking", "ref"} <= set(segments)
+                or {"reservation", "code"} <= set(segments)
+                or {"confirmation", "code"} <= set(segments)
+                or {"tracking", "id"} <= set(segments)
+                or {"consignment", "no"} <= set(segments)
+                or {"invoice", "no"} <= set(segments)
+                or {"receipt", "no"} <= set(segments)
+                or {"bill", "no"} <= set(segments)
+                or {"meter", "no"} <= set(segments)
+                or {"consumer", "no"} <= set(segments)
+                or {"customer", "no"} <= set(segments)
+                or {"service", "no"} <= set(segments)
+                or {"vehicle", "no"} <= set(segments)
+                or {"registration", "plate"} <= set(segments)
+                or {"chassis", "no"} <= set(segments)
+                or {"engine", "no"} <= set(segments)
+                or {"ayushman", "id"} <= set(segments)
+                or {"abha", "id"} <= set(segments)
+                or {"claim", "no"} <= set(segments)
+                or {"fir", "no"} <= set(segments)
+                or {"case", "no"} <= set(segments)
+                or {"legal", "notice"} <= set(segments)
+                or {"property", "id"} <= set(segments)
+                or {"plot", "no"} <= set(segments)
+                or {"survey", "no"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):

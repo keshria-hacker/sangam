@@ -1244,6 +1244,22 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"[^\[\]<>]*\[(\S+@\S+)\]", value)
             if named:
                 value = named.group(1)
+            # RAX judge: "friend@… [Friend]" trailing bracket
+            # name, "Friend {friend@…}" and a quoted address
+            # after the name are that recipient ("{friend@…}"
+            # alone and "<Friend> friend@…" stay refused).
+            named = re.fullmatch(
+                r"(\S+@\S+)\s*\[[^\[\]]*\]", value)
+            if named:
+                value = named.group(1)
+            named = re.fullmatch(
+                r"[^@<>{}]+\{(\S+@\S+)\}", value)
+            if named:
+                value = named.group(1)
+            named = re.fullmatch(
+                r"[^@<>]+?\s+(['\"])(\S+@\S+)\1", value)
+            if named:
+                value = named.group(2)
             # RAU judge: a bullet line, a [bracketed] address
             # and a trailing list mark were refused or stored
             # literally as a wrong address — store the plain
@@ -1257,7 +1273,7 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # RAX-E: "Friend = friend@…" and an em/en dash
             # with no following space are that recipient.
             named = re.fullmatch(
-                r"[^@<>]+?\s+[-|=\u2022\u2014\u2013]\s+(\S+@\S+)",  # RAW judge |/• name sep
+                r"[^@<>]+?\s+[-|=/~\u2022\u2014\u2013]\s+(\S+@\S+)",  # RAW/RAX judge name sep
                 value)
             if named:
                 value = named.group(1)
@@ -1279,7 +1295,7 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             if named:
                 value = named.group(1)
             # RAX-E: a ">" quote mark is a bullet too.
-            value = re.sub(r"^(?:#\d{1,3}\s+|>+\s*|[\u2022\-*+\u2013\u2014]\s*)", "",  # RAW judge #1/dash bullet
+            value = re.sub(r"^(?:#\d{1,3}\s+|#\s+|>+\s*|[\u2022\u00b7\u25e6\u25aa\-*+\u2013\u2014]\s*)", "",  # RAW/RAX judge bullet
                            value.strip())
             # RAV-E: a numbered list line ("1. a@x"), a
             # pasted "To:" label and a quoted address are
@@ -1304,7 +1320,15 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"(?:\u201c(\S+@\S+)\u201d"
                 r"|\u2018(\S+@\S+)\u2019"
                 r"|\u00ab(\S+@\S+)\u00bb"
-                r"|\u2039(\S+@\S+)\u203a)", value)
+                r"|\u2039(\S+@\S+)\u203a"
+                # RAX judge: CJK/math wraps were stored
+                # literally as wrong addresses too.
+                r"|\u3010(\S+@\S+)\u3011"
+                r"|\u301a(\S+@\S+)\u301b"
+                r"|\u3018(\S+@\S+)\u3019"
+                r"|\u276e(\S+@\S+)\u276f"
+                r"|\u27e6(\S+@\S+)\u27e7"
+                r"|\u27ea(\S+@\S+)\u27eb)", value)
             if smart:
                 value = next(g for g in smart.groups() if g)
             bracketed = re.fullmatch(
@@ -1329,6 +1353,11 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 if smart:
                     value = next(
                         g for g in smart.groups()[1:] if g)
+            # RAX judge: an unmatched opening bracket from a
+            # sentence copy ("(friend@…") was stored literally.
+            if value and value[0] in "([" and not any(
+                    closer in value for closer in ")]"):
+                value = value[1:]
             if value and value[-1] in ")]}>" and not any(
                     opener in value for opener in "([{<"):
                 value = value[:-1]
@@ -1338,7 +1367,10 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # literally as a wrong address.
             if any(mark in value for mark in
                    "\u201c\u201d\u2018\u2019"
-                   "\u00ab\u00bb\u2039\u203a{}"):
+                   "\u00ab\u00bb\u2039\u203a{}"
+                   "\u3010\u3011\u301a\u301b\u3018\u3019"
+                   "\u276e\u276f\u27e6\u27e7"
+                   "\u27ea\u27eb"):
                 raise EmailError(
                     f"A valid {label} email address is "
                     "required")

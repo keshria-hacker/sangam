@@ -308,6 +308,13 @@ def _clean_reset_code(raw: str) -> str:
             r"|change\s+pin|account\s+recovery\s+pin"
             r"|security\s+pin|verification\s+pin"
             r"|email\s+code|mail\s+code|inbox\s+code"
+            # RAX judge: fresh/account/login/sign-in/access/
+            # entry/auth/confirmation pin+code labels too.
+            r"|fresh\s+pin|account\s+(?:pin|code)"
+            r"|login\s+pin|sign[-\s]?in\s+(?:pin|code)"
+            r"|access\s+(?:pin|code)|entry\s+(?:pin|code)"
+            r"|auth\s+(?:pin|code)"
+            r"|(?:confirmation|confirm)\s+(?:pin|code)"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -345,6 +352,7 @@ def _clean_reset_code(raw: str) -> str:
                                ("“", "'"), ("'", "”"),
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
+            ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

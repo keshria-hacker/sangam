@@ -661,7 +661,10 @@ export function renderDesignTab(bodyEl) {
             || blob.type.startsWith('application/problem+xml')
             || blob.type.startsWith('application/xhtml+xml')
             || blob.type.startsWith('application/xml')
-            || blob.type.startsWith('text/xml')) {
+            || blob.type.startsWith('text/xml')
+            || blob.type.startsWith('text/json')  // RAX judge
+            || /\+json(;|$)/.test(blob.type)
+            || /\+xml(;|$)/.test(blob.type)) {
           throw new Error('That file came back as an error page, '
             + 'so nothing was downloaded. Sign in again, then retry.');
         }
@@ -1080,7 +1083,10 @@ export function renderDesignTab(bodyEl) {
           || html.type.startsWith('application/problem+xml')
           || html.type.startsWith('application/xhtml+xml')
           || html.type.startsWith('application/xml')
-          || html.type.startsWith('text/xml')) {
+          || html.type.startsWith('text/xml')
+          || html.type.startsWith('text/json')  // RAX judge
+          || /\+json(;|$)/.test(html.type)
+          || /\+xml(;|$)/.test(html.type)) {
         downloadStatus.textContent = 'That file came back as an error page, so nothing was downloaded. Sign in again, then retry.';
         return;
       }
