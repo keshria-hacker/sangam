@@ -1401,7 +1401,9 @@ async def calendar_list_events_handler(start: str | None = None,
     except CalendarError as exc:
         return {"error": str(exc)}
     async with AsyncSessionLocal() as db:
-        occurrences = await list_occurrences(db, owner_id, window_start, window_end)
+        # RAM-E: the stated count is exact, never a silent cap.
+        occurrences = await list_occurrences(
+            db, owner_id, window_start, window_end, limit=None)
     return {"events": [{
         "event_id": o["event_id"], "title": o["title"],
         "occurrence_start": o["occurrence_start"],

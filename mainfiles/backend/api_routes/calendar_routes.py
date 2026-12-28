@@ -91,6 +91,16 @@ async def list_calendar_events(request: Request,
             status_code=422,
             detail="Show between 1 and 50 events at a time.")
     needle = (q or "").strip()
+    if needle and (start is not None or end is not None):
+        # RAM-E: search looks across all time; dates sent with it
+        # were silently ignored (even unreadable ones), so the
+        # person believed the results were date-limited.
+        raise HTTPException(
+            status_code=422,
+            detail="Search looks across all your calendar, so "
+                   "it cannot be combined with start and end "
+                   "dates. Clear the search to see those dates, "
+                   "or clear the dates to search.")
     if needle:
         if len(needle) > 200:
             raise HTTPException(status_code=422,
@@ -171,7 +181,10 @@ async def list_calendar_events(request: Request,
         raise HTTPException(
             status_code=422,
             detail=f"Choose a span of {MAX_WINDOW_DAYS} days or less.")
-    occurrences = await list_occurrences(db, user.id, window_start, window_end)
+    # RAM-E: no silent cap — total/has_more/paging below are exact
+    # however full the window is.
+    occurrences = await list_occurrences(
+        db, user.id, window_start, window_end, limit=None)
     # RAK-E: state the exact total beside the window list.
     # RAL-E: an explicit limit/offset was validated then
     # ignored (limit=1 returned the whole window); page when
