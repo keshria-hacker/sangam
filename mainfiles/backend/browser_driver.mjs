@@ -538,6 +538,17 @@ const TRACKER_HOST_SUFFIXES = [
   'vidoomy.com', 'vizury.com', 'weborama.fr',
   'xaxis.com', 'yieldlab.net', 'zedo.com',
   'zemanta.com',
+  // RAY-C: more well-known tracker/ad subresource hosts
+  // that still loaded (functional hosts/CDNs stay loadable).
+  'adcolony.com', 'chartboost.com', 'ironsrc.com',
+  'unityads.unity3d.com', 'tapjoy.com', 'fyber.com',
+  'digitalturbine.com', 'loopme.com', 'ogury.com',
+  'ensighten.com', 'tagcommander.com', 'commandersact.com',
+  'atinternet.com', 'webtrends.com', 'piwik.com',
+  'openwebanalytics.com', 'adskeeper.com', 'contentad.net',
+  'monumetric.com', 'smaato.com', 'tealium.com',
+  'adform.com', 'indexexchange.com', 'openx.com',
+  'trafficjunky.com', 'teads.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

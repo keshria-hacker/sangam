@@ -318,10 +318,14 @@ def fix_verification_record(*, before_validated: int,
         # RAX judge: a checkbox/check-mark checked list
         # names the same file ("[x] …", "- [x] …", "✓ …",
         # "… ✓"); "(test)" alone stays a different file.
+        # RAY-C: a checked-box mark and a variation-
+        # selector check mark name the same file; an
+        # unchecked box stays a different file.
         text = re.sub(
-            r"^(?:[-*\u2022]\s*)?\[[xX]\]\s+|^[✓✔✅]\s*",
+            r"^(?:[-*\u2022]\s*)?\[[xX]\]\s+"
+            r"|^[✓✔✅\u2611]\ufe0f?\s*",
             "", text)
-        text = re.sub(r"\s*[✓✔✅]$", "", text)
+        text = re.sub(r"\s*[✓✔✅\u2611]\ufe0f?$", "", text)
         text = re.sub(r"^and\s+", "", text, flags=re.IGNORECASE)
         # RAL-C: angle-bracketed, parenthesised and
         # markdown-linked pastes name the same file.
@@ -419,7 +423,9 @@ def fix_verification_record(*, before_validated: int,
             "", text, flags=re.IGNORECASE)
         # RAX judge: a fixed:/after:/checked:/verified:
         # prefix is state, not which file.
-        text = re.sub(r"^(?:fixed|after|checked|verified)"
+        # RAY-C: a DONE:/FIXED: prefix is state likewise;
+        # TODO: stays a different file.
+        text = re.sub(r"^(?:fixed|after|checked|verified|done)"
                       r"\s*:\s+", "", text, flags=re.IGNORECASE)
         text = re.sub(r"^(?:file|path|filename)\s*:\s+",
                       "", text, flags=re.IGNORECASE)
@@ -448,7 +454,11 @@ def fix_verification_record(*, before_validated: int,
         # working-tree state likewise; "(v2)" stays a
         # different version.
         text = re.sub(
-            r"\s*(?:[\(\[]\s*(?:modified|fixed|updated|new|"
+            # RAY-C: a brace annotation, repaired/working/
+            # shipped state, a branch/date annotation and
+            # a trailing FIXED/DONE are state, not which
+            # file; "(test)"/"(v2)"/"(copy)"/"(old)" stay.
+            r"\s*(?:[\(\[\{]\s*(?:modified|fixed|updated|new|"
             r"changed|edited|checked|verified|done|patched|"
             r"resolved|reviewed|rechecked|final|latest|"
             r"current|head|working\s+tree|after|post-fix|"
@@ -463,15 +473,21 @@ def fix_verification_record(*, before_validated: int,
             # RAX judge: merged/deployed/live/prod/dev/
             # staging/tested state likewise.
             r"merged|deployed|live|prod|production|dev|"
-            r"staging|tested)\s*[\)\]]"  # RAW judge
-            r"|[\(\[]\s*(?:commit\s+[0-9a-f]{7,40}"
-            r"|branch\s*:\s*[^\]\)]+)\s*[\)\]]"
-            r"|[-–—:|#]\s*(?:modified|fixed|updated|changed|"
+            r"staging|tested|repaired|working|works|shipped|"
+            r"released|hotfix|bugfix|fix|okay|fine|good|"
+            r"main\s+branch|branch\s+main|on\s+main|"
+            r"in\s+main|today|yesterday|"
+            r"\d{4}-\d{2}-\d{2})\s*[\)\]\}]"
+            r"|[\(\[\{]\s*(?:commit\s+[0-9a-f]{7,40}"
+            r"|branch\s*:\s*[^\]\)\}]+)\s*[\)\]\}]"
+            r"|[-–—:|#;,]\s*(?:modified|fixed|updated|changed|"
             r"edited|checked|verified|done|patched|"
             r"resolved|reviewed|rechecked|merged|deployed|"
-            r"live|prod|production|dev|staging|tested)"
+            r"live|prod|production|dev|staging|tested|"
+            r"repaired|working|works|shipped|released)"
+            r"|\s+(?:fixed|done)"
             r"|@\s*(?:head|main|master|develop"
-            r"|[0-9a-f]{7,40}))$",
+            r"|[0-9a-f]{7,40}|\d{4}-\d{2}-\d{2}))$",
             "", text, flags=re.IGNORECASE)
         # RAL judge: trailing colon / unmatched paren too.
         text = text.rstrip(".,;:!)]}")
