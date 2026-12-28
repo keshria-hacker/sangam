@@ -1,5 +1,12 @@
 # Sangam changelog
 
+- Round AK seam (2026-12-28, local only; no file/push/merge):
+  lanes A-F + judge merged serially, evidence RAK 52 passed
+  isolated, browser 562 PASS, PoC PASS no new HIGH (66
+  files, 4 baseline; one reviewed recon false positive),
+  secret 0, first-load 424,615/455,000 B gz. Details in
+  CURRENT_STATE.md.
+
 - Round AK judge (2026-12-28, local `rak/judge` only; no
   file/push/merge): three stale pins re-based truthfully
   (settings sections 35 -> 37 for the legit folder-grants/

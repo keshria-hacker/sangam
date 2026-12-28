@@ -1,6 +1,6 @@
 {
-  "note": "Pre-existing validated-HIGH findings grandfathered 2026-12-26 (PR #25 whole-tree diff). Keyed by file + rule + SHA-256 of the flagged line text. The gate fails on any validated HIGH not listed here. Shrink this file as findings are fixed/proven false; never grow it without review. 2026-12-28 RAE seam reviewed false positive added: hashing code files named in the owner's own MCP command for the approval target (read-only, owner-configured).",
-  "total": 225,
+  "note": "Pre-existing validated-HIGH findings grandfathered 2026-12-26 (PR #25 whole-tree diff). Keyed by file + rule + SHA-256 of the flagged line text. The gate fails on any validated HIGH not listed here. Shrink this file as findings are fixed/proven false; never grow it without review. 2026-12-28 RAE seam reviewed false positive added: hashing code files named in the owner's own MCP command for the approval target (read-only, owner-configured). 2026-12-28 RAK seam reviewed false positive added: recon opener.open after validate_download_url on both url and req.full_url plus per-hop redirect revalidation (allowlisted host:port only).",
+  "total": 226,
   "findings": [
     {
       "file": "desktop/shell.py",
@@ -321,6 +321,12 @@
       "count": 1
     },
     {
+      "file": "mainfiles/backend/mcp_catalogue.py",
+      "rule": "path-traversal",
+      "line_sha256": "52e59bcf0da838e379f365f366893f4cd846076f8f6a0b18b00dd1f266bdf11e",
+      "count": 1
+    },
+    {
       "file": "mainfiles/backend/permission_policy.py",
       "rule": "injection-eval",
       "line_sha256": "6b68c6c716685b75d09927bae92592179dbfb1db653503c9fd7a4f996355bc27",
@@ -378,6 +384,12 @@
       "file": "mainfiles/backend/run_verification.py",
       "rule": "path-traversal",
       "line_sha256": "bf6c0f3901558730d3d2fda9bb08c964e5766583af889a056a2f83c954dd4bb7",
+      "count": 1
+    },
+    {
+      "file": "mainfiles/backend/security_guardrails.py",
+      "rule": "path-traversal",
+      "line_sha256": "026b912b2c62c1d3f71cab40280de47214f0b81a7d8813118e7f006390949310",
       "count": 1
     },
     {
@@ -1224,12 +1236,6 @@
       "file": "tests/test_security_poc_gate_baseline.py",
       "rule": "injection-eval",
       "line_sha256": "11036d9042e8499964681a09b0dd4f71e34638256b851abc00b99efc878e22d2",
-      "count": 1
-    },
-    {
-      "file": "mainfiles/backend/mcp_catalogue.py",
-      "rule": "path-traversal",
-      "line_sha256": "52e59bcf0da838e379f365f366893f4cd846076f8f6a0b18b00dd1f266bdf11e",
       "count": 1
     }
   ]

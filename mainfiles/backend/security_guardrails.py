@@ -351,6 +351,9 @@ class _ReconRedirectHandler(urllib.request.HTTPRedirectHandler):
 def _recon_open(req, url: str, timeout: float):
     patterns = _recon_patterns(url)
     validate_download_url(url, patterns)
+    # RAK seam: the request actually opened must be the validated
+    # address, not merely a sibling parameter.
+    validate_download_url(req.full_url, patterns)
     opener = urllib.request.build_opener(
         _ReconRedirectHandler(patterns))
     return opener.open(req, timeout=timeout)
