@@ -94,5 +94,5 @@ def test_first_load_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 419_486, total  # RAW judge re-pin (dead eager CSS reclaim) (budget 455,000, headroom 35,514 B)
+    assert total == 420_127, total  # RAX-B re-pin (budget 455,000, headroom 34,873 B)
     assert total <= 455_000

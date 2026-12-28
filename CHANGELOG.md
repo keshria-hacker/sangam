@@ -14,7 +14,19 @@
   display scrubbed. No frontend change, first-load
   unchanged 419,486/455,000 B gz. Rejects in test
   docstring. Gate not passed, not perfect.
-
+- Round AX lane B (2026-12-28, local `rax/b`, base RAW
+  seam `6ba0faec1`; no file/push/merge):
+  tortoise/lenticular/heavy/math/CJK-prime wrapping +
+  plain labels across beginner paste surfaces with
+  mirrors, draft scope cap keeps newest-at-front and
+  submitted words evict after older drafts, settings
+  licence/lpg/emi/petrol/interview/temple/calculator
+  guides, Show/Hide keeps direction/scroll/caps note.
+  test_rax_b 8 failed-first then 8 passed, neighbours 96
+  passed isolated (1 pre-existing fix6 failure on base),
+  Chromium 390px no overflow; first-load 419,486 ->
+  420,127/455,000 B gz, pins re-pinned truthfully. Gate
+  not passed, not perfect.
 - Round AW seam complete (2026-12-28, local only):
   57 passed, browser 562 PASS, PoC PASS 75/2,
   secret 0, first-load 419,486/455,000. Target 5,100.

@@ -100,7 +100,10 @@ _QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                 "\u201e": "\u201c", "\u201a": "\u2018",
                 # RAU-B: closing quotes on both sides.
                 "\u2019": "\u2019", "\u201d": "\u201d",
-                "»": "«", "›": "‹", "《": "》"}  # RAW-B/judge
+                "»": "«", "›": "‹", "《": "》",  # RAW-B/judge
+                # RAX-B: tortoise/lenticular/heavy/math/prime.
+                "〔": "〕", "〖": "〗", "❝": "❞",
+                "⟨": "⟩", "〝": "〞"}
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -235,6 +238,21 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|user\s+folder|personal\s+folder"
                    r"|music\s+folder|videos\s+folder)"
                    r"\s*[:=：;|]?\s*(.+)«$",
+                   # RAX-B: fresh-wrap whole label + new labels;
+                   # a full path must still follow.
+                   r"^[〔〖❝⟨〝](?:folder(?:\s+path)?|path"
+                   r"|directory|dir|location|workspace"
+                   r"|project\s+folder|chosen\s+folder"
+                   r"|folder\s+location|documents"
+                   r"|home\s+folder|docs\s+folder|my\s+docs"
+                   r"|photos?\s+folder|images?\s+folder"
+                   r"|songs?\s+folder|movies?\s+folder"
+                   r"|college\s+folder|school\s+folder"
+                   r"|office\s+folder|study\s+folder"
+                   r"|camera\s+folder|gallery\s+folder"
+                   r"|whatsapp\s+folder|code\s+folder"
+                   r"|app\s+folder|sangam\s+folder)"
+                   r"\s*[:=：;|]?\s*(.+?)[〕〗❞⟩〞]$",
                    r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
@@ -315,7 +333,16 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|code\s+folder|app\s+folder|sangam\s+folder"
         r"|user\s+folder|personal\s+folder"
         r"|music\s+folder|videos\s+folder"
-        r"|work\s+directory|folder\s+location)"  # RAW judge
+        r"|work\s+directory|folder\s+location"  # RAW judge
+        # RAX-B: photos/photo/image(s)/song(s)/movie(s)/
+        # college/school/office/study/camera/gallery/
+        # whatsapp folder labels; full path must follow.
+        r"|photos?\s+folder|images?\s+folder"
+        r"|songs?\s+folder|movies?\s+folder"
+        r"|college\s+folder|school\s+folder"
+        r"|office\s+folder|study\s+folder"
+        r"|camera\s+folder|gallery\s+folder"
+        r"|whatsapp\s+folder)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
         r"|[-–—]\s+)(.+)$",
@@ -366,6 +393,7 @@ def clean_folder_path_input(raw: Any) -> str:
                                ("~~", "~~"), ("||", "||"),
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"), ("‹", "›"),
+                               ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
                                ("{", "}"),
                                # RAS judge: ~/path~ and */path*.
                                ("~", "~"), ("*", "*")):
@@ -396,6 +424,7 @@ def clean_folder_path_input(raw: Any) -> str:
                                      ("||", "||"), ("==", "=="),
                                      ("「", "」"), ("『", "』"),
                                      ("〈", "〉"), ("‹", "›"),
+                                     ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
                                      ("\u201e", "\u201c"),
                                      ("\u201a", "\u2018")):
                         if len(stripped) > len(op2) + len(cl2) \

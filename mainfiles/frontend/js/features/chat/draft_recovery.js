@@ -164,8 +164,20 @@ function parseSnapshot(raw) {
         }
       }
       // RAO-B: cap after filtering, keeping the newest scopes.
+      // RAX-B: evict the scope whose newest draft is oldest
+      // by version time — deleting the first scopes dropped
+      // a newest-at-front workspace draft whole.
       while (workspaces.size > MAX_DRAFTS * 2) {
-        workspaces.delete(workspaces.keys().next().value);
+        let oldestScope = null;
+        let oldestT = Infinity;
+        for (const [scope, entry] of workspaces) {
+          const meta = metaFor(draftVersions, scope);
+          const t = Math.max(0, ...entry.drafts.map(
+            ([id]) => meta.get(idKey(id))?.t || 0));
+          if (t < oldestT) { oldestT = t; oldestScope = scope; }
+        }
+        if (!oldestScope) break;
+        workspaces.delete(oldestScope);
       }
     }
     return { drafts, workspaces, interrupted: validInterrupted(saved.interrupted),
@@ -363,11 +375,15 @@ function writeSnapshot(saved, protectScope = null,
     // saved now is never a candidate, wherever it sits, and
     // a pending/interrupted newest is never evicted either.
     const candidates = [];
+    // RAX-B: a submitted pending/interrupted prompt is its
+    // only copy and carries no timestamp — age 0 evicted it
+    // before much older timestamped drafts. It evicts only
+    // after draft candidates (oldest first within its kind).
     if (pending?.length > 1) {
-      candidates.push(['pending', 0, pending[0]]);
+      candidates.push(['pending', 0, pending[0], Infinity]);
     }
     if (interrupted?.length > 1) {
-      candidates.push(['interrupted', 0, interrupted[0]]);
+      candidates.push(['interrupted', 0, interrupted[0], Infinity]);
     }
     const draftCandidate = (scope, list) => {
       // RAW-B: oldest unprotected is the candidate, not

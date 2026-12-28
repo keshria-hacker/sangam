@@ -49,7 +49,42 @@ labels (guides/helpline readable). No frontend change,
 first-load unchanged 419,486/455,000 B gz. Honest rejects
 in test docstring. Gate not passed, not perfect;
 Windows/live/phone/laptop owed.
-
+Updated 2026-12-28 (Round AX lane B, local `rax/b`, base
+RAW seam `6ba0faec1`; no file/push/merge): tortoise/
+lenticular/heavy-quote/math-angle/CJK-prime wrapping
+(〔value〕/〖value〗/❝value❞/⟨value⟩/〝value〞) and plain
+labels (user-handle/account-login/member-username,
+customer/student/employee-id, roll-number,
+candidate/applicant-name, login-account, profile-handle,
+chat-name, display-username; change/account-recovery/
+security/verification pin, email/mail/inbox code;
+model/ai token; chat url/endpoint/address,
+inference/provider/llm address, ai/server endpoint;
+photos/photo/image(s)/song(s)/movie(s)/college/school/
+office/study/camera/gallery/whatsapp folder; text/
+whatsapp/mail pin — bank/upi pin stays refused;
+connection pin, connect/qr otp) across login/forgot/
+reset/setup/provider/gateway/folder/one-time/pair
+surfaces with page mirrors, refusals still on cleaned
+values, relative folder never widened, cleaning before
+caps; draft workspace-scope cap evicts the oldest scope
+by version time (newest-at-front kept) and submitted
+pending/interrupted words evict only after older drafts;
+settings driving-licence/lpg/college-fees, loan-emi/
+credit-card-bill/petrol-diesel, interview/typing/diet,
+temple/rashifal/muhurat, calculator/qr/image-resize
+guides; Show/Hide keeps selection direction + scroll
+and restores the Caps Lock note after Show. test_rax_b
+8 failed-first then 8 passed; RAX+RAW/RAV/RAU/RAT/RAS/
+RAQ-B + RAW/RAV/RAU judge + p4/round-w/fix17 neighbours
+96 passed isolated (/dev/shm/sangam-rax-b; 1 pre-existing
+test_fix6_chat voice/settings_store failure on base,
+untouched); Chromium 390/1280 no overflow, 4 Show
+toggles, direction/scroll/caps kept, no page errors
+(static serve); first-load 419,486 -> 420,127/455,000 B
+gz (+641, 34,873 headroom, budget unchanged), pins +
+AGENTS re-pinned truthfully. Gate not passed, not
+perfect; Windows/live-provider/phone/laptop owed.
 Updated 2026-12-28 (Round AW seam complete, local only:
 lanes A-F + judge merged serially; target file at 5,100).
 Evidence: RAW A-F+judge+docs-drift 57 passed isolated,
