@@ -1,5 +1,34 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AZ judge, local `raz/judge`,
+seam `a699f7c6b`; no file/push/merge): fresh benign
+stranger variants fixed failing-first (test_raz_judge
+11 failed-first, then 11 passed; RAZ A-F + RAY judge +
+judge 66 passed, RAY A-F + RAX/RAW judge neighbours
+65 passed after one superseded RAW reject updated,
+isolated scratch `/dev/shm/sangam-raz-judge`) —
+fullwidth/small/halfwidth paste wraps + plain labels
+with page mirrors (school/account-number/bank-pin stay
+out), four RAZ-F settings guides dropped by the B+F
+seam merge restored whole + fresh everyday guides (no
+filing/booking/paying/live data), automation/calendar/
+life/email plain spellings born off, run-refused, 9am
+IST = 03:30 UTC exact, email never auto-sends (typed
+yes refused), fresh preview user hosts named, health
+query values redacted and fill values hidden, robots
+delay/rate spellings honoured (%2A/sleep/fraction stay
+refused), fix-verify healed/solved/closed honest,
+problem+json/xml error bodies refused under any name,
+fresh known download names refuse error bodies
+(jsonl/ndjson/tsv genuine), kept-link session/code/link
+parts stripped, settings category coarse 44px floor,
+selected chat-panel tab inset line. First-load
+420,123 -> 420,317/455,000 B gz (34,683 headroom; seam
+headroom arithmetic corrected), pins + AGENTS re-pinned
+truthfully, budget unchanged. Rejects in test
+docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop/CI proof still owed.
+
 Updated 2026-12-28 (Round AZ lane A, local `raz/a`,
 base RAY seam `560c9320e`; no file/push/merge): fresh
 benign variants fixed failing-first (test_raz_a 6
