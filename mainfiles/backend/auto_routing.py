@@ -219,7 +219,13 @@ LOCAL_PROVIDERS = frozenset({
     # are local inference engines like vLLM; a cloud twin
     # (triton-cloud) and bare framework names stay unknown.
     "triton", "triton-local", "mistral-rs",
-    "mistral-rs-local", "rwkv-runner", "ktransformers"})
+    "mistral-rs-local", "rwkv-runner", "ktransformers",
+    # RAV-A: TEI/Infinity-local/alpaca.cpp are local
+    # inference engines like vLLM; bare infinity/vicuna/
+    # alpaca and framework names stay unknown.
+    "text-embeddings-inference",
+    "text-embeddings-inference-local", "infinity-local",
+    "alpaca-cpp"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1190,7 +1196,13 @@ def _needs_from_request(
                                          # are documents too.
                                          "attachment",
                                          "transcript",
-                                         "subtitle", "ocr")
+                                         "subtitle", "ocr",
+                                         # RAV-A: archive/
+                                         # zip/database/folder
+                                         # parts are documents
+                                         # too.
+                                         "archive", "zip",
+                                         "database", "folder")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
