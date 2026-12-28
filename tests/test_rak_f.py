@@ -114,9 +114,13 @@ def test_inspector_approval_ctxmenu_css_deferred():
     # Sidebar rows themselves stay eager (first screen after
     # sign-in); colour-vision first paint untouched.
     for selector in (".chat-item .chat-rename-input{",
-                     ".chat-item-menu-btn{", ".badge.cat-design{",
+                     ".chat-item-menu-btn{",
                      ".loading{", ".modal-body{"):
         assert selector in style, selector
+    # RAS-E re-pin: RAR-F deferred .badge.cat-design to the
+    # surfaces sheet; it is no longer eager.
+    assert ".badge.cat-design{" in surfaces
+    assert ".badge.cat-design{" not in style
     index = _read("index.html")
     assert "sangam:colour-vision" in index
     assert "data-colour-vision" in index or "colourVision" in index

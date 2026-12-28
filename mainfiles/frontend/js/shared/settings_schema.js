@@ -733,6 +733,9 @@ const SEARCH_SYNONYMS = {
   flashing: ['motion', 'animations'],
   flash: ['motion', 'animations'],
   reasoning: ['thinking'],
+  // RAS-B: "chain of thought"/"thoughts" dead-ended beside
+  // Show thinking (reasoning already landed there).
+  thought: ['thinking'], chain: ['thinking'],
 };
 
 export function searchSettings(query) {

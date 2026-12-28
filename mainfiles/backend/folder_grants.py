@@ -133,7 +133,7 @@ def clean_folder_path_input(raw: Any) -> str:
         r"\s*[:=：]?)(?:\*\*|__|\*)\s*",
         r"\1 ", text, flags=re.IGNORECASE)
     for _shape in (r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                   r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
+                   r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
                    r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+(.+)$",
                    # RAP-B: a markdown table row, "Folder is …",
                    # "Use this folder: …" and "open /path" —
@@ -153,10 +153,19 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|dir|location|workspace|project\s+folder"
                    r"|chosen\s+folder|folder\s+location)"
                    r"\s*[:=：;|]?\s*(.+)\)$",
-                   r"^(?:[-*+•·→➜>▶⇒»›◦▪]|\d+[.)])\s+"
+                   # RAS-B: "‹Folder: /path›" likewise.
+                   r"^‹(?:folder(?:\s+path)?|path|directory"
+                   r"|dir|location|workspace|project\s+folder"
+                   r"|chosen\s+folder|folder\s+location"
+                   r"|documents|home\s+folder|docs\s+folder"
+                   r"|my\s+docs)"
+                   r"\s*[:=：;|]?\s*(.+)›$",
+                   r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
-                   r"|chosen\s+folder|folder\s+location)"
+                   r"|chosen\s+folder|folder\s+location"
+                   r"|documents|home\s+folder|docs\s+folder"
+                   r"|my\s+docs)"
                    r"\s*(?:[:=：;|]\s*|\s*"
                    r"(?:->|=>|→|➜|⇒)\s*)(.+)$",
                    r"^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH"
@@ -204,6 +213,11 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|workspace|project\s+folder|chosen\s+folder"
         # RAQ judge: "save folder:"/"workspace folder:" labels.
         r"|save\s+folder|workspace\s+folder"
+        # RAS-B: "documents:"/"home folder:" labels too;
+        # a full path must still follow.
+        r"|documents|home\s+folder|docs\s+folder|my\s+docs"
+        # RAS judge: work/my/shared folder labels.
+        r"|work\s+folder|my\s+folder|shared\s+folder"
         r"|folder\s+location)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
@@ -231,7 +245,9 @@ def clean_folder_path_input(raw: Any) -> str:
     # every refusal still runs on the cleaned path.
     # RAQ-B: "(/path)." / "[/path]," sentence wrapping; a
     # bare trailing mark stays (legal in a folder name).
-    text = re.sub(r"([)\]])[.,;]+$", r"\1", text)
+    # RAS-B: wrapped-plus-sentence ('"/path".', "**/path**.");
+    # a bare trailing mark stays (legal in a folder name).
+    text = re.sub(r"([\"\'`*)\]}〉】»›])[.,;]+$", r"\1", text)
     for _round in range(6):
         before = text
         while len(text) >= 2 and \
@@ -244,8 +260,10 @@ def clean_folder_path_input(raw: Any) -> str:
                                # highlight, CJK brackets.
                                ("~~", "~~"), ("||", "||"),
                                ("==", "=="), ("「", "」"),
-                               ("『", "』"), ("〈", "〉"),
-                               ("{", "}")):
+                               ("『", "』"), ("〈", "〉"), ("‹", "›"),
+                               ("{", "}"),
+                               # RAS judge: ~/path~ and */path*.
+                               ("~", "~"), ("*", "*")):
             if len(text) > len(opener) + len(closer) \
                     and text.startswith(opener) \
                     and text.endswith(closer):
@@ -265,7 +283,7 @@ def clean_folder_path_input(raw: Any) -> str:
                                      ("【", "】"), ("~~", "~~"),
                                      ("||", "||"), ("==", "=="),
                                      ("「", "」"), ("『", "』"),
-                                     ("〈", "〉")):
+                                     ("〈", "〉"), ("‹", "›")):
                         if len(stripped) > len(op2) + len(cl2) \
                                 and stripped.startswith(op2) \
                                 and stripped.endswith(cl2):

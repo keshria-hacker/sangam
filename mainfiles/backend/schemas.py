@@ -600,7 +600,7 @@ def clean_username_paste(value: str) -> str:
     # the whole labelled paste comes off before the label.
     if len(text) >= 2 and (text[0], text[-1]) in (
             ("(", ")"), ("[", "]"), ("{", "}"), ("<", ">"),
-            ("«", "»"), ("\u201c", "\u201d"),
+            ("«", "»"), ("‹", "›"), ("\u201c", "\u201d"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
     text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
@@ -609,22 +609,26 @@ def clean_username_paste(value: str) -> str:
     # RAR judge: a >> quote marker is paste too, like >.
     text = re.sub(r"^>>\s*", "", text)
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                  r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
+                  r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
                   "", text)
     text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                   r"\1 ", text, flags=re.DOTALL)
     # RAP-B: "Sign in as beginner" from a note is a label too.
-    text = re.sub(r"^(?:sign\s+in|log\s+in|login)\s+as\s+", "",
+    text = re.sub(r"^(?:sign(?:ed)?\s+in|log(?:ged)?\s+in|login)"
+                  r"\s+as\s+", "",
                   text, flags=re.IGNORECASE)
     text = re.sub(
         # RAN judge: "My username is …" and an "ID: …" label
         # copied from a note are the same known label shapes.
-        r"^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id"
+        r"^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id"
         # RAQ-B: "name:"/"account name:"/"login name:"/
         # "userid:" labels copied from a note are the same shape.
         r"|login|account|handle|id|account\s+name|login\s+name"
         r"|sign-in\s+name|full\s+name|profile\s+name|user-?id"
+        # RAS-B: "email/username:" / "email or username:" too.
+        r"|email\s*/\s*username|username\s*/\s*email"
+        r"|email\s+or\s+username"
         r"|name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
@@ -644,7 +648,7 @@ def clean_username_paste(value: str) -> str:
              # username alphabet contains none of them.
              "(": ")", "[": "]", "{": "}", "<": ">",
              # RAO-B: guillemet / CJK bracket wrapping.
-             "«": "»", "【": "】",
+             "«": "»", "【": "】", "‹": "›",  # RAS-B
              # RAR judge: ~name~ wrapping (tilde is not a
              # username character; _name_ stays a real name).
              "~": "~",

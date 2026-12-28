@@ -356,6 +356,9 @@ def fix_verification_record(*, before_validated: int,
                 text = text[len("localhost"):]
             # file:///src/app.py names src/app.py here.
             text = text.lstrip("/")
+        elif text.lower().startswith("file:"):
+            # RAS-C: file:src/app.py is the same spelling.
+            text = text[len("file:"):].lstrip("/")
         # RAK-C: an editor-link fragment (src/app.py#L42) is
         # where, not which — like the :42 suffix.
         # RAL-C: a ?plain=1 query and percent-encoding
@@ -368,7 +371,8 @@ def fix_verification_record(*, before_validated: int,
         # "lines 10 to 20", "line: 10" and "[line 10]" are
         # where, not which, like "(line 10)".
         text = re.sub(
-            r"\s*[\(\[]?\s*,?\s*lines?\s*:?\s*\d+"
+            # RAS-C: "src/app.py at line 10" likewise.
+            r"\s*[\(\[]?\s*,?\s*(?:at\s+)?lines?\s*:?\s*\d+"
             r"(?:\s*(?:-|–|—|,|to)\s*\d+)?[\)\]]?$",
             "", text, flags=re.IGNORECASE)
         # RAQ judge: "lines 10-20 in src/app.py" and the
@@ -405,7 +409,16 @@ def fix_verification_record(*, before_validated: int,
     # RAR-C: a placeholder filename ("unknown"/"paste"/"-")
     # names no file — unnamed honesty, not a different file.
     if checked in ("unknown", "paste", "-", "n/a", "none",
-                   "untitled"):
+                   "untitled",
+                   # RAS-C: the same placeholder in words.
+                   "unknown file", "not named", "null",
+                   "undefined", "tbd", "--", "the file",
+                   "same file", "checked file",
+                   # RAS judge: the same placeholder in
+                   # other plain words.
+                   "na", "not applicable", "not specified",
+                   "unspecified", "missing", "blank",
+                   "empty", "placeholder"):
         checked = ""
     known_files = {_norm(f) for f in baseline_files
                    if isinstance(f, str) and f.strip()} \

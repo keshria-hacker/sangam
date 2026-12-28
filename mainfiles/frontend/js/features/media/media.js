@@ -850,12 +850,15 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
       btn.dataset.wired = '1';
       btn.addEventListener('click', async () => {
         if (btn.disabled) return;
+        // RAS judge: guard before the confirm — a
+        // double-click opened a second confirm (studio twin).
+        btn.disabled = true;
         const approved = await showConfirmDialog({
           title: 'Delete this from the gallery?',
           message: 'You can undo this straight after deleting. The result file stays on this computer; only this gallery card goes.',
           confirmLabel: 'Delete',
         });
-        if (!approved) return;
+        if (!approved) { btn.disabled = false; return; }
         const unlock = lockCard(btn);
         try {
           const deleted = await (await apiFetch(

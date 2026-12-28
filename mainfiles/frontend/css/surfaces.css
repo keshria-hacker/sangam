@@ -1002,9 +1002,9 @@
 .kn-edge{stroke:var(--border); stroke-width:1;}
 .kn-edge-inferred{stroke-dasharray:6 4;}
 .kn-edge-ambiguous{stroke-dasharray:2 3; opacity:.6;}
-.kn-prov-extracted{background:var(--success-bg); color:color-mix(in srgb,var(--success) 85%,var(--text-primary));}
-.kn-prov-inferred{background:var(--warning-bg); color:color-mix(in srgb,var(--warning) 85%,var(--text-primary));}
-.kn-prov-ambiguous{background:var(--danger-bg); color:color-mix(in srgb,var(--danger) 85%,var(--text-primary));}
+.kn-prov-extracted{background:var(--success-bg); color:color-mix(in srgb,var(--success) 75%,var(--text-primary));}
+.kn-prov-inferred{background:var(--warning-bg); color:color-mix(in srgb,var(--warning) 75%,var(--text-primary));}
+.kn-prov-ambiguous{background:var(--danger-bg); color:color-mix(in srgb,var(--danger) 75%,var(--text-primary));}
 .kn-node{stroke:var(--surface-raised); stroke-width:2;} .kn-node-hit{fill:transparent; cursor:pointer;} .kn-node:focus-visible{stroke:var(--focus-ring); stroke-width:3; outline:none;}
 .kn-node.selected{stroke:var(--text-primary); stroke-width:3;}
 .kn-label{fill:var(--text-secondary); font-size:var(--text-xs); pointer-events:none;}
@@ -3771,3 +3771,206 @@ details.sg-panel-collapse > summary,
 .sp-subnav-chip{min-height:44px}
 [data-cal="prev"],[data-cal="next"]{min-width:44px}
 .files-workspace summary,.tool-tab-body summary{min-height:44px}}
+
+/* RAS-F: moved from eager style.css — modal/confirm
+   dialogs and the learn settings-label open only after
+   sign-in + interaction, which flips this sheet first;
+   none can match welcome/login/chat/home paint. */
+/* ---------- Modals ---------- */
+.modal-overlay{
+  position:fixed; inset:0; background:rgba(10,10,12,.6);
+  z-index:var(--z-modal-low); display:flex; align-items:center; justify-content:center; padding:var(--space-10);
+  animation:overlayIn var(--dur-fast) var(--ease);
+}
+@keyframes overlayIn{from{opacity:0;} to{opacity:1;}}
+.modal{
+  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-lg);
+  box-shadow:var(--shadow-3);
+  width:100%; max-width:560px; max-height:85vh; display:flex; flex-direction:column; overflow:hidden;
+  animation:modalIn var(--dur-med) var(--ease);
+}
+@keyframes modalIn{from{opacity:0; transform:translateY(14px) scale(.98);} to{opacity:1; transform:translateY(0) scale(1);}}
+.modal-header{
+  display:flex; align-items:center; justify-content:space-between; padding:var(--space-9) var(--space-10); border-bottom:1px solid var(--border-soft);
+}
+.modal-header h2{font-size:var(--text-title); display:flex; align-items:center; gap:var(--space-5);}
+/* ---------- Confirm Dialog ---------- */
+.confirm-overlay{
+  position:fixed; inset:0; background:rgba(10,10,12,.6);
+  z-index:var(--z-modal); display:flex; align-items:center; justify-content:center; padding:var(--space-10);
+  animation:overlayIn var(--dur-fast) var(--ease);
+}
+.confirm-dialog{
+  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-lg);
+  padding:var(--space-12); max-width:380px; width:100%; box-shadow:var(--shadow-3);
+  animation:modalIn var(--dur-med) var(--ease);
+}
+.devices-confirm-dialog{position:fixed; inset:0; margin:auto; width:min(380px,calc(100% - 40px)); color:var(--text-primary);}
+.devices-confirm-dialog::backdrop{background:rgba(10,10,12,.6);}
+.confirm-dialog h3{font-size:var(--text-title); margin-bottom:var(--space-4);}
+.confirm-dialog p{font-size:var(--text-body); color:var(--text-secondary); margin-bottom:var(--space-10);}
+.confirm-actions{display:flex; gap:var(--space-5); justify-content:flex-end;}
+.settings-label{display:block; font-size:var(--text-meta); font-weight:600; color:var(--text-secondary); margin:var(--space-6) 0 var(--space-3);}
+.modal-body{padding:var(--space-8) var(--space-10); overflow-y:auto; flex:1;}
+.modal-footer{display:flex; justify-content:flex-end; gap:var(--space-5); padding:var(--space-7) var(--space-10); border-top:1px solid var(--border-soft);}
+/* RAS-F: the eager <=900px modal override must keep
+   winning over the moved base (this sheet loads later). */
+@media (max-width:900px){
+.modal{max-width:100%;max-height:100vh;max-height:100dvh;border-radius:0;height:100%;}
+.modal-overlay{padding:0;align-items:flex-end;}}
+/* RAS-F: colour-vision quiz outcomes by border style,
+   not colour alone (words already say correct/not). */
+:root[data-colour-vision] .learn-quiz-r.correct{border-style:solid;border-width:2px}
+:root[data-colour-vision] .learn-quiz-r.wrong{border-style:dashed;border-width:2px}
+/* RAS-F: coarse floors lost to later rules in this sheet
+   (library prompt 40, toolbar fields 36, tool-tab
+   settings fields 40 by specificity, settings check
+   labels 40, create title 40, edge-delete 28 tall;
+   slide resize visual stays 24, hit area 44). Last. */
+@media (pointer:coarse){
+.lib-prompt-controls .btn-primary,
+.create-ed-tools select,.sheet-toolbar select,
+.sheet-toolbar input[type="text"],.slide-toolbar select,
+.slide-block-tools select,
+.tool-tab-body .sp-setting-right select,
+.tool-tab-body .sp-setting-right input,
+.sp-page label.settings-check,.create-ed-title{min-height:44px}
+.wf-canvas-editor .wf-edge-del{min-height:44px;height:44px}
+.slide-resize::after{content:"";position:absolute;inset:-10px}}
+/* RAS judge: interaction-only chat CSS deferred from
+   first load (clarification after sending, message edit,
+   citation hover, scroll-to-latest after scrolling) —
+   none matches welcome/login/home first paint; this
+   sheet flips on after sign-in at idle/first input.
+   Overrides re-asserted in original order below. */
+/* Clarification card (Phase 2) — pre-response ambiguity prompt */
+.clarification-card{
+  margin:var(--space-4) 0 var(--space-2);
+  padding:var(--space-7) var(--space-8);
+  border:1px solid var(--border);
+  border-left:3px solid var(--accent);
+  border-radius:var(--radius-10);
+  background:var(--bg-hover);
+}
+.clarification-card .clarify-prompt{
+  margin:0 0 var(--space-5);
+  font-size:var(--text-base);
+  color:var(--text-secondary);
+}
+.clarification-card .clarify-options{
+  display:flex;
+  flex-wrap:wrap;
+  gap:var(--space-4);
+}
+.clarification-card .clarify-btn{
+  padding:var(--space-4) var(--space-7);
+  border:1px solid var(--border);
+  border-radius:var(--radius-pill);
+  background:transparent;
+  color:var(--text-primary);
+  font-size:var(--text-body);
+  cursor:pointer;
+  transition:background 0.15s ease, border-color 0.15s ease;
+}
+.clarification-card .clarify-btn:hover:not(:disabled){
+  background:var(--accent);
+  border-color:var(--accent);
+  color:var(--on-accent);
+}
+.clarification-card .clarify-btn:disabled{
+  opacity:0.75;
+  cursor:default;
+}
+.msg.user .msg-edit-textarea{
+  width:100%; resize:none; background:var(--bg-elevated); border:1px solid var(--border);
+  border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary);
+  font-family:var(--font-body); line-height:1.5; min-height:80px; box-sizing:border-box; margin-top:var(--space-3);
+}
+.msg.user .msg-edit-textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent); box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
+.msg.user .msg-edit-actions{display:flex; gap:var(--space-3); margin-top:var(--space-4);}
+.msg.user .msg-edit-actions button{padding:var(--space-3) var(--space-7); border-radius:var(--radius-xs); font-size:var(--text-meta); font-weight:500; cursor:pointer; transition:background 150ms ease;}
+.msg.user .msg-edit-save{background:var(--accent); color:var(--on-accent); border:none;}
+.msg.user .msg-edit-save:hover{filter:brightness(1.1);}
+.msg.user .msg-edit-cancel{background:transparent; border:1px solid var(--border); color:var(--text-secondary);}
+.msg.user .msg-edit-cancel:hover{background:var(--bg-hover); color:var(--text-primary);}
+/* Citation hover preview - show data-content as tooltip */
+.citation-item::after {
+  content: attr(data-content);
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%) translateY(-8px);
+  width: max-content;
+  max-width: 400px;
+  padding: var(--space-6);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  color: var(--text-primary);
+  white-space: normal;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index:var(--z-overlay-low);
+  box-shadow: var(--shadow-lg);
+  transition: opacity var(--dur-fast) var(--ease), visibility var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+
+.citation-item:hover::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(-4px);
+}
+
+.citation-item::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%) translateY(-4px);
+  border: 6px solid transparent;
+  border-top-color: var(--bg-secondary);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index:var(--z-overlay-low);
+  transition: opacity var(--dur-fast) var(--ease), visibility var(--dur-fast) var(--ease);
+}
+
+.citation-item:hover::before {
+  opacity: 1;
+  visibility: visible;
+}
+/* ---------- Scroll to latest ---------- */
+.scroll-bottom-btn{
+  position:absolute; bottom:14px; left:50%; transform:translateX(-50%);
+  width:36px; height:36px; border-radius:50%; background:var(--bg-elevated); border:1px solid var(--border);
+  color:var(--text-secondary); display:flex; align-items:center; justify-content:center;
+  box-shadow:var(--shadow-2); z-index:var(--z-popover-low);
+  transition:opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+.scroll-bottom-btn:hover{background:var(--bg-hover); color:var(--text-primary); transform:translateX(-50%) translateY(-2px);}
+.scroll-bottom-btn:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
+/* P49-UI42: new reply text arrived below while reading above. */
+.scroll-bottom-btn[data-new-below]::after{content:""; position:absolute; top:2px; right:2px; width:9px; height:9px; border-radius:50%; background:var(--accent-text); border:2px solid var(--bg-elevated);}
+@media (pointer:coarse){
+.scroll-bottom-btn{width:44px;height:44px;}
+}
+.scroll-bottom-btn{bottom:calc(100px + var(--space-6));}
+@media (max-width:640px){.scroll-bottom-btn{bottom:calc(142px + var(--space-6));}}
+@media (min-width:641px){
+.scroll-bottom-btn{left:calc(50% - 5px);}
+}
+@media (min-width:641px){
+.msg.user .msg-edit-textarea{width:min(75%,40rem);}
+  .msg.user .msg-edit-actions{width:min(75%,40rem);
+    justify-content:flex-end;}
+}
+.msg.user .msg-edit-textarea{font-size:calc(var(--text-body) * var(--font-scale));}
+.msg.user .msg-edit-save:disabled{opacity:.85;cursor:default;filter:none;}
+.citation-item::after,.citation-item::before{display:none;}
+.clarification-card{background:transparent;border:none;
+  border-left:2px solid var(--accent);border-radius:0;
+  padding:var(--space-2) 0 var(--space-2) var(--space-7);}

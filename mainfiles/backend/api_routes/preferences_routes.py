@@ -323,7 +323,12 @@ async def put_personalization(payload: PersonalizationIn, request: Request,
     # be the side door.
     from ..account_security import request_is_pat
 
-    if request_is_pat(request) and any(
+    # RAS-A: a paired phone is not the owner session here
+    # either — the settings-blob sensitive-keys guard already
+    # treats it so; this route only checked for a PAT.
+    _is_paired = getattr(getattr(request, "state", None),
+                         "auth_kind", None) == "paired_device"
+    if (request_is_pat(request) or _is_paired) and any(
             getattr(payload, field) is not None for field in (
                 "custom_css", "custom_css_enabled",
                 "follow_up_prompt", "autocomplete_prompt",

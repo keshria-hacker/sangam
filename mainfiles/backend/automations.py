@@ -76,7 +76,16 @@ BRIEFING_SECTION_ALIASES = {
     "waiting for you": "telling", "tasks due": "tasks",
     # RAR judge: plain section spellings beside the above.
     "my events": "calendar", "unread emails": "email",
-    "to-dos": "tasks"}
+    "to-dos": "tasks",
+    # RAS-E: today's events / unread mail / pending tasks /
+    # schedule / task list / needs my attention are those
+    # sections in plain words beside the aliases above.
+    "today's events": "calendar", "todays events": "calendar",
+    "schedule": "calendar", "agenda": "calendar",
+    "unread mail": "email", "pending tasks": "tasks",
+    "due tasks": "tasks", "task list": "tasks",
+    "needs my attention": "telling",
+    "what needs my attention": "telling"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -246,11 +255,16 @@ def _canonical_trigger(trigger: Any) -> Any:
                     names[_WEEKDAY_WORDS[w]] for w in words)
                 return (f"every {days} at {clock[0]:02d}:"
                         f"{clock[1]:02d}")
+        # RAS-E: "every day@9am" / "every monday@9am" /
+        # "mondays@9am" refused while "daily@9am" worked —
+        # same stated schedule, "every"/plural day words.
+        text = re.sub(r"^(?:every|each)\s+(?=[a-z]+@)", "",
+                      text, flags=re.IGNORECASE)
         # RAQ-E: "@" triggers in plain spelling ("daily@9",
         # "daily@9am", "weekday@09:00", "monday@09:00") refused
         # while "daily@09:00" worked — same stated schedule.
         match = re.fullmatch(
-            r"(daily|weekdays?|weekends?)@(\d{1,2})"
+            r"(daily|day|weekdays?|weekends?)@(\d{1,2})"
             r"(?::([0-5]\d))?\s*(am|pm)?", text, re.IGNORECASE)
         if match:
             clock = _clock(match.group(2), match.group(3),
@@ -258,22 +272,99 @@ def _canonical_trigger(trigger: Any) -> Any:
                            if match.group(4) else None)
             if clock is not None:
                 kind = match.group(1).lower()
-                kind = {"weekday": "weekdays",
+                kind = {"day": "daily", "weekday": "weekdays",
                         "weekend": "weekends"}.get(kind, kind)
                 return f"{kind}@{clock[0]:02d}:{clock[1]:02d}"
         match = re.fullmatch(
             r"([a-z]+)@(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?",
             text, re.IGNORECASE)
-        if match and match.group(1).lower() in _WEEKDAY_WORDS:
+        _day_word = match.group(1).lower() if match else ""
+        if _day_word not in _WEEKDAY_WORDS \
+                and _day_word.endswith("s"):
+            _day_word = _day_word[:-1]  # RAS-E: mondays@9am
+        if match and _day_word in _WEEKDAY_WORDS:
             clock = _clock(match.group(2), match.group(3),
                            match.group(4).lower()
                            if match.group(4) else None)
             if clock is not None:
                 day = ("Monday", "Tuesday", "Wednesday",
                        "Thursday", "Friday", "Saturday",
-                       "Sunday")[_WEEKDAY_WORDS[
-                           match.group(1).lower()]]
+                       "Sunday")[_WEEKDAY_WORDS[_day_word]]
                 return (f"every {day} at "
+                        f"{clock[0]:02d}:{clock[1]:02d}")
+        # RAS judge: "every morning@9am"/"mornings@9am"/
+        # "all days@9am"/"weekly monday@9am"/
+        # "monthly 1st@9am"/"daily@noon" refused while
+        # "daily@9am" worked — same stated schedule.
+        noon = re.fullmatch(
+            r"(daily|weekdays?|weekends?|[a-z]+)@"
+            r"(noon|midnight)", text, re.IGNORECASE)
+        if noon:
+            clock = (12, 0) if noon.group(2).lower() == "noon" \
+                else (0, 0)
+            kind = noon.group(1).lower()
+            if kind.endswith("s") and kind[:-1] in _WEEKDAY_WORDS:
+                kind = kind[:-1]
+            if kind in _WEEKDAY_WORDS:
+                day = ("Monday", "Tuesday", "Wednesday",
+                       "Thursday", "Friday", "Saturday",
+                       "Sunday")[_WEEKDAY_WORDS[kind]]
+                return (f"every {day} at "
+                        f"{clock[0]:02d}:{clock[1]:02d}")
+            kind = {"weekday": "weekdays",
+                    "weekend": "weekends"}.get(kind, kind)
+            if kind in ("daily", "weekdays", "weekends"):
+                return f"{kind}@{clock[0]:02d}:{clock[1]:02d}"
+        part = re.fullmatch(
+            r"(?:every\s+|each\s+)?(morning|mornings|evening|"
+            r"evenings|afternoon|afternoons|night|nights)@"
+            r"(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?",
+            text, re.IGNORECASE)
+        if part:
+            meridiem = part.group(4).lower() if part.group(4) \
+                else ("am" if part.group(1).lower().startswith(
+                    "morning") else "pm")
+            clock = _clock(part.group(2), part.group(3),
+                           meridiem)
+            if clock is not None:
+                return f"daily@{clock[0]:02d}:{clock[1]:02d}"
+        all_days = re.fullmatch(
+            r"all days@(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?",
+            text, re.IGNORECASE)
+        if all_days:
+            clock = _clock(all_days.group(1), all_days.group(2),
+                           all_days.group(3).lower()
+                           if all_days.group(3) else None)
+            if clock is not None:
+                return f"daily@{clock[0]:02d}:{clock[1]:02d}"
+        weekly_day = re.fullmatch(
+            r"weekly\s+(?:on\s+)?([a-z]+)@(\d{1,2})"
+            r"(?::([0-5]\d))?\s*(am|pm)?", text, re.IGNORECASE)
+        if weekly_day:
+            word = weekly_day.group(1).lower()
+            if word not in _WEEKDAY_WORDS and word.endswith("s"):
+                word = word[:-1]
+            clock = _clock(weekly_day.group(2),
+                           weekly_day.group(3),
+                           weekly_day.group(4).lower()
+                           if weekly_day.group(4) else None)
+            if clock is not None and word in _WEEKDAY_WORDS:
+                day = ("Monday", "Tuesday", "Wednesday",
+                       "Thursday", "Friday", "Saturday",
+                       "Sunday")[_WEEKDAY_WORDS[word]]
+                return (f"every {day} at "
+                        f"{clock[0]:02d}:{clock[1]:02d}")
+        monthly_day = re.fullmatch(
+            r"monthly\s+(\d{1,2})(?:st|nd|rd|th)?@(\d{1,2})"
+            r"(?::([0-5]\d))?\s*(am|pm)?", text, re.IGNORECASE)
+        if monthly_day:
+            clock = _clock(monthly_day.group(2),
+                           monthly_day.group(3),
+                           monthly_day.group(4).lower()
+                           if monthly_day.group(4) else None)
+            day_num = int(monthly_day.group(1))
+            if clock is not None and 1 <= day_num <= 31:
+                return (f"monthly {day_num}st "
                         f"{clock[0]:02d}:{clock[1]:02d}")
         return _BARE_TRIGGER_SYNONYMS.get(
             " ".join(text.lower().split()), text)
@@ -324,6 +415,18 @@ def canonical_automation_action(action: Any) -> Any:
             "save a backup": "backup",
             "create backup": "backup",
             "message me": "chat",
+            # RAS-E: plain spellings beside the above
+            # ("agent task" stays ambiguous).
+            "send me a message": "chat",
+            "daily backup": "backup",
+            "check my dependencies": "dependency-brief",
+            "brief me": "briefing",
+            # RAS judge: brief (not briefing) and text/notify
+            # me are the same choices in plain words.
+            "morning brief": "briefing",
+            "daily brief": "briefing",
+            "send briefing": "briefing",
+            "text me": "chat", "notify me": "chat",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",

@@ -269,10 +269,14 @@ def test_code_fresh_spellings_ask():
         assert classify_tool_effect(
             "execute_code", {"code": code}) in (
                 "send", "publish", "delete"), code
-    for code in ("print(1 + 1)", "x = open('notes.txt').read()",
-                 "Path('x').write_text('hi')"):
+    for code in ("print(1 + 1)", "x = open('notes.txt').read()"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) is None, code
+    # RAS-E re-pin: Path.write_text left the ordinary list —
+    # the RAN judge floored file writes (see test_raj_a).
+    assert classify_tool_effect(
+        "execute_code",
+        {"code": "Path('x').write_text('hi')"}) == "delete"
 
 
 # --- browser / computer labels ----------------------------------------

@@ -1,5 +1,185 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AS seam complete, local only,
+no file/push/merge: lanes A-F + independent judge merged
+serially, none blocked this round; older blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/rar-d/rar-e untouched pending owner yes --
+A floors/refusal/MCP/secret/Auto/PAT/restore; B paste/
+draft-cap/thinking-search/caps-hint; C preview/hiding/
+robots/fix-verify/paired/trackers/browser-review; D
+create stale/download/draft honesty; E plain spellings
+born-off IST never-auto-send + 9 stale neighbour pins
+fixed truthfully (brief said 6, found 9); F coarse/AA/
+quiz cues/settings words/CSS deferred; judge 10 break
+groups fixed failing-first + first-load reclaim.
+Seam evidence final tree: RAS A-F+judge+docs-drift 65
+passed isolated (26 re-passed after browser-caught
+auth regex slash escape), browser release exact CI
+EXIT 0 562 PASS (analytics/picker/routing timeout
+flakes rerun green, fixtures copied from RAR seam),
+PoC changed-files PASS no new HIGH (78 files, 2 known
+baseline; test strings reworded), secret grep 0,
+first-load 421,262/455,000 B gz (33,738 headroom,
+budget unchanged). Residuals: blocked folders above
+pending owner yes; dynamic-name judging name-based
+with per-call approval; shell/code unconfined under
+Always stated in UI; Windows GUI/controller, live
+provider/mailbox/media/mic, real phone/screen-reader,
+owner laptop, CI green post-push; gate not passed,
+not perfect.
+
+Updated 2026-12-28 (Round AS INDEPENDENT JUDGE, local
+`ras/judge`, base merged seam `3f6b97f2c`; no
+file/push/merge; blocked sangam-rai-d/raj-c/sangam-ral-a/
+ral-b/sangam-ram-c/sangam-rar-b/d/e untouched): stranger
+breaks fixed failing-first (test_ras_judge 10 failed-first
+then 10 passed; RAS A-F + rag_b + RAR/RAQ judge neighbours
+79 passed isolated; rag_b collection error was stale
+scratch, file compiles/passes) — fresh dynamic/joined
+consequential family (86 names) ask on controller/agent/
+browser/computer, shell/code spellings ask, refusal
+apps/windows widened, MCP query/env/display junk refused/
+scrubbed, secret document stores closed, Auto -local
+families known-free; beginner ~wrap~/plain labels; preview
+HTML-attr/meta-refresh/wrap/scheme recipients named,
+identity/query secrets hidden, fill twins, fix-verify
+placeholders, paired PAT doors, tracker hosts; create
+diagram stale-while-deciding kept, download/gallery-delete
+double-confirm guarded; life triggers/actions/calendar
+plain spellings born off, IST 9am=03:30 UTC, email never
+auto-sends; settings everyday-word guides; restore
+full-upload consent quarantined; merged-seam signal
+fragment preview unshadowed. First-load reclaimed
+422,160 -> 421,262/455,000 B gz (898 B, 33,738 headroom)
+by deferring clarification/edit/citation-hover/scroll CSS
+to surfaces.css, 21 pins + AGENTS re-pinned truthfully,
+budget unchanged. Gate not passed, not perfect; Windows/
+live-provider/phone/laptop proof still owed.
+Updated 2026-12-28 (Round AS lane A, local `ras/a`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/sangam-rar-d/sangam-rar-e untouched):
+controller/agent/browser/MCP/model/file safety fresh
+variants fixed failing-first (dynamic/joined banking/
+telecom/utility/govt/legal/HR/devops/crypto/commerce/
+media acts ask every time, shell glab/nft/redis/
+codesign/dism/cloud-CLI/helm-repo/volume and code
+kill/socket/firestore/save-picker/vm/imap/playwright-
+selenium/windll/winreg spellings ask, browser/computer
+labels aligned, refusal Fifth Third/BMO/Netlify/Vercel/
+Heroku/Render + already-open distinctive windows, MCP
+card/identity/health/device query keys, JAVA_OPTS/
+PGDATA/cloud-config env pointers and salary/gps/imei/
+mac display scrubbing, secret HR/dsn/statement/deed/
+report stores, Auto librechat/open-webui/swarmui/kohya/
+speech/image/video -local and flowchart/mindmap/
+scanner/medical-imaging/calendar/identity-document
+needs; PAT settings-blob auto-search/full-upload/
+compression/cache switches and paired personalization
+PUT refused, restore security-catalog enablement and
+compression/cache consent quarantined; email never
+auto-sends, automations born off, reads/views ordinary,
+rejects reasoned in test_ras_a docstring); test_ras_a
+6 failed-first then 6 passed, RAR A/judge + fix29
+neighbours 25 passed (1 pre-existing fix28 failure on
+base, browserVoiceOutput default-True same-value save)
+and RAQ/RAP A+judge + RAS-A 38 passed isolated.
+First-load unchanged (no frontend change). Gate not
+passed, not perfect.
+Updated 2026-12-28 (Round AS lane B, local `ras/b`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/d/e untouched): beginner fresh variants fixed
+failing-first -- single-guillemet/dash-bullet wrapping and
+wrapped-plus-sentence/spaced marks on login/forgot/reset/
+setup/gateway/folder/code surfaces with page mirrors, plain
+labels (email/username, signed in as, recovery/reset/forgot
+password code, openai api key, connect to/api-model-local
+server/ollama address, documents/home folder, authenticator/
+confirmation, qr/pair phone), draft cap now evicts oldest
+across kinds so newest typed/pending/interrupted words are
+never the ones lost (sole newest refuses honestly), settings
+"chain of thought"/"thoughts" land on Show thinking
+(desktop/390px toggle pinned), Caps Lock hint on setup and
+Settings provider/gateway key boxes via shared Show/Hide.
+test_ras_b 6 failed-first + 1 pin, then RAS-B + RAH-RAQ B
+neighbours 55 passed isolated. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AS lane C, local `ras/c`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/d/e untouched): defensive/browser fresh
+variants fixed failing-first (test_ras_c 10 failed-first
+then 12 passed; + RAR-C/RAQ-C/RAP-C neighbours 47 passed
+isolated) — preview 〚〛/unquoted-HTML wraps, smsto/sip/
+sips/signal/payto recipients, verification/2fa query
+secrets, income/nominee/beneficiary/family/health/legal
+hiding (fill twins; postal pin-code readable again),
+robots // and /* */ comment delays, fix-verify at-line/
+file:/placeholder honesty, paired config-audit/providers/
+advisor/ledger doors refused like a PAT, tracker
+sovrn/appnexus/spotx/sizmek/ligatus/plista/exoclick/
+adsterra/propellerads/kargo/yieldmo/owneriq/smartclip/
+freewheel/adition/trafficjunky hosts, browser-review
+aria-label/label/title/alt/value labels bound + consumed
+once; batch canonical/SSRF agreement pinned. First-load
+unchanged (backend only). Gate not passed, not perfect.
+Updated 2026-12-28 (Round AS lane D, local `ras/d`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/d/e untouched): create journeys fresh
+variants fixed failing-first (writing copy-label restore,
+data CSV-edit cancels large-run confirm, motion send
+finish only own job, diagram export IR submitted source +
+brand earlier naming, poster New/Open edits while deciding
++ saved-list newer pick, research approve-time picks +
+clarify hint clears, media delete guard, podcast draft
+kept until generate success + refresh current episode +
+render download/earlier naming, slides undo cannot-restore
+named, document delete guard, sheet import key kept for
+retry; rejects reasoned in test_ras_d docstring).
+test_ras_d 16 failed-first then passed; RAS-D + RAQ-D +
+RAP-D 33 passed isolated. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AS lane E, local `ras/e`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/d/e untouched): life/email/calendar/
+automations fresh plain spellings fixed failing-first
+(every/plural @ triggers, send-me-a-message/daily-backup/
+check-my-dependencies/brief-me, today's-events/unread-mail/
+pending-tasks/schedule/task-list/needs-my-attention
+sections, every-other repeats, noun freq, tues/thurs,
+refusal-word goal/task statuses, refusal-word life kinds,
+rs/rupees currency, display-name recipients, wrapped
+base64 attachments; born off, 9am IST exact, never
+auto-send, undo off, rejects reasoned in test_ras_e).
+Stale neighbour pins truthful, none weakened: 9 failing
+tests found across RAI/RAJ/RAK (parent count 6) -- file/
+storage writes now ask, diff-delete AA color-mix pin,
+badge.cat-design deferred pin, Call/Message history view
+aligned browser=computer (acts still ask). test_ras_e 5
+failed-first then passed; RAS-E + fixed neighbours 82
+passed and RAQ/RAP/RAO-E + RAR judge 21 passed isolated.
+Gate not passed, not perfect.
+Updated 2026-12-28 (Round AS lane F, local only, no
+file/push/merge; blocked sangam-rai-d/raj-c/sangam-ral-a/
+ral-b/sangam-ram-c/sangam-rar-b/d/e untouched): coarse
+44px floors re-asserted last where later rules won
+(tool-result/library/Continue/file-chip/sidebar-search
+eager; library prompt/toolbar fields/tool-tab settings
+fields/settings-check/create title/edge-delete height/
+slide-resize hit area lazy), knowledge provenance words
+75% status mix AA both themes + colour-vision palettes,
+quiz correct/wrong border-style cues, settings guides
+(instagram/facebook, presentation/slides, chess/puzzle/
+story/game, biodata/marksheet/college/admit card,
+broadband/dth), modal/confirm CSS deferred to lazy
+sheet (mobile override re-asserted); first-load
+421,666/455,000 B gz (33,334 headroom, 212 B reclaimed).
+Residuals: Windows GUI/controller, live provider/
+mailbox/media/mic, real phone/screen-reader, owner
+laptop, CI green post-push; gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AR seam complete, local only,
 no file/push/merge: lanes A/C/F + independent judge
 merged serially; lanes B/D/E classifier-blocked in new

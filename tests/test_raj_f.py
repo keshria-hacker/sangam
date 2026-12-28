@@ -106,10 +106,14 @@ def test_palette_voice_automations_css_deferred():
         ".vs-section textarea{border-radius:var(--radius-md);",
         vs) > vs
     # Can paint before sign-in / generic: stay eager.
-    for selector in (".badge.cat-design{", ".loading{",
+    for selector in (".loading{",
                      ".modal-body{", ".settings-label{",
                      ".chat-budget-dialog ul{"):
         assert selector in style, selector
+    # RAS-E re-pin: RAR-F deferred .badge.cat-design to the
+    # surfaces sheet; it is no longer eager.
+    assert ".badge.cat-design{" in surfaces
+    assert ".badge.cat-design{" not in style
 
 
 def _first_load_gz() -> int:

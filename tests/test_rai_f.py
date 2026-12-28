@@ -178,7 +178,9 @@ def test_colour_vision_status_rides_palette_tokens():
     # Diff add/remove must follow the palette, not fixed hex.
     assert ".ca-diff-add{display:block;background:var(--success-soft)" \
         in surfaces
-    assert ".file-diff-del{color:var(--danger)" in surfaces
+    # RAS-E re-pin: AA color-mix of the same danger token.
+    assert (".file-diff-del{color:color-mix(in srgb,"
+            "var(--danger) 75%,var(--text-primary))") in surfaces
     # Quiz correct/wrong borders ride the tokens wherever the
     # Learn block lives (eager or deferred sheet).
     both = _read("css/style.css") + surfaces

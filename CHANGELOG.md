@@ -1,5 +1,116 @@
 # Sangam changelog
 
+- Round AS seam (2026-12-28, local only, no
+  file/push/merge): lanes A-F + independent judge
+  merged serially; evidence RAS A-F+judge+docs-drift
+  65 passed isolated, browser release EXIT 0 562 PASS
+  (timeout flakes rerun green), PoC PASS no new HIGH
+  (78 files, 2 baseline), secret grep 0, first-load
+  421,262/455,000 B gz. Blocked older folders still
+  pending owner yes; gate not passed, not perfect.
+- Round AS independent judge (2026-12-28, local
+  `ras/judge`, base merged seam `3f6b97f2c`; no
+  file/push/merge; blocked lanes untouched): stranger
+  breaks fixed failing-first (test_ras_judge 10
+  failed-first then 10 passed; RAS A-F + rag_b +
+  RAR/RAQ judge 79 passed isolated; rag_b error was
+  stale scratch) — dynamic/joined consequential family,
+  shell/code spellings, refusal apps, MCP junk, secret
+  stores, Auto -local, beginner paste/labels, preview/
+  hiding/paired doors/trackers, create stale/double-
+  confirm, life plain spellings born off IST, settings
+  guides, restore full-upload quarantine, signal
+  fragment unshadowed. First-load 422,160 ->
+  421,262/455,000 B gz (33,738 headroom), pins
+  re-pinned truthfully. Gate not passed, not perfect.
+- Round AS lane A (2026-12-28, local `ras/a`, base RAR
+  seam `4440ebd1a`; no file/push/merge; blocked lanes
+  untouched): fresh stranger variants fixed failing-first
+  (test_ras_a 6 failed-first then 6 passed; RAR A/judge +
+  fix29 neighbours 25 passed with 1 pre-existing fix28
+  failure verified on base, RAQ/RAP A+judge + RAS-A 38
+  passed isolated) — dynamic/joined banking/telecom/
+  utility/govt/legal/HR/devops/crypto/commerce/media
+  acts ask every time (status/record views read), shell
+  glab-release/nft/redis-save/codesign/dism/cloud-CLI-
+  create/helm-repo/volume-create and code kill/socket-
+  connect/firestore-set/save-picker/vm-context/imap-
+  delete/playwright-selenium-click/windll/winreg ask,
+  browser/computer labels aligned, refusal Fifth Third/
+  BMO/Netlify/Vercel/Heroku/Render and already-open
+  Zerodha/Groww/OKX/Auth0/OneLogin/Ping/DigitalOcean/
+  Linode/Vultr/ADP/Deel windows (monitoring/ordinary
+  titles stay ordinary), MCP card/identity/health/device
+  query keys and JAVA_OPTS/PGDATA/AIRFLOW/DBT/cloud-
+  config env refused, salary/gps/imei/mac display
+  scrubbed, secret deel/bamboohr/sentry-dsn/statement/
+  form16/loan/deed/credit-report stores closed, Auto
+  librechat/open-webui/swarmui/kohya/onnxruntime/dia/
+  orpheus/canary/speechbrain/funasr/sensevoice/qwen-
+  image/hunyuan-video/wan-video-local known-free and
+  flowchart/mindmap/scanner/xray/mri/ultrasound/ecg/
+  calendar/prescription/resume/certificate/marksheet/
+  passport/aadhaar needs routed, PAT cannot flip auto
+  web search/full-upload/context-compression/response-
+  cache in the settings blob, paired phone cannot PUT
+  personalization, restore quarantines security-catalog
+  enablement and compression/cache consent. Gate not
+  passed, not perfect.
+- Round AS lane B (2026-12-28, local `ras/b`, base RAR
+  seam `4440ebd1a`; no file/push/merge; blocked worktrees
+  untouched): beginner fresh paste shapes fixed failing-first
+  (guillemet/dash-bullet/wrapped-plus-sentence + plain labels
+  across login/forgot/reset/setup/gateway/folder/codes, page
+  mirrors), cross-kind draft cap keeps newest words, settings
+  chain-of-thought/thoughts find Show thinking, Caps Lock hint
+  on setup/provider/gateway key boxes. test_ras_b 6
+  failed-first + 1 pin; RAS-B + RAH-RAQ B neighbours 55 passed
+  isolated. Gate not passed, not perfect.
+- Round AS lane C (2026-12-28, local `ras/c`, base RAR
+  seam `4440ebd1a`; no file/push/merge; blocked folders
+  untouched): defensive/browser fresh variants fixed
+  failing-first (test_ras_c 10 failed-first then 12
+  passed; + RAR-C/RAQ-C/RAP-C neighbours 47 passed
+  isolated) — preview wraps/HTML/scheme recipients and
+  query secrets, identity/family/health/legal hiding
+  (fill twins, postal pin-code readable), robots comment
+  delays, fix-verify honesty, paired audit/provider/
+  ledger doors, tracker hosts, browser-review label
+  fields bound/consumed once; batch/SSRF pinned.
+- Round AS lane D (2026-12-28, local `ras/d`, base RAR
+  seam `4440ebd1a`; no file/push/merge): create journeys
+  fresh variants fixed failing-first (test_ras_d 16
+  failed-first then passed; RAS-D + RAQ-D + RAP-D 33
+  passed isolated) — writing copy label, data confirm
+  cancel, motion send ownership, diagram IR source/brand,
+  poster deciding edits/pick, research approve picks/
+  clarify hint, media/podcast delete/draft/refresh/render
+  download, slides undo naming, document delete guard,
+  sheet import retry key. Gate not passed, not perfect.
+- Round AS lane E (2026-12-28, local `ras/e`, base RAR
+  seam `4440ebd1a`; no file/push/merge; blocked worktrees
+  untouched): life/email/calendar/automations fresh plain
+  spellings fixed failing-first (test_ras_e 5 failed-first
+  then passed; RAS-E + fixed neighbours 82 passed, RAQ/
+  RAP/RAO-E + RAR judge 21 passed isolated) — every/plural
+  @ triggers, plain actions/sections, every-other repeats,
+  noun freq, tues/thurs, refusal-word statuses/life kinds,
+  rs/rupees, display-name recipients, wrapped base64;
+  born off, 9am IST exact, never auto-send, undo off.
+  Stale RAI/RAJ/RAK pins (9 tests found) re-pinned to
+  current truth, none weakened. Gate not passed.
+- Round AS lane F (2026-12-28, local only, no
+  file/push/merge): coarse 44px floors re-asserted last
+  (tool-result/library/Continue/file-chip/sidebar-search;
+  library prompt/toolbar fields/tool-tab settings fields/
+  settings-check/create title/edge-delete/slide-resize
+  hit area), provenance words 75% mix AA both themes +
+  colour-vision, quiz border-style cues, settings guides
+  (instagram/facebook, presentation/slides, chess/puzzle/
+  story/game, biodata/marksheet/college, broadband/dth),
+  modal/confirm CSS deferred; first-load
+  421,666/455,000 B gz (212 B reclaimed).
+
 - Round AR seam (2026-12-28, local only, no
   file/push/merge): lanes A/C/F + judge merged serially,
   B/D/E classifier-blocked (sangam-rar-b/d/e, zero

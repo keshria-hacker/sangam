@@ -1867,60 +1867,9 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
   margin-left:var(--space-13);
 }
 
-/* Clarification card (Phase 2) — pre-response ambiguity prompt */
-.clarification-card{
-  margin:var(--space-4) 0 var(--space-2);
-  padding:var(--space-7) var(--space-8);
-  border:1px solid var(--border);
-  border-left:3px solid var(--accent);
-  border-radius:var(--radius-10);
-  background:var(--bg-hover);
-}
-.clarification-card .clarify-prompt{
-  margin:0 0 var(--space-5);
-  font-size:var(--text-base);
-  color:var(--text-secondary);
-}
-.clarification-card .clarify-options{
-  display:flex;
-  flex-wrap:wrap;
-  gap:var(--space-4);
-}
-.clarification-card .clarify-btn{
-  padding:var(--space-4) var(--space-7);
-  border:1px solid var(--border);
-  border-radius:var(--radius-pill);
-  background:transparent;
-  color:var(--text-primary);
-  font-size:var(--text-body);
-  cursor:pointer;
-  transition:background 0.15s ease, border-color 0.15s ease;
-}
-.clarification-card .clarify-btn:hover:not(:disabled){
-  background:var(--accent);
-  border-color:var(--accent);
-  color:var(--on-accent);
-}
-.clarification-card .clarify-btn:disabled{
-  opacity:0.75;
-  cursor:default;
-}
-
 /* User message edit */
 .msg.user .msg-actions{justify-content:flex-end;}
 .msg .copy-selection-btn[hidden]{display:none;}
-.msg.user .msg-edit-textarea{
-  width:100%; resize:none; background:var(--bg-elevated); border:1px solid var(--border);
-  border-radius:var(--radius-sm); padding:var(--space-5) var(--space-6); font-size:var(--text-body); color:var(--text-primary);
-  font-family:var(--font-body); line-height:1.5; min-height:80px; box-sizing:border-box; margin-top:var(--space-3);
-}
-.msg.user .msg-edit-textarea:focus:not(:focus-visible){outline:none; border-color:var(--accent); box-shadow:0 0 0 2px rgba(var(--accent-rgb),.12);}
-.msg.user .msg-edit-actions{display:flex; gap:var(--space-3); margin-top:var(--space-4);}
-.msg.user .msg-edit-actions button{padding:var(--space-3) var(--space-7); border-radius:var(--radius-xs); font-size:var(--text-meta); font-weight:500; cursor:pointer; transition:background 150ms ease;}
-.msg.user .msg-edit-save{background:var(--accent); color:var(--on-accent); border:none;}
-.msg.user .msg-edit-save:hover{filter:brightness(1.1);}
-.msg.user .msg-edit-cancel{background:transparent; border:1px solid var(--border); color:var(--text-secondary);}
-.msg.user .msg-edit-cancel:hover{background:var(--bg-hover); color:var(--text-primary);}
 
 /* Timestamps: hidden by default, visible on hover and keyboard focus */
 .msg .msg-time{opacity:0; transition:opacity 150ms ease;}
@@ -2408,57 +2357,6 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 .md-form-removed{font-size:.9em;opacity:.8;border:1px dashed currentColor;border-radius:var(--radius-sm);padding:0 var(--space-2)}
 .artifact-nav-blocked{border:1px dashed currentColor;border-radius:var(--radius-sm);padding:var(--space-4);display:grid;gap:var(--space-3);justify-items:start}
 
-/* Citation hover preview - show data-content as tooltip */
-.citation-item::after {
-  content: attr(data-content);
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%) translateY(-8px);
-  width: max-content;
-  max-width: 400px;
-  padding: var(--space-6);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-soft);
-  border-radius: var(--radius-md);
-  font-size: var(--text-xs);
-  line-height: 1.5;
-  color: var(--text-primary);
-  white-space: normal;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  z-index:var(--z-overlay-low);
-  box-shadow: var(--shadow-lg);
-  transition: opacity var(--dur-fast) var(--ease), visibility var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
-}
-
-.citation-item:hover::after {
-  opacity: 1;
-  visibility: visible;
-  transform: translateX(-50%) translateY(-4px);
-}
-
-.citation-item::before {
-  content: "";
-  position: absolute;
-  bottom: 100%;
-  left: 50%;
-  transform: translateX(-50%) translateY(-4px);
-  border: 6px solid transparent;
-  border-top-color: var(--bg-secondary);
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  z-index:var(--z-overlay-low);
-  transition: opacity var(--dur-fast) var(--ease), visibility var(--dur-fast) var(--ease);
-}
-
-.citation-item:hover::before {
-  opacity: 1;
-  visibility: visible;
-}
-
 /* ---------- Skeleton loaders ---------- */
 .skeleton-wrap{display:flex; flex-direction:column; gap:var(--space-11); padding:var(--space-3) 0 var(--space-10);}
 .skeleton-msg{display:flex; gap:var(--space-7);}
@@ -2490,18 +2388,6 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 .error-state.backend-down .comment{color:var(--text-tertiary);}
 .error-state.backend-down .btn-secondary{margin-top:var(--space-2);}
 
-/* ---------- Scroll to latest ---------- */
-.scroll-bottom-btn{
-  position:absolute; bottom:14px; left:50%; transform:translateX(-50%);
-  width:36px; height:36px; border-radius:50%; background:var(--bg-elevated); border:1px solid var(--border);
-  color:var(--text-secondary); display:flex; align-items:center; justify-content:center;
-  box-shadow:var(--shadow-2); z-index:var(--z-popover-low);
-  transition:opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
-}
-.scroll-bottom-btn:hover{background:var(--bg-hover); color:var(--text-primary); transform:translateX(-50%) translateY(-2px);}
-.scroll-bottom-btn:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
-/* P49-UI42: new reply text arrived below while reading above. */
-.scroll-bottom-btn[data-new-below]::after{content:""; position:absolute; top:2px; right:2px; width:9px; height:9px; border-radius:50%; background:var(--accent-text); border:2px solid var(--bg-elevated);}
 
 /* ---------- Composer ---------- */
 .composer-wrap{flex:none; padding:0 var(--space-8) var(--space-5);}
@@ -2630,24 +2516,7 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 /* D-P4-A3-4 (F-P2-11): the info mark on the estimate button. */
 .token-counter .fa-circle-info{font-size:var(--text-label); color:var(--text-tertiary);}
 
-/* ---------- Modals ---------- */
-.modal-overlay{
-  position:fixed; inset:0; background:rgba(10,10,12,.6);
-  z-index:var(--z-modal-low); display:flex; align-items:center; justify-content:center; padding:var(--space-10);
-  animation:overlayIn var(--dur-fast) var(--ease);
-}
-@keyframes overlayIn{from{opacity:0;} to{opacity:1;}}
-.modal{
-  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-lg);
-  box-shadow:var(--shadow-3);
-  width:100%; max-width:560px; max-height:85vh; display:flex; flex-direction:column; overflow:hidden;
-  animation:modalIn var(--dur-med) var(--ease);
-}
-@keyframes modalIn{from{opacity:0; transform:translateY(14px) scale(.98);} to{opacity:1; transform:translateY(0) scale(1);}}
-.modal-header{
-  display:flex; align-items:center; justify-content:space-between; padding:var(--space-9) var(--space-10); border-bottom:1px solid var(--border-soft);
-}
-.modal-header h2{font-size:var(--text-title); display:flex; align-items:center; gap:var(--space-5);}
+/* RAS-F: modal bases moved to surfaces.css (interaction-only). */
 .settings-section{padding:var(--space-7) 0; border-bottom:1px solid var(--border-soft);}
 .settings-section:last-child{border-bottom:none;}
 .settings-section h3{font-size:var(--text-meta); text-transform:uppercase; letter-spacing:.06em; color:var(--text-tertiary); margin-bottom:var(--space-6);}
@@ -2706,22 +2575,7 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
    24px tap-size floor. min-height lifts them (verified 21px -> 28px). */
 input[type="file"]{min-height:28px;}
 
-/* ---------- Confirm Dialog ---------- */
-.confirm-overlay{
-  position:fixed; inset:0; background:rgba(10,10,12,.6);
-  z-index:var(--z-modal); display:flex; align-items:center; justify-content:center; padding:var(--space-10);
-  animation:overlayIn var(--dur-fast) var(--ease);
-}
-.confirm-dialog{
-  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-lg);
-  padding:var(--space-12); max-width:380px; width:100%; box-shadow:var(--shadow-3);
-  animation:modalIn var(--dur-med) var(--ease);
-}
-.devices-confirm-dialog{position:fixed; inset:0; margin:auto; width:min(380px,calc(100% - 40px)); color:var(--text-primary);}
-.devices-confirm-dialog::backdrop{background:rgba(10,10,12,.6);}
-.confirm-dialog h3{font-size:var(--text-title); margin-bottom:var(--space-4);}
-.confirm-dialog p{font-size:var(--text-body); color:var(--text-secondary); margin-bottom:var(--space-10);}
-.confirm-actions{display:flex; gap:var(--space-5); justify-content:flex-end;}
+/* RAS-F: confirm-dialog bases moved to surfaces.css. */
 .confirm-actions .btn-secondary:focus-visible,
 .confirm-actions .btn-danger:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
 .onboarding-card .btn-secondary:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
@@ -3070,9 +2924,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
    (on-demand panels, never first paint). */
 /* Knowledge view styles live in css/surfaces.css (async, FIX13 seam). */
 /* RAJ-F: voice-studio CSS moved to surfaces.css. */
-.settings-label{display:block; font-size:var(--text-meta); font-weight:600; color:var(--text-secondary); margin:var(--space-6) 0 var(--space-3);}
-.modal-body{padding:var(--space-8) var(--space-10); overflow-y:auto; flex:1;}
-.modal-footer{display:flex; justify-content:flex-end; gap:var(--space-5); padding:var(--space-7) var(--space-10); border-top:1px solid var(--border-soft);}
+/* RAS-F: settings-label/modal body+footer moved to surfaces.css. */
 
 /* RAJ-F: automations CSS moved to surfaces.css. */
 /* ---------- Mobile late overrides ---------- */
@@ -3959,7 +3811,6 @@ body[data-pref-background-scope="everywhere"]:not([data-pref-chat-background="no
 
 @media (pointer:coarse){
   .send-btn,.composer-attach,#stopBtn,.chat-stop-btn{width:44px;height:44px;min-width:44px;min-height:44px;}
-  .scroll-bottom-btn{width:44px;height:44px;}
   .sidebar-empty-hint-link{min-height:44px;display:inline-flex;align-items:center;}
   .toast-close{width:44px;height:44px;min-width:44px;min-height:44px;}
   .chat-item-menu-btn{width:44px;height:44px;}
@@ -4722,8 +4573,6 @@ input[type="range"]{accent-color:var(--accent);}
 /* FIX12-CHATBOX: deep chat-box + UI perfection, round 12. */
 
 
-.scroll-bottom-btn{bottom:calc(100px + var(--space-6));}
-@media (max-width:640px){.scroll-bottom-btn{bottom:calc(142px + var(--space-6));}}
 
 /* 2. Narrow desktop / split-screen / 200% zoom (481-760px): the */
 @media (min-width:481px) and (max-width:760px){
@@ -5528,7 +5377,6 @@ input[type="range"]{accent-color:var(--accent);}
   .model-dropdown-search{padding-block:var(--space-3);}
   .model-dropdown-search input{min-height:36px;}
   /* 3. Scroll-to-latest on the composer axis. */
-  .scroll-bottom-btn{left:calc(50% - 5px);}
 }
 
 /* FIX26-A: chat/composer placement (docs/planning/fix26/).
@@ -5542,9 +5390,6 @@ input[type="range"]{accent-color:var(--accent);}
    actions leave until Cancel/Save ends the edit. */
 .msg.msg-editing .msg-actions{display:none;}
 @media (min-width:641px){
-  .msg.user .msg-edit-textarea{width:min(75%,40rem);}
-  .msg.user .msg-edit-actions{width:min(75%,40rem);
-    justify-content:flex-end;}
 }
 /* 3. Density moves the whole row: compact 32px, roomy 38px.
    Coarse pointers keep their 44px floor. */
@@ -5589,8 +5434,6 @@ input[type="range"]{accent-color:var(--accent);}
 }
 /* 3. Edit box matches the user bubble it replaces (was fixed 14px
    even at the large font setting); empty Save reads disabled. */
-.msg.user .msg-edit-textarea{font-size:calc(var(--text-body) * var(--font-scale));}
-.msg.user .msg-edit-save:disabled{opacity:.85;cursor:default;filter:none;}
 /* 4. Attachment chip: name+size in one deliberate card, not a
    67px block; remove target and phone floor unchanged. */
 .file-chip{padding:var(--space-3) var(--space-3) var(--space-3) var(--space-5);}
@@ -5764,10 +5607,6 @@ input[type="range"]{accent-color:var(--accent);}
   border-bottom:1px solid var(--border-soft);}
 .citation-item:hover{background:transparent;}
 .citation-badge{background:transparent;padding:0;}
-.citation-item::after,.citation-item::before{display:none;}
-.clarification-card{background:transparent;border:none;
-  border-left:2px solid var(--accent);border-radius:0;
-  padding:var(--space-2) 0 var(--space-2) var(--space-7);}
 /* Length/code notices: plain, Continue obvious. */
 .msg-truncated-notice{background:transparent;border:none;
   border-radius:0;padding:0;}
@@ -6316,3 +6155,13 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 .tool-split-close{min-height:44px}
 .chat-workspace .composer-controls .btn-secondary,
 .chat-workspace .composer-controls select{min-height:44px}}
+
+/* RAS-F: coarse floors lost to later/higher-specificity
+   rules (tool-result 36, library rows 40, Continue 36,
+   file-chip preview 32 at >=641px, sidebar search row
+   40 tall at >=641px). Last, coarse only. */
+@media (pointer:coarse){
+.tool-result-card .btn-secondary,.library ul li .btn,
+.msg-truncated-notice .continue-reply-btn,
+.file-chip-name{min-height:44px}
+.sidebar-search{min-height:44px}}

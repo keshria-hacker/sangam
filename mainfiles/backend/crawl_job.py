@@ -451,7 +451,10 @@ def _parse_robots_groups(
                     match = re.match(
                         rf"[\"']?\+?{number}\s*"
                         rf"(?:/|per)\s*\+?{number}"
-                        rf"\s*{unit}\.?(?:\s*;.*)?[\"']?$",
+                        # RAS-C: "// comment" / "/* comment */"
+                        # state the same rate.
+                        rf"\s*{unit}\.?(?:\s*(?:;|//|/\*).*)?"
+                        rf"[\"']?$",
                         rate.strip())
                     if match:
                         count = float(
@@ -464,10 +467,11 @@ def _parse_robots_groups(
             else:
                 # RAR judge: "5, comment" / "5 (comment)" /
                 # "5 [comment]" state the same pause as
-                # "5; comment".
+                # "5; comment". RAS-C: "5 // comment" and
+                # "5 /* comment */" likewise.
                 match = re.match(
                     rf"[\"']?\+?{number}\s*{unit}\.?"
-                    rf"(?:\s*(?:;|,|\(|\[).*)?[\"']?$",
+                    rf"(?:\s*(?:;|,|\(|\[|//|/\*).*)?[\"']?$",
                     value.strip().lower())
                 if match:
                     delay = float(

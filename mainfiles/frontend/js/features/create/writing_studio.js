@@ -82,7 +82,14 @@ async function copyText(text, button, stale = false) {
   let copied = false;
   try { await copyTextToClipboard(text); copied = true; } catch { /* label below */ }
   if (button) {
-    const label = button.textContent;
+    // RAS-D: a second copy inside the feedback window captured
+    // "Copied — earlier words" as the button's own label, so
+    // it said that forever. Keep the first label and restart
+    // the one restore timer.
+    if (button.dataset.copyLabel === undefined) {
+      button.dataset.copyLabel = button.textContent;
+    }
+    const label = button.dataset.copyLabel;
     // RAP-D: copying an earlier result said a plain "Copied",
     // like the reader Copy beside it already names stale words
     // in the text. Name them in the feedback too (the copied
@@ -90,7 +97,12 @@ async function copyText(text, button, stale = false) {
     button.textContent = copied
       ? (stale ? 'Copied — earlier words' : 'Copied')
       : 'Copy failed — select the text';
-    setTimeout(() => { button.textContent = label; }, 2000);
+    clearTimeout(Number(button.dataset.copyTimer) || undefined);
+    button.dataset.copyTimer = String(setTimeout(() => {
+      button.textContent = label;
+      delete button.dataset.copyLabel;
+      delete button.dataset.copyTimer;
+    }, 2000));
   }
 }
 

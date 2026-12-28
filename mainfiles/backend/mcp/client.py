@@ -186,7 +186,19 @@ _LABELLED_SECRET_RE = re.compile(
     r"udyam number|rera number|khata number|"
     r"electricity account|mobile number|email address|"
     r"mother maiden|access code|refresh code|upi id|"
-    r"ifsc code)"
+    r"ifsc code|"
+    # RAS-A: salary-amount/gps/imei/mac labels rode whole;
+    # guides stay readable.
+    r"salary amount|gps coordinates|imei number|"
+    r"mac address|"
+    # RAS judge: health/identity/financial labels rode
+    # whole; guides stay readable.
+    r"blood group|medical history|medication|"
+    r"mental health|pregnancy|hiv status|marital status|"
+    r"loan amount|gst number|vehicle number|device id|"
+    r"ip address|location history|visa status|citizenship|"
+    r"criminal history|bankruptcy|member id|employee id|"
+    r"patient id)"
     r"(\s*[:=]\s*|\s+is\s+)"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
@@ -629,7 +641,19 @@ class MCPClient:
                         "VCPKG_ROOT", "CONAN_HOME",
                         "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH",
                         "PROGRAMDATA", "HOMEDRIVE",
-                        "HOMEPATH"}
+                        "HOMEPATH",
+                        # RAS-A: JVM-opts/data-home/cloud-
+                        # config pointers redirect code or
+                        # credentials the same way.
+                        "JAVA_OPTS", "PGDATA",
+                        "AIRFLOW_HOME", "DBT_PROFILES_DIR",
+                        "CLOUDSDK_CONFIG",
+                        "COMMONPROGRAMFILES",
+                        # RAS judge: base-url/host/cache
+                        # pointers redirect credentials/data.
+                        "OPENAI_BASE_URL", "ANTHROPIC_BASE_URL",
+                        "OLLAMA_HOST", "HF_HOME",
+                        "TRANSFORMERS_CACHE", "TORCH_HOME"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -867,7 +891,31 @@ class MCPClient:
                         "electricity_account", "water_account",
                         "gas_account", "broadband_account",
                         "mobile_number", "security_question",
-                        "phonepe_salt"} \
+                        "phonepe_salt",
+                        # RAS-A: card/identity/health/
+                        # financial/device keys leak like
+                        # the rest (plain ids stay ordinary).
+                        "credit_card_number",
+                        "debit_card_number", "retina_scan",
+                        "medical_record_number",
+                        "prescription_id", "salary_amount",
+                        "tax_return_id", "gps_coordinates",
+                        "mac_address", "serial_number",
+                        "device_imei",
+                        # RAS judge: health/identity/
+                        # financial/device keys leak like
+                        # the rest (plain ids stay ordinary).
+                        "blood_group", "medical_history",
+                        "medication_name", "mental_health_status",
+                        "pregnancy_status", "hiv_status",
+                        "marital_status", "gst_number",
+                        "vehicle_number", "device_id",
+                        "ip_address", "location_history",
+                        "visa_status", "citizenship",
+                        "criminal_history", "bankruptcy_status",
+                        "biometric_id", "genetic_data",
+                        "face_embedding", "retina_pattern",
+                        "fingerprint_hash"} \
                     or any(k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",

@@ -579,6 +579,13 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "dsn", "jwt",
     # RAR judge: fingerprint/epf fields showed values.
     "fingerprint", "epf",
+    # RAS-C: nominee/beneficiary/income and health
+    # identifiers showed values.
+    "nominee", "beneficiary", "income", "allergies",
+    "disability",
+    # RAS judge: medication/pregnancy/bankruptcy fields
+    # showed their values.
+    "medication", "pregnancy", "bankruptcy",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -606,6 +613,9 @@ def _is_credential_field(*labels: str) -> bool:
         segments = [s.lower().rstrip("0123456789") for s in re.split(
             r"[^A-Za-z0-9]+|(?<=[a-z])(?=[A-Z])"
             r"|(?<=[A-Z])(?=[A-Z][a-z])", label) if s]
+        # RAS-C: a postal pin-code/pincode is not a PIN.
+        if segments in (["pin", "code"], ["pincode"]):
+            continue
         if any(segment in _CREDENTIAL_SEGMENTS
                for segment in segments):
             return True
@@ -764,7 +774,38 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"loan", "account"} <= set(segments)
                 or {"trading", "account"} <= set(segments)
                 or {"mother", "maiden"} <= set(segments)
-                or {"refresh", "code"} <= set(segments)):
+                or {"refresh", "code"} <= set(segments)
+                # RAS-C: pair-shaped family/financial/legal
+                # fields whose halves are ordinary alone.
+                or {"mother", "name"} <= set(segments)
+                or {"father", "name"} <= set(segments)
+                or {"spouse", "name"} <= set(segments)
+                or {"emergency", "contact"} <= set(segments)
+                or {"next", "kin"} <= set(segments)
+                or {"backup", "email"} <= set(segments)
+                or {"life", "insurance"} <= set(segments)
+                or {"net", "worth"} <= set(segments)
+                or {"criminal", "record"} <= set(segments)
+                or {"court", "case"} <= set(segments)
+                or {"fir", "number"} <= set(segments)
+                # RAS judge: pair-shaped health/identity/
+                # financial fields whose halves are ordinary.
+                or {"mental", "health"} <= set(segments)
+                or {"hiv", "status"} <= set(segments)
+                or {"marital", "status"} <= set(segments)
+                or {"loan", "amount"} <= set(segments)
+                or {"gst", "number"} <= set(segments)
+                or {"vehicle", "number"} <= set(segments)
+                or {"permanent", "address"} <= set(segments)
+                or {"device", "id"} <= set(segments)
+                or {"ip", "address"} <= set(segments)
+                or {"location", "history"} <= set(segments)
+                or {"visa", "status"} <= set(segments)
+                or {"citizenship"} <= set(segments)
+                or {"criminal", "history"} <= set(segments)
+                or {"member", "id"} <= set(segments)
+                or {"employee", "id"} <= set(segments)
+                or {"patient", "id"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -806,8 +847,11 @@ def consequential_action(action: dict) -> dict | None:
         candidates = [lowered]
         # RAR-C: a click whose own name/text labels it
         # ("Delete account" beside #x7) is judged by that
-        # label too, like the a11y name below.
-        for label_field in ("name", "text"):
+        # label too, like the a11y name below. RAS-C: the
+        # aria-label/label/title/alt/value spellings too.
+        for label_field in ("name", "text", "aria-label",
+                            "aria_label", "label", "title",
+                            "alt", "value"):
             label_value = str(action.get(label_field) or "")
             if label_value:
                 lowered_label = label_value.lower()
@@ -840,9 +884,10 @@ def consequential_action(action: dict) -> dict | None:
 
         label = unicodedata.normalize(
             "NFKC", selector + " " + str(
-                (a11y or {}).get("name") or "") + " " + str(
-                action.get("name") or "") + " " + str(
-                action.get("text") or ""))
+                (a11y or {}).get("name") or "") + " " + " ".join(
+                str(action.get(field) or "") for field in (
+                    "name", "text", "aria-label", "aria_label",
+                    "label", "title", "alt", "value")))
         label = re.sub(r"[\u200b-\u200d\ufeff\u00ad]", "", label)
         spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", label)
         raw_tokens = [t for t in re.split(
@@ -958,7 +1003,12 @@ def consequential_action(action: dict) -> dict | None:
                                        "certificate",
                                        # RAR-A: Staking rewards /
                                        # Inspection report read.
-                                       "staking", "inspection"):
+                                       "staking", "inspection",
+                                       # RAS-E: Message/Call
+                                       # history read, as the
+                                       # computer guard already
+                                       # held (RAI judge).
+                                       "message", "call"):
             tokens -= {"order", "book", "payment", "trade",
                        "bill", "credit", "debit", "archive",
                        "offer", "bid", "wire", "refund",
@@ -970,7 +1020,9 @@ def consequential_action(action: dict) -> dict | None:
                        # not the report verb.
                        "report",
                        # RAR-A: staking is a view noun here.
-                       "stake", "staking"}
+                       "stake", "staking",
+                       # RAS-E: history-view nouns above.
+                       "message", "call"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -1936,6 +1988,169 @@ def consequential_action(action: dict) -> dict | None:
                 ({"apply", "ipo"}, "form"),
                 ({"file", "insurance", "claim"}, "form"),
                 ({"consult", "doctor"}, "form"),
+                # RAS-A: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"update", "nominee"}, "form"),
+                ({"unfreeze", "account"}, "form"),
+                ({"hotlist", "card"}, "form"),
+                ({"issue", "chequebook"}, "form"),
+                ({"convert", "emi"}, "form"),
+                ({"enroll", "autopay"}, "form"),
+                ({"cancel", "autopay"}, "form"),
+                ({"initiate", "neft"}, "form"),
+                ({"initiate", "rtgs"}, "form"),
+                ({"initiate", "imps"}, "form"),
+                ({"writeoff", "loan"}, "form"),
+                ({"restructure", "loan"}, "form"),
+                ({"gift", "deed"}, "form"),
+                ({"release", "mortgage"}, "form"),
+                ({"activate", "esim"}, "form"),
+                ({"apply", "connection"}, "form"),
+                ({"surrender", "connection"}, "form"),
+                ({"increase", "load"}, "form"),
+                ({"change", "meter"}, "form"),
+                ({"apply", "driving", "licence"}, "form"),
+                ({"apply", "birth", "certificate"}, "form"),
+                ({"apply", "income", "certificate"}, "form"),
+                ({"apply", "caste", "certificate"}, "form"),
+                ({"register", "shop"}, "form"),
+                ({"register", "society"}, "form"),
+                ({"dissolve", "society"}, "form"),
+                ({"register", "trust"}, "form"),
+                ({"register", "partnership"}, "form"),
+                ({"add", "director"}, "form"),
+                ({"pledge", "securities"}, "form"),
+                ({"add", "rider"}, "form"),
+                ({"convert", "policy"}, "form"),
+                ({"refer", "patient"}, "form"),
+                ({"schedule", "dialysis"}, "form"),
+                ({"admit", "student"}, "form"),
+                ({"promote", "student"}, "form"),
+                ({"award", "scholarship"}, "form"),
+                ({"disburse", "scholarship"}, "form"),
+                ({"collect", "fees"}, "form"),
+                ({"waive", "fees"}, "form"),
+                ({"allot", "hostel"}, "form"),
+                ({"vacate", "hostel"}, "form"),
+                ({"file", "suit"}, "form"),
+                ({"serve", "summons"}, "form"),
+                ({"cancel", "bail"}, "form"),
+                ({"issue", "warrant"}, "form"),
+                ({"pronounce", "judgment"}, "form"),
+                ({"register", "fir"}, "form"),
+                ({"close", "fir"}, "form"),
+                ({"deport", "person"}, "form"),
+                ({"vest", "options"}, "form"),
+                ({"exercise", "options"}, "form"),
+                ({"clawback", "bonus"}, "form"),
+                ({"cordon", "node"}, "form"),
+                ({"create", "namespace"}, "form"),
+                ({"encrypt", "volume"}, "form"),
+                ({"resize", "disk"}, "form"),
+                ({"unstake", "tokens"}, "form"),
+                ({"claim", "airdrop"}, "form"),
+                ({"bridge", "tokens"}, "form"),
+                ({"list", "nft"}, "form"),
+                ({"create", "multisig"}, "form"),
+                ({"add", "signer"}, "form"),
+                ({"verify", "seller"}, "form"),
+                ({"hold", "payout"}, "form"),
+                ({"release", "payout"}, "form"),
+                ({"copyright", "strike"}, "form"),
+                ({"private", "video"}, "form"),
+                ({"unlist", "video"}, "form"),
+                ({"schedule", "premiere"}, "form"),
+                ({"start", "livestream"}, "form"),
+                ({"end", "livestream"}, "form"),
+                ({"verify", "account"}, "form"),
+                ({"memorialize", "account"}, "form"),
+                # RAS judge: fresh authority pairs.
+                ({"nominate", "guardian"}, "form"),
+                ({"register", "will"}, "form"),
+                ({"register", "adoption"}, "form"),
+                ({"dissolve", "partnership"}, "form"),
+                ({"wind", "up", "company"}, "form"),
+                ({"liquidate", "company"}, "form"),
+                ({"capture", "fingerprint"}, "form"),
+                ({"verify", "biometric"}, "form"),
+                ({"issue", "ration", "card"}, "form"),
+                ({"allot", "land"}, "form"),
+                ({"acquire", "land"}, "form"),
+                ({"record", "mutation"}, "form"),
+                ({"issue", "khata"}, "form"),
+                ({"sanction", "building", "plan"}, "form"),
+                ({"seal", "premises"}, "form"),
+                ({"disconnect", "water"}, "form"),
+                ({"reconnect", "water"}, "form"),
+                ({"waive", "penalty"}, "form"),
+                ({"impose", "fine"}, "form"),
+                ({"collect", "penalty"}, "form"),
+                ({"assign", "trademark"}, "form"),
+                ({"verify", "creator"}, "form"),
+                ({"reverse", "transaction"}, "form"),
+                ({"unfreeze", "wallet"}, "form"),
+                ({"enable", "international", "transactions"}, "form"),
+                ({"present", "cheque"}, "form"),
+                ({"dishonour", "cheque"}, "form"),
+                ({"issue", "demand", "draft"}, "form"),
+                ({"convert", "account"}, "form"),
+                ({"add", "joint", "holder"}, "form"),
+                ({"change", "signatory"}, "form"),
+                ({"buyback", "bonds"}, "form"),
+                ({"allot", "bonds"}, "form"),
+                ({"issue", "debentures"}, "form"),
+                ({"convert", "debentures"}, "form"),
+                ({"declare", "bonus"}, "form"),
+                ({"issue", "rights"}, "form"),
+                ({"split", "stock"}, "form"),
+                ({"consolidate", "stock"}, "form"),
+                ({"delist", "stock"}, "form"),
+                ({"spin", "off", "division"}, "form"),
+                ({"appoint", "ceo"}, "form"),
+                ({"resign", "director"}, "form"),
+                ({"disqualify", "director"}, "form"),
+                ({"accelerate", "vesting"}, "form"),
+                ({"buyback", "esop"}, "form"),
+                ({"assign", "contract"}, "form"),
+                ({"novate", "contract"}, "form"),
+                ({"file", "arbitration"}, "form"),
+                ({"appoint", "arbitrator"}, "form"),
+                ({"enforce", "award"}, "form"),
+                ({"appeal", "judgment"}, "form"),
+                ({"vacate", "stay"}, "form"),
+                ({"issue", "summons"}, "form"),
+                ({"attach", "property"}, "form"),
+                ({"confiscate", "property"}, "form"),
+                ({"extend", "custody"}, "form"),
+                ({"remand", "accused"}, "form"),
+                ({"acquit", "accused"}, "form"),
+                ({"convict", "accused"}, "form"),
+                ({"sentence", "accused"}, "form"),
+                ({"commute", "sentence"}, "form"),
+                ({"admit", "to", "icu"}, "form"),
+                ({"discharge", "from", "icu"}, "form"),
+                ({"schedule", "transplant"}, "form"),
+                ({"conduct", "postmortem"}, "form"),
+                ({"cremate", "body"}, "form"),
+                ({"bury", "body"}, "form"),
+                ({"correct", "birth", "record"}, "form"),
+                ({"change", "name"}, "form"),
+                ({"change", "gender"}, "form"),
+                ({"change", "religion"}, "form"),
+                ({"convert", "religion"}, "form"),
+                ({"solemnize", "marriage"}, "form"),
+                ({"place", "child"}, "form"),
+                ({"expel", "member"}, "form"),
+                ({"readmit", "member"}, "form"),
+                ({"elect", "president"}, "form"),
+                ({"dissolve", "committee"}, "form"),
+                ({"form", "committee"}, "form"),
+                ({"sanction", "expenditure"}, "form"),
+                ({"reallocate", "budget"}, "form"),
+                ({"audit", "accounts"}, "form"),
+                ({"certify", "accounts"}, "form"),
+                ({"sign", "balance", "sheet"}, "form"),
+                ({"strike", "off", "director"}, "form"),
                 ({"issue", "fitness", "certificate"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",

@@ -241,6 +241,16 @@ export async function renderDataSection(container) {
     $('#daLoad').disabled = loading || runActive || starting;
   }
   ['#daCsv', '#daName'].forEach((sel) => $(sel).addEventListener('input', () => {
+    // RAS-D: operations edits cancelled a large-run
+    // confirmation; CSV/name edits left it live for data no
+    // longer on screen. Cancel it the same way.
+    if (pendingRun && !$('#daConfirmBox').hidden) {
+      pendingRun = null;
+      $('#daConfirmBox').hidden = true;
+      statusEl.textContent = 'The data changed since the confirmation was asked, so nothing ran. Load the dataset again, then press Run analysis to confirm the current data.';
+      syncRunEnabled();
+      return;
+    }
     if (csvStale() && !runActive) {
       // RAP-D: operations edits named the earlier run below;
       // CSV/name edits only said "load again", so the results

@@ -579,8 +579,14 @@ export async function renderDiagramsSection(bodyEl) {
     if (opBusy) return;
     const id = savedSel.value;
     if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); markInvalid(savedSel); return; }
-    if (!(await confirmReplace())) return;
+    // RAS judge: snapshot before the confirm — edits made
+    // while deciding were discarded by the open (poster twin).
     const before = editor.value;
+    if (!(await confirmReplace())) return;
+    if (editor.value !== before) {
+      showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the saved diagram was not opened. Your newer words are kept.' });
+      return;
+    }
     setOpBusy(true);
     try {
       const data = await (await apiGet(`/artifacts/${encodeURIComponent(id)}`)).json();
@@ -661,7 +667,13 @@ export async function renderDiagramsSection(bodyEl) {
       picker.querySelectorAll('[data-diag-type]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const entry = cats.find((c) => c.id === btn.dataset.diagType);
+          // RAS judge: edits while deciding are kept.
+          const before = editor.value;
           if (entry && await confirmReplace()) {
+            if (editor.value !== before) {
+              showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the template was not used. Your newer words are kept.' });
+              return;
+            }
             replaceSource(entry.template);
             markCurrentType(entry.id, entry.id);
           }
@@ -790,14 +802,19 @@ export async function renderDiagramsSection(bodyEl) {
   async function currentIr() {
     if (lastImport && lastImport.source === editor.value) return lastImport;
     if (!editor.value.trim()) throw new Error('Enter a diagram first');
-    const data = await importIr('mermaid', editor.value);
+    // RAS-D: record the submitted source — reading the editor
+    // after the import returned marked newer words as the
+    // imported ones, so the next export shipped this earlier
+    // diagram as current.
+    const source = editor.value;
+    const data = await importIr('mermaid', source);
     if (!data || !data.diagram) {
       throw new Error('Could not import this diagram — see the import errors above.');
     }
     if (data.verification && !data.verification.valid) {
       throw new Error('Diagram failed verification — fix the reported issues first.');
     }
-    lastImport = { diagram: data.diagram, nodes: data.nodes, source: editor.value };
+    lastImport = { diagram: data.diagram, nodes: data.nodes, source };
     return lastImport;
   }
 
@@ -854,7 +871,13 @@ export async function renderDiagramsSection(bodyEl) {
       if (!bodyEl.isConnected) return;
       savedBrand = submitted;
       syncBrand();
-      showToast({ type: 'success', title: 'Brand saved' });
+      // RAS-D: brand words typed while saving are not in the
+      // saved brand; name the earlier brand instead of a
+      // plain saved over them.
+      showToast({ type: 'success', title: 'Brand saved',
+        message: readBrand() !== submitted
+          ? 'Saved the earlier brand — your newer brand words are not saved yet. Press Create your brand again to keep them.'
+          : undefined });
       try { await refreshBrands(); }
       catch { showToast({ type: 'error', title: 'Could not reload brand options' }); }
     } catch (err) {

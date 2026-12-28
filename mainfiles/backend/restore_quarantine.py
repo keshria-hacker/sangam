@@ -337,6 +337,13 @@ _STATEMENTS: tuple[tuple[str, str], ...] = (
     ("proposal_approvals_dropped",
      "UPDATE team_skill_proposals SET status='proposed' "
      "WHERE status='approved'"),
+    # RAS-A: a security-catalog enablement is authority to
+    # run that catalog tool — a restored backup must not
+    # revive a tool the owner disabled after the backup.
+    # Rows stay; re-enable deliberately in Settings.
+    ("security_catalog_off",
+     "UPDATE security_catalog_settings SET enabled=0 "
+     "WHERE enabled NOT IN (0, '0', 'false', 'False')"),
     ("security_browser_approvals_dropped",
      "UPDATE security_runs SET browser_automation_approved=0, "
      "browser_security_approved=0 "
@@ -560,11 +567,27 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 # images again. Default-on title/tags/
                 # follow-up switches stay.
                 ("renderUserMarkdown",
-                 "render_user_markdown_off")):
+                 "render_user_markdown_off"),
+                # RAS-A: context compression (default-off,
+                # rewrites tool output before sending) and
+                # response cache (default-off, reuses stored
+                # replies) are consent switches too.
+                # Default-on title/memory switches stay.
+                ("contextCompression",
+                 "context_compression_off"),
+                ("responseCache", "response_cache_off")):
             if blob.get(key) is True:
                 blob[key] = False
                 counts[count_key] = counts.get(count_key, 0) + 1
                 changed = True
+        # RAS judge: full-document upload mode is consent to
+        # send whole documents; a restored backup must not
+        # revive it (relevant-parts is the safe default).
+        if blob.get("defaultUploadMode") == "full":
+            blob["defaultUploadMode"] = "relevant"
+            counts["default_upload_mode_relevant"] = \
+                counts.get("default_upload_mode_relevant", 0) + 1
+            changed = True
         if changed:
             conn.execute(
                 "UPDATE user_preferences SET settings_json=? "
@@ -795,6 +818,11 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "voice_auto_send_off": "voice auto-send switched off",
         "files_fast_search_off": "file indexing switched off",
         "email_fast_search_off": "mail indexing switched off",
+        "security_catalog_off":
+            "security tool enablement(s) switched off",
+        "context_compression_off":
+            "context compression switched off",
+        "response_cache_off": "response cache switched off",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]

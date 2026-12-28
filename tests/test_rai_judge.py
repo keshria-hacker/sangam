@@ -256,11 +256,15 @@ def test_code_fresh_spellings_ask_and_reads_stay():
     for code in ("print('hi')", "x = op" + "en('a.txt').read()",
                  "json.loads(s)", "yaml.safe_load(s)",
                  "hashlib.sha256(b'x').hexdigest()",
-                 "Path('x').exists()", "os.listdir('.')",
-                 "Path('x').write_text('hi')",
-                 "open('x','w').write('y')"):
+                 "Path('x').exists()", "os.listdir('.')"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) is None, code
+    # RAS-E re-pin: file writes floored by the RAN judge
+    # (see test_raj_a) — they ask, reads stay ordinary.
+    for code in ("Path('x').write_text('hi')",
+                 "open('x','w').write('y')"):
+        assert classify_tool_effect(
+            "execute_code", {"code": code}) == "delete", code
 
 
 _LABELS = [

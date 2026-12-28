@@ -275,7 +275,15 @@ export async function renderResearchWorkspace(body) {
   });
   let clarifyRevision = 0;
   let clarifiedText = '';
-  question.addEventListener('input', () => { clarifyRevision += 1; });
+  question.addEventListener('input', () => {
+    clarifyRevision += 1;
+    // RAS-D: the sharpening hint was for the earlier question;
+    // editing it left that hint standing as current.
+    if (question.value.trim() !== clarifiedText) {
+      const hint = form.querySelector('[data-clarify]');
+      if (hint) hint.textContent = '';
+    }
+  });
   question.addEventListener('blur', async () => {
     const text = question.value.trim();
     const hint = form.querySelector('[data-clarify]');
@@ -1075,6 +1083,11 @@ export async function renderResearchWorkspace(body) {
         cardStatus.textContent = 'Every search is skipped, so there is nothing to run. Untick at least one.';
         return;
       }
+      // RAS-D: capture the run picks at approve time — reading
+      // them after the decide call let picks changed while
+      // approving silently join the run.
+      const pixelRead = form.querySelector('[data-pixel-read]')?.checked ?? false;
+      const focus = selectedFocus();
       deciding = true;
       approveBtn.disabled = true;
       rejectBtn.disabled = true;
@@ -1115,11 +1128,9 @@ export async function renderResearchWorkspace(body) {
           planDirty = false;
           await runCreatedJob(decided, {
             expectedProvider,
-            // Read at approve time: changing Source focus or the
-            // screenshot tick after the plan appeared used to be
-            // silently ignored (Round S-B).
-            pixelRead: form.querySelector('[data-pixel-read]')?.checked ?? false,
-            focus: selectedFocus(),
+            // Captured at approve time above (Round S-B/RAS-D).
+            pixelRead,
+            focus,
             request,
           });
         } finally {
