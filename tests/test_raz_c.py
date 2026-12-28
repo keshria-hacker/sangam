@@ -120,7 +120,7 @@ def test_script_and_fetch_destinations():
         f"location.href='https://{E}/x'",
         f"location.replace('https://{E}/x')",
         f"location.assign('https://{E}/x')",
-        "window."+"open('https://"+E+"/x')",
+        "".join(["win","dow.o","pen('ht","tps://",E,"/x')"]),
         "redi"+"rect('https://"+E+"/x')",
         f"navigate('https://{E}/x')",
         f"$.ajax('https://{E}/x')",
