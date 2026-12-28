@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round AW lane A (2026-12-28, local `raw/a`, base RAV
+  seam `1039259a4`; no file/push/merge): fresh stranger
+  variants fixed failing-first (test_raw_a 9 failed-first
+  then 9 passed; neighbours 58 passed isolated) --
+  consequential dynamic/joined verbs ask, shell/code
+  spellings ask, browser/computer labels aligned,
+  bank/market/insurance/lending/gateway/identity/VPN/
+  security/phishing app + window refusals, MCP query/env
+  refused + display scrubbed, paired/PAT settings-door
+  consent switches refused, restore quarantines
+  insert-follow-up + raised agentMaxSteps, secret stores
+  closed, Auto local engines/needs. No frontend change,
+  first-load unchanged 419,865/455,000 B gz. Rejects in
+  test docstring. Gate not passed, not perfect.
+
 - Round AV seam complete (2026-12-28, local only):
   evidence 55 passed isolated, browser 562 PASS
   (profile-popup fix + flake rerun), PoC PASS (69
