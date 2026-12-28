@@ -32,7 +32,7 @@ def _depth_at(css, needle):
 
 
 def test_calendar_and_email_styles_are_not_trapped_in_mobile_query():
-    css = _read("css/style.css")
+    css = _read("css/style.css") + _read("css/surfaces.css")  # RAL-F: calendar/email CSS deferred earlier
     # The P7-UI-1 mobile block must close before the Calendar section;
     # otherwise every rule until the next stray brace only applies
     # at <=760px and the desktop calendar/email layouts collapse.

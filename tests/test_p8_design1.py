@@ -9,7 +9,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 JS = FE / "js"
-CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
+CSS = ((FE / "css" / "style.css").read_text(encoding="utf-8")
+       + (FE / "css" / "surfaces.css").read_text(encoding="utf-8"))  # RAL-F: canvas CSS deferred
 
 
 def _read(rel):
@@ -45,7 +46,7 @@ def test_diagrams_canvas_first_grouped_one_primary():
 
 def test_design_preview_dominant_and_workflows_canvas_first():
     block = CSS.split("P8-DESIGN-1 canvas-first")[1]
-    assert ".design-studio{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)" in block
+    assert ".design-studio{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)" in CSS
     wf = _read("features/workflows/workflows.js")
     # List + canvas before templates, JSON create behind disclosure.
     assert wf.index("Your workflows") < wf.index("wfCanvasTitle") \

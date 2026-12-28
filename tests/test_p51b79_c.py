@@ -32,9 +32,9 @@ def test_colour_input_width_floor():
 
 def test_bare_disabled_button_dims_like_inputs():
     assert ("button:disabled,input:disabled,select:disabled,"
-            "textarea:disabled{opacity:.55;cursor:not-allowed;}"
+            "textarea:disabled{opacity:.75;cursor:not-allowed;}"
             ) in SURFACES
     # Class disabled rules still win by specificity.
     assert ".btn:disabled{opacity:.75; cursor:not-allowed;}" in CSS
-    assert ".icon-btn:disabled{opacity:.45; cursor:not-allowed;" in CSS
-    assert ".auth-submit:disabled{opacity:.6;cursor:wait;}" in CSS
+    assert ".icon-btn:disabled{opacity:.7; cursor:not-allowed;" in CSS
+    assert ".auth-submit:disabled{opacity:.85;cursor:wait;}" in CSS
