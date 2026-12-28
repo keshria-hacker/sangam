@@ -56,6 +56,21 @@
   named from the submitted prompt. First-load unchanged
   419,865/455,000 B gz (lazy surfaces only). Gate not
   passed, not perfect.
+- Round AW lane E (2026-12-28, local `raw/e`, base RAV
+  seam `1039259a4`; no file/push/merge): fresh plain
+  spellings fixed failing-first (test_raw_e 5 failed-first
+  then 5 passed; neighbours 29 passed isolated) --
+  automation working-day/range triggers (born off, 9am
+  IST = 03:30 UTC, undo off), today's-briefing/my-backup
+  actions, today's-calendar/pending-approvals sections,
+  calendar working-days/through/weekend-days/semi-annual
+  repeats, goal/task currently-working/yet-to-do,
+  most-urgent/critical priority, life cash-out/in kinds
+  + rupee "only" amounts, draft dash/bracket-name
+  recipients (never auto-send); stale RAU-E doctor-visit
+  pin corrected. First-load unchanged 419,865/455,000 B
+  gz. Rejects in test docstring. Gate not passed, not
+  perfect; Windows/live/phone/laptop owed.
 - Round AV seam complete (2026-12-28, local only):
   evidence 55 passed isolated, browser 562 PASS
   (profile-popup fix + flake rerun), PoC PASS (69

@@ -54,6 +54,29 @@ lists honest; 18 tracker hosts blocked; batch UTF-8/
 space/backslash canonical dedupe. Rejects pinned in test
 docstring. First-load unchanged (backend only). Gate not
 passed, not perfect; Windows/live-provider/phone owed.
+Updated 2026-12-28 (Round AW lane E, local `raw/e`, base
+RAV seam `1039259a4`; no file/push/merge): fresh plain
+spellings fixed failing-first (test_raw_e 5 failed-first
+then 5 passed; RAW+RAV+RAU+RAT E + RAV judge neighbours
+29 passed isolated) -- automation working-day/range/
+each-weekday/first-of-each-month/o'clock triggers (born
+off, 9am IST exact 03:30 UTC, undo restores off),
+show/give-me-today's-briefing + create/save/take-my-
+backup + send-me-a-chat + start-my-agent actions,
+today's-calendar/my-unread-mail/open-action-items/
+pending-approvals sections, calendar working-days/
+through-range/weekend-days/each-third-week/semi-annual/
+once-a-week repeats, goal/task currently-working/yet-to-
+do/left-to-do/all-done + being-reviewed, most-urgent/
+critical/first-priority, life cash-out/in + money-paid/
+earned + groceries/buy-list + medical-notes kinds and
+rupee "only" amounts, email draft dash/bracket-name
+recipients + bullet-no-space + trailing !/? stored plain
+(never auto-send); stale RAU-E "doctor visit" reject pin
+(accepted by AV judge) corrected. No frontend change,
+first-load unchanged 419,865/455,000 B gz. Rejects in
+test docstring. Gate not passed, not perfect; Windows/
+live/phone/laptop owed.
 Updated 2026-12-28 (Round AV seam complete, local only,
 no file/push/merge: lanes A-F + judge merged serially;
 owner target file at 5,100 commits, fixing continues).

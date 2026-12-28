@@ -451,7 +451,12 @@ def _natural_recurrence(raw: str) -> dict | None:
               # RAS judge: each/alternate/quarterly/plain
               # repeats refused beside the above.
               "each day": "daily", "each week": "weekly",
-              "each month": "monthly", "each year": "yearly"}
+              "each month": "monthly", "each year": "yearly",
+              # RAW-E: once a week / every single day / all
+              # days are those repeats in plain words.
+              "once a week": "weekly",
+              "every single day": "daily",
+              "all days": "daily"}
     if text in simple:
         return {"freq": simple[text], "interval": 1}
     # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
@@ -462,14 +467,22 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "mon-fri", "monday-friday", "mon to fri",
                 # RAV-E: through-spelling of the same range.
                 "monday to friday", "monday through friday",
-                "mon through fri"):
+                "mon through fri",
+                # RAW-E: working days and the every-range
+                # are the weekdays repeat.
+                "working days", "every working day",
+                "each working day", "every monday to friday",
+                "every monday through friday"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     # RAV-E: "sat-sun" beside "mon-fri" above.
     if text in ("weekends", "every weekend", "weekend",
                 "sat-sun", "saturday-sunday",
                 # RAV judge: every-spelling of the same range.
-                "every sat-sun", "every saturday-sunday"):
+                "every sat-sun", "every saturday-sunday",
+                # RAW-E: through-range and weekend days.
+                "saturday through sunday", "sat through sun",
+                "weekend days", "every weekend day"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [5, 6]}
     if text in ("fortnightly", "every fortnight",
@@ -480,7 +493,11 @@ def _natural_recurrence(raw: str) -> dict | None:
     if text in ("quarterly", "every quarter"):
         return {"freq": "monthly", "interval": 3}
     if text in ("half yearly", "half-yearly", "biannual",
-                "semiannually", "every six months"):
+                "semiannually", "every six months",
+                # RAW-E: semi-annual / every half year too
+                # ("bimonthly" stays refused — ambiguous).
+                "semi-annual", "semi annual",
+                "every half year"):
         return {"freq": "monthly", "interval": 6}
     if text in ("biweekly", "bi-weekly"):
         return {"freq": "weekly", "interval": 2}
@@ -529,7 +546,7 @@ def _natural_recurrence(raw: str) -> dict | None:
     # ("every 2nd monday" stays refused — alternate mondays
     # or the month's second monday is ambiguous).
     ordinal_word = re.fullmatch(
-        r"every (second|third|fourth|fifth|sixth|seventh|"
+        r"(?:every|each) (second|third|fourth|fifth|sixth|seventh|"
         r"eighth|ninth|tenth|eleventh|twelfth) "
         r"(day|days|week|weeks|month|months|year|years)", text)
     if ordinal_word:

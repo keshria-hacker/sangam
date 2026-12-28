@@ -91,7 +91,13 @@ _PRIORITY_WORDS = {"urgent": "high", "important": "high",
                    # RAV-E: plain priority spellings.
                    "highest priority": "high",
                    "very urgent": "high",
-                   "least important": "low"}
+                   "least important": "low",
+                   # RAW-E: plain priority spellings
+                   # ("not urgent" names no one level).
+                   "most urgent": "high", "critical": "high",
+                   "first priority": "high",
+                   "very high": "high", "very low": "low",
+                   "moderate priority": "medium"}
 # RAS-E: the refusal's own words ("being worked on",
 # "waiting to start", "being checked") and plain "doing" /
 # "not started" refused ("paused"/"waiting"/"open" name no
@@ -116,7 +122,14 @@ _GOAL_STATUS_WORDS = {"in progress": "active", "in_progress": "active",
                       # RAV-E: plain status spellings
                       # ("almost done" is no stored state).
                       "currently doing": "active",
-                      "still to do": "planned"}
+                      "still to do": "planned",
+                      # RAW-E: plain status spellings
+                      # ("for review" is no goal state).
+                      "currently working": "active",
+                      "working on it": "active",
+                      "yet to do": "planned",
+                      "left to do": "planned",
+                      "all done": "done"}
 _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "in review": "in_review", "to do": "todo",
                       "completed": "done", "complete": "done",
@@ -138,7 +151,15 @@ _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "to be done": "todo",
                       # RAV-E: plain status spellings.
                       "currently doing": "in_progress",
-                      "still to do": "todo"}
+                      "still to do": "todo",
+                      # RAW-E: plain status spellings.
+                      "currently working": "in_progress",
+                      "working on it": "in_progress",
+                      "yet to do": "todo",
+                      "left to do": "todo",
+                      "being reviewed": "in_review",
+                      "for review": "in_review",
+                      "all done": "done"}
 
 
 # P51B113-F: choices in words, never an echo of the typed
