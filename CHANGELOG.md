@@ -1,5 +1,14 @@
 # Sangam changelog
 
+- Round AL seam (2026-12-28, local only; no file/push/merge):
+  lanes C-F + independent judge merged serially; lanes A/B
+  blocked by system folder flag (A's 9 reproduced defect
+  groups staged unfixed in tests/test_ral_a.py), rai-d/raj-c
+  untouched. Evidence final tree: RAL C-F+judge+docs-drift
+  37 passed isolated, browser release 562 PASS (analytics
+  timeout flake rerun green), PoC PASS no new HIGH
+  (53 files, 0 baseline), secret grep 0, first-load
+  423,902/455,000 B gz. Gate not passed, not perfect.
 - Round AL judge (2026-12-28, local `ral/judge` only; no
   file/push/merge): independent stranger pass over lanes
   C-F (A/B blocked). Fresh variants fixed failing-first —
