@@ -246,7 +246,7 @@ def _clean_reset_code(raw: str) -> str:
         if table:
             text = table.group(1).strip()
         text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                      r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
+                      r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
                       r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
                       "", text)
         text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
@@ -256,6 +256,11 @@ def _clean_reset_code(raw: str) -> str:
             # RAQ-B: "recovery code:"/"reset token:" labels too.
             r"^(?:(?:your|my)\s+)?(?:password\s+)?"
             r"(?:reset[\s-]+code|recovery\s+code|reset\s+token"
+            # RAS-B: "recovery:"/"reset:"/"forgot password
+            # code:" labels copied from a note too.
+            r"|forgot[\s-]+password\s+code"
+            r"|reset\s+password\s+code|recovery\s+token"
+            r"|recovery|reset"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -270,7 +275,7 @@ def _clean_reset_code(raw: str) -> str:
                                ('"', '"'), ("'", "'"),
                                ("`", "`"), ("“", "”"), ("<", ">"),
                                ("(", ")"), ("[", "]"), ("{", "}"),
-                               ("«", "»"), ("【", "】"),
+                               ("«", "»"), ("【", "】"), ("‹", "›"),
                                # RAQ-B: strikethrough/spoiler/
                                # highlight, CJK brackets, smart
                                # single quotes.

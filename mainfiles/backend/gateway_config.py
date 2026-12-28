@@ -77,14 +77,16 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     # label line ("• Base URL: …", "1. Base URL: …") are the
     # same paste shape; the scheme check still runs below.
     # RAQ-B: "(addr)." / "[addr]," sentence wrapping.
-    ep = re.sub(r"([)\]])[.,;]+$", r"\1", ep)
-    if len(ep) >= 2 and ep[0] == "(" and ep[-1] == ")":
+    # RAS-B: wrapped-plus-sentence ('"addr".', "**addr**.").
+    ep = re.sub(r"([\"\'`*)\]}〉】»›])[.,;]+$", r"\1", ep)
+    if len(ep) >= 2 and (ep[0], ep[-1]) in (("(", ")"),
+                                            ("‹", "›")):
         ep = ep[1:-1].strip()
-    ep = re.sub(r"^(?:[-*+•·→➜>▶⇒»›◦▪]|\d+[.)])\s+"
+    ep = re.sub(r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                 r"(?=(?:url|uri|address|base\s+url|server|"
-                r"ollama|api\s+endpoint|api\s+address|endpoint|"
+                r"ollama(?:\s+(?:address|url))?|api\s+endpoint|api\s+address|endpoint|"
                 r"host|gateway|server\s+address|"
-                r"use\s+this\s+address)\b)", "", ep,
+                r"use\s+this\s+address|connect\s+to)\b)", "", ep,
                 flags=re.IGNORECASE)
     # RAJ-B: a whole curl command copied from API docs — the
     # address in it is the gateway address. Extract only the
@@ -130,7 +132,7 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     ep = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                 r"\1 ", ep, flags=re.DOTALL)
     ep = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
-                r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
+                r"|[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)]"
                 r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+"
                 r"(?=[\"'`*(\[«【「『〈~|=]?https?://)", "", ep)
     ep = re.sub(r"^(?:your\s+gateway\s+is\s+"
@@ -146,16 +148,22 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 r"|(?:url|uri|address|base\s+url|server|ollama"
                 r"|api\s+endpoint|api\s+address|endpoint|host"
                 r"|gateway(?:\s+(?:address|url))?|server\s+address"
+                r"|ollama\s+(?:address|url)"  # RAS-B
                 # RAQ-B: "server url:"/"link:"/"api base:"/
                 # "endpoint is"/"gateway is" labels too; a real
                 # http(s) address must still follow.
                 r"|server\s+url|api\s+link|link|api\s+base|base"
                 # RAQ judge: "api url:"/"endpoint url:" labels.
-                r"|api\s+url|endpoint\s+url"
+                r"|api\s+url|endpoint\s+url|api\s+server|model\s+server"
+                r"|local\s+server"  # RAS-B: server labels
                 r"|openai\s+base\s+url|use\s+this\s+address)"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
+    # RAS-B: "connect to <addr>" copied from instructions;
+    # the scheme check below still refuses a non-http address.
+    ep = re.sub(r"^connect\s+to\s+(?=[a-z][a-z0-9+.-]*://)",
+                "", ep, flags=re.IGNORECASE)
     ep = re.sub(r"^(?:url|uri)\s*=\s*(?=[\"']?https?://)",
                 "", ep, flags=re.IGNORECASE)
     ep = re.split(r"\s+#", ep, maxsplit=1)[0].strip()
@@ -172,7 +180,7 @@ def clean_gateway_endpoint(endpoint: str) -> str:
         # RAG judge: (addr) / [addr] / *addr* chat wrapping.
         elif len(ep) >= 2 and (ep[0], ep[-1]) in (
                 ("(", ")"), ("[", "]"), ("*", "*"),
-                ("«", "»"), ("【", "】"),
+                ("«", "»"), ("【", "】"), ("‹", "›"),
                 # RAQ-B: CJK brackets, smart quotes.
                 ("「", "」"), ("『", "』"), ("〈", "〉"),
                 ("\u201c", "\u201d"), ("\u2018", "\u2019"),
@@ -184,6 +192,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     # RAG judge: a sentence full stop / comma glued to the
     # copied address is wrapping, not part of the path.
     if "://" in ep:
+        # RAS-B: a spaced sentence mark ("addr .") is wrapping.
+        ep = re.sub(r"\s+[.,;]+$", "", ep)
         ep = ep.rstrip(".,;!…。")
         # RAI judge: a sentence closing bracket glued to the
         # copied address (…/v1) in a chat message) is wrapping

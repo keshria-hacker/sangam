@@ -46,6 +46,7 @@
  */
 import { apiFetch, plainApiMessage } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 import { showToolSection } from '../tabs/tabs.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { getSetting, setSetting } from '../../shared/settings_store.js';
@@ -67,28 +68,8 @@ function markInvalid(field) {
 
 // RAE-B: Show/Hide beside the key box (sign-in passwords got it
 // in RAC-B) — a beginner pasting a long key could not check it.
-// Reuses the sign-in classes; the stored key is never shown back.
-function addKeyShowHide(input) {
-  const wrap = document.createElement('span');
-  wrap.className = 'auth-pw-wrap';
-  input.replaceWith(wrap);
-  wrap.append(input);
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.className = 'auth-pw-toggle';
-  btn.textContent = 'Show';
-  btn.setAttribute('aria-label', 'Show key');
-  btn.setAttribute('aria-pressed', 'false');
-  btn.addEventListener('click', () => {
-    const show = input.type === 'password';
-    input.type = show ? 'text' : 'password';
-    btn.textContent = show ? 'Hide' : 'Show';
-    btn.setAttribute('aria-label', show ? 'Hide key' : 'Show key');
-    btn.setAttribute('aria-pressed', String(show));
-    input.focus({ preventScroll: true });
-  });
-  wrap.append(btn);
-}
+// RAS-B: the shared helper, so the Caps Lock hint comes too;
+// the stored key is never shown back.
 
 const DONE_KEY = 'sangam:setup-done';
 const DISMISSED_KEY = 'sangam:setup-dismissed';
@@ -544,7 +525,7 @@ async function showFirstRunSetup() {
       body.querySelector('#setupBack').addEventListener('click', () => { stepped = true; renderStep1(); });
       const saveBtn = body.querySelector('#setupSaveKey');
       const keyInput = body.querySelector('#setupKey');
-      addKeyShowHide(keyInput);
+      addPasswordShowHide(keyInput, 'key');
       keyInput.value = cloudDraft.key;
       keyInput.addEventListener('input', () => { cloudDraft.key = keyInput.value; });
       keyInput.addEventListener('keydown', (e) => {

@@ -94,6 +94,7 @@ def test_username_and_reset_fresh_wrapping_and_labels():
                   "email or username: beginner",
                   "signed in as beginner"):
         assert clean_username_paste(shape) == "beginner", shape
+    assert clean_username_paste("‹username: beginner›") == "beginner"
     assert clean_username_paste(
         "the user is beginner today") != "beginner"
     # Single underscore is a real username character (RAR).
@@ -110,7 +111,7 @@ def test_username_and_reset_fresh_wrapping_and_labels():
     # Page mirrors: guillemet/dash-bullet/label shapes.
     user_clean = AUTH_JS.split("function cleanUsernamePaste")[1] \
         .split("\n}\n")[0]
-    for marker in ("‹", "–", "email/username", "signed"):
+    for marker in ("‹", "–", "email", "sign(?:"):
         assert marker in user_clean, marker
     reset_clean = AUTH_JS.split("function cleanResetCode")[1] \
         .split("\n}\n")[0]
@@ -139,6 +140,8 @@ def test_setup_key_gateway_folder_fresh_wrapping_and_labels():
                   "ollama url: " + ADDR,
                   ADDR + " .", ADDR + " ,"):
         assert gw(shape) == ADDR, shape
+    assert gw("‹gateway: " + ADDR + "›") == ADDR
+    assert gw("– connect to " + ADDR) == ADDR
     try:
         gw("connect to ftp://api.example.com/v1")
     except ValueError as exc:
@@ -154,6 +157,10 @@ def test_setup_key_gateway_folder_fresh_wrapping_and_labels():
                   "docs folder: /home/me/docs",
                   "my docs: /home/me/docs"):
         assert clean_folder_path_input(shape) == "/home/me/docs", shape
+    assert clean_folder_path_input(
+        "‹folder: /home/me/docs›") == "/home/me/docs"
+    assert clean_folder_path_input(
+        "— documents: /home/me/docs") == "/home/me/docs"
     # A relative name is never widened; bare trailing marks stay.
     assert clean_folder_path_input("documents: docs") == \
         "documents: docs"
@@ -187,6 +194,7 @@ def test_one_time_and_pair_code_fresh_wrapping_and_labels():
                   "phone pairing code: 123456",
                   "123456 .", "123456 ,"):
         assert clean_pair_code(shape) == "123456", shape
+    assert clean_pasted_code("‹code: 123456›") == "123456"
     assert clean_pasted_code(
         "authenticator code: 123457") == "123457"
     assert clean_pair_code("qr code: 123457") == "123457"

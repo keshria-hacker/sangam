@@ -295,13 +295,55 @@ export function getDraftRecoveryPreference() {
   return { available: Boolean(storageKey), enabled };
 }
 
-function writeSnapshot({ drafts, workspaces, interrupted, pending, draftVersions, draftTombstones }) {
-  const entries = [...workspaces.values()].map((saved) => [saved.tabId, saved.chatId, saved.drafts]);
-  const snapshot = JSON.stringify({ version: 1, drafts, ...(entries.length ? { workspaces: entries } : {}),
-    ...(interrupted?.length ? { interrupted } : {}), ...(pending?.length ? { pending } : {}),
-    ...(draftVersions?.length ? { draftVersions } : {}),
-    ...(draftTombstones?.length ? { draftTombstones } : {}) });
-  if (snapshot.length > MAX_STORAGE_LENGTH) return false;
+function writeSnapshot(saved) {
+  const { drafts, workspaces, interrupted, pending,
+    draftVersions, draftTombstones } = saved;
+  const build = () => {
+    const entries = [...workspaces.values()]
+      .map((entry) => [entry.tabId, entry.chatId, entry.drafts]);
+    return JSON.stringify({ version: 1, drafts,
+      ...(entries.length ? { workspaces: entries } : {}),
+      ...(interrupted?.length ? { interrupted } : {}),
+      ...(pending?.length ? { pending } : {}),
+      ...(draftVersions?.length ? { draftVersions } : {}),
+      ...(draftTombstones?.length ? { draftTombstones } : {}) });
+  };
+  let snapshot = build();
+  // RAS-B: the cap was per-kind — a snapshot full of large
+  // pending prompts refused the newest typed draft (and the
+  // mirror shapes), so the newest words were the ones lost.
+  // Evict the largest oldest entry across every kind until it
+  // fits; a kind's last (newest) entry is never evicted, so a
+  // save that still cannot fit refuses honestly instead of
+  // silently dropping the words it was asked to keep.
+  while (snapshot.length > MAX_STORAGE_LENGTH) {
+    const fronts = [];
+    if (pending?.length > 1) fronts.push(['pending', pending[0]]);
+    if (interrupted?.length > 1) {
+      fronts.push(['interrupted', interrupted[0]]);
+    }
+    if (drafts.length > 1) fronts.push(['drafts', drafts[0]]);
+    for (const [scope, entry] of workspaces) {
+      if (entry.drafts.length > 1) {
+        fronts.push([scope, entry.drafts[0]]);
+      }
+    }
+    // Only each kind's newest entry left: refuse honestly
+    // rather than silently dropping the words being saved.
+    if (!fronts.length) return false;
+    fronts.sort((a, b) => JSON.stringify(b[1]).length
+      - JSON.stringify(a[1]).length);
+    const [kind] = fronts[0];
+    if (kind === 'pending') pending.shift();
+    else if (kind === 'interrupted') interrupted.shift();
+    else if (kind === 'drafts') drafts.shift();
+    else {
+      const entry = workspaces.get(kind);
+      entry.drafts.shift();
+      if (!entry.drafts.length) workspaces.delete(kind);
+    }
+    snapshot = build();
+  }
   try {
     localStorage.setItem(storageKey, snapshot);
     return true;

@@ -1,5 +1,24 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AS lane B, local `ras/b`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/d/e untouched): beginner fresh variants fixed
+failing-first -- single-guillemet/dash-bullet wrapping and
+wrapped-plus-sentence/spaced marks on login/forgot/reset/
+setup/gateway/folder/code surfaces with page mirrors, plain
+labels (email/username, signed in as, recovery/reset/forgot
+password code, openai api key, connect to/api-model-local
+server/ollama address, documents/home folder, authenticator/
+confirmation, qr/pair phone), draft cap now evicts oldest
+across kinds so newest typed/pending/interrupted words are
+never the ones lost (sole newest refuses honestly), settings
+"chain of thought"/"thoughts" land on Show thinking
+(desktop/390px toggle pinned), Caps Lock hint on setup and
+Settings provider/gateway key boxes via shared Show/Hide.
+test_ras_b 6 failed-first + 1 pin, then RAS-B + RAH-RAQ B
+neighbours 55 passed isolated. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AR seam complete, local only,
 no file/push/merge: lanes A/C/F + independent judge
 merged serially; lanes B/D/E classifier-blocked in new
