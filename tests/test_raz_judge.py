@@ -571,9 +571,9 @@ def test_downloads_problem_and_known_names_refused():
     # even the .json/.xml name it used to save under.
     assert "application/problem+json" in seg
     assert "application/problem+xml" in seg
-    assert "blob.type.startsWith('application/problem+json')" \
+    assert "mime.startsWith('application/problem+json')" \
         in seg
-    assert "|| blob.type.startsWith('application/problem+xml')" \
+    assert "|| mime.startsWith('application/problem+xml')" \
         in seg
     # Fresh known binary/structured names refuse plain and
     # type-less error bodies; genuine text names stay whole.

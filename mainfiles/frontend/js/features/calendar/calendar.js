@@ -971,6 +971,7 @@ export async function renderCalendarPage(bodyEl) {
         const blob = await res.blob();
         // RAY-D: a 200 error page (ended sign-in behind a
         // proxy) saved as the .ics itself; empty likewise.
+        // RBA-D: type-less too; plain text is genuine .ics.
         if (blob.size === 0) throw new Error('The calendar export came back empty, so nothing was downloaded. Try again.');
         if (blob.type.startsWith('text/html')
             || blob.type.startsWith('application/json')
@@ -981,7 +982,8 @@ export async function renderCalendarPage(bodyEl) {
             || blob.type.startsWith('application/xhtml+xml')
             || blob.type.startsWith('application/xml')
             || blob.type.startsWith('text/xml')
-            || /\+xml(;|$)/.test(blob.type)) {
+            || /\+xml(;|$)/.test(blob.type)
+            || blob.type === '') {
           throw new Error('The calendar export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
         }
         const a = document.createElement('a');

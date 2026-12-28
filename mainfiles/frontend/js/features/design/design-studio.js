@@ -664,7 +664,10 @@ export function renderDesignTab(bodyEl) {
             || blob.type.startsWith('text/xml')
             || blob.type.startsWith('text/json')  // RAX judge
             || /\+json(;|$)/.test(blob.type)
-            || /\+xml(;|$)/.test(blob.type)) {
+            || /\+xml(;|$)/.test(blob.type)
+            || (blob.type.startsWith('text/plain')
+              && format === 'json')
+            || blob.type === '') {
           throw new Error('That file came back as an error page, '
             + 'so nothing was downloaded. Sign in again, then retry.');
         }

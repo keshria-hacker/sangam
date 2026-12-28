@@ -44,9 +44,15 @@ export function renderPromptVariables(body, values = {}) {
  * Ask for the variables in `body`. Resolves {} immediately when the
  * body declares none, the values object on submit, null on cancel.
  */
+let promptVariablesOpen = false;
+
 export function fillPromptVariables(title, body) {
   const variables = parsePromptVariables(body);
   if (!variables.length) return Promise.resolve({});
+  // RBA-D: a double press stacked two fill-in dialogs and
+  // could submit twice; one at a time, second cancels.
+  if (promptVariablesOpen) return Promise.resolve(null);
+  promptVariablesOpen = true;
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'confirm-overlay';
@@ -104,6 +110,7 @@ export function fillPromptVariables(title, body) {
     const close = (value) => {
       if (settled) return;
       settled = true;
+      promptVariablesOpen = false;
       popOverlayHistory(backClose);
       releaseTrap();
       overlay.remove();

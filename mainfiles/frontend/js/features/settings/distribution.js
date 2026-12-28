@@ -600,7 +600,9 @@ export async function renderDistributionSection(container, notice = '', focusSel
           || blob.type.startsWith('application/xhtml+xml')
           || blob.type.startsWith('application/xml')
           || blob.type.startsWith('text/xml')
-          || /\+xml(;|$)/.test(blob.type)) {
+          || /\+xml(;|$)/.test(blob.type)
+          || blob.type.startsWith('text/plain')
+          || blob.type === '') {
         throw new Error('The package export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
       }
       // RZ-C: remember this account exported the file, so

@@ -185,10 +185,13 @@ function saveFormDraft(rec) {
         }
         // RAZ judge: ;phpsessid=/;sessionid=/;sid= path
         // parts were kept whole beside ;jsessionid=.
-        if (/;(?:phpsessid|sessionid|sid)=/i
+        // RBA-D: matrix parts generally (;token=, ;api_key=,
+        // ;cfid=/;cftoken=, ;ASP.NET_SessionId=) were kept
+        // whole too; benign ;lang=/;version= parts stay.
+        if (/;(?:phpsessid|sessionid|sid|cfid|cftoken|asp\.net_sessionid|[a-z0-9_-]*(?:token|secret|password|session|auth|api[-_]?key|credential|otp|code|key)[a-z0-9_-]*)=/i
             .test(url.pathname)) {
           url.pathname = url.pathname.replace(
-            /;(?:phpsessid|sessionid|sid)=[^/;]*/ig, '');
+            /;(?:phpsessid|sessionid|sid|cfid|cftoken|asp\.net_sessionid|[a-z0-9_-]*(?:token|secret|password|session|auth|api[-_]?key|credential|otp|code|key)[a-z0-9_-]*)=[^/;]*/ig, '');
           stripped = true;
         }
         for (const name of [...url.searchParams.keys()]) {
@@ -220,11 +223,22 @@ function saveFormDraft(rec) {
             passphrases: 'passphrase',
             signatures: 'signature',
             assertions: 'assertion' };
-          const parts = name.replace(/\[.*\]$/, '')
+          // RBA-D: bracket-inner names judged too
+          // (user[password], data[api_key] kept whole when
+          // only the outer name was judged), colon/slash/
+          // pipe/space separators split like -/_/./, and
+          // digit suffixes judged by their name (token2,
+          // oauth2; a benign tokenizer part stays whole).
+          const bracketParts = [...name
+            .matchAll(/\[([^\]]*)\]/g)].map((m) => m[1]);
+          const parts = [name.replace(/\[.*\]$/, ''),
+            ...bracketParts].join('-')
             .replace(/([A-Z]+)([A-Z][a-z])/g, '$1-$2')
             .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
-            .toLowerCase().split(/[-_.]/)
-            .map((part) => singular[part] || part);
+            .toLowerCase().split(/[-_.:\/|\s]+/)
+            .map((part) => singular[part]
+              || singular[part.replace(/\d+$/, '')]
+              || part.replace(/\d+$/, ''));
           const secretParts = ['key', 'token', 'secret',
             'password', 'passwd', 'pwd', 'auth', 'credential',
             'credentials', 'session', 'bearer', 'signature',
@@ -246,7 +260,9 @@ function saveFormDraft(rec) {
             'pat', 'sso', 'oidc',
             // RAZ-D: dsn/hmac parts kept whole too (a benign
             // author/monkey/keyboard part stays whole).
-            'dsn', 'hmac'];
+            'dsn', 'hmac',
+            // RBA-D: passkey/salt parts kept whole too.
+            'passkey', 'salt'];
           // RAX-D: one-time-code spellings (verification_code,
           // reset/login/magic/pin_code, one_time_code) kept
           // whole — code stripped only as the whole name.
@@ -305,12 +321,35 @@ function saveFormDraft(rec) {
               && (parts.includes('url')
                 || parts.includes('uri')));
           const paramValue = url.searchParams.get(name) || '';
+          // RBA-D: joined compounds judged by secret suffix
+          // (sessiontoken, webhooksecret, masterpassword,
+          // signingkey kept whole); prefixes never judge, so
+          // benign tokenizer/secretary/author stay whole.
+          const joinedName = lower.replace(/[^a-z0-9]/g, '')
+            .replace(/\d+$/, '');
+          const joinedSecret = ['token', 'secret',
+            'password', 'passwd', 'passphrase', 'passcode',
+            'apikey', 'accesskey', 'secretkey', 'privatekey',
+            'sessionkey', 'authkey', 'signingkey',
+            'encryptionkey', 'masterkey', 'licensekey',
+            'credential', 'credentials', 'sessionid',
+            'authcode', 'passkey', 'seedphrase', 'mnemonic',
+            'webhook', 'cookie', 'assertion', 'dsn', 'hmac',
+            'jwt', 'bearer', 'otp'].some((suffix) =>
+            joinedName.length > suffix.length
+            && joinedName.endsWith(suffix));
+          // RBA-D: nested credential without a scheme or a
+          // query mark (?next=//user:pass@host,
+          // ?next=api_key=...) was kept whole too.
           const nestedCredential =
             /:\/\/[^/@\s]+:[^/@\s]+@/.test(paramValue)
-            || /[?&#](?:token|api[-_]?key|secret|password|session|otp|code)=/i
+            || /(?:^|[^:])\/\/[^/@\s]+:[^/@\s]+@/
+              .test(paramValue)
+            || /(?:^|[?&#;])(?:token|api[-_]?key|secret|password|session|otp|code|auth|credential)=/i
               .test(paramValue);
           if (parts.some((part) => secretParts.includes(part))
               || oneTimeCode || secretLink || pinPart || twoFactor
+              || joinedSecret
               || nestedCredential || connectionString
               || ['apikey', 'accesstoken', 'refreshtoken',
                 'idtoken', 'clientsecret', 'privatekey',
@@ -348,7 +387,7 @@ function saveFormDraft(rec) {
         }
         // RAX-D: #password= / #otp= / #bearer= / #jwt= /
         // #private= / #passcode= / #pin= fragments kept too.
-        if (/token|key|secret|auth|session|credential|password|passwd|otp|bearer|jwt|private|passcode|passphrase|csrf|xsrf|oauth|saml|cookie|authorization|totp|mfa|seed|mnemonic|assertion|webhook|authenticator|2fa|pat|sso|oidc|dsn|hmac|connection[-_]?string|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code|join[-_]?code|screen[-_]?code|phone[-_]?code|mobile[-_]?code|app[-_]?code|join[-_]?link|share[-_]?link|activation[-_]?link|confirmation[-_]?link|approval[-_]?link|recovery[-_]?link|backup[-_]?link|phpsessid|sessionid/i.test(url.hash)
+        if (/token|key|secret|auth|session|credential|password|passwd|otp|bearer|jwt|private|passcode|passphrase|csrf|xsrf|oauth|saml|cookie|authorization|totp|mfa|seed|mnemonic|assertion|webhook|authenticator|2fa|pat|sso|oidc|dsn|hmac|connection[-_]?string|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code|join[-_]?code|screen[-_]?code|phone[-_]?code|mobile[-_]?code|app[-_]?code|join[-_]?link|share[-_]?link|activation[-_]?link|confirmation[-_]?link|approval[-_]?link|recovery[-_]?link|backup[-_]?link|phpsessid|sessionid|passkey|salt|cfid|cftoken/i.test(url.hash)
             || /(?:^|[#&])(?:code|pin|verification[-_]?code|reset[-_]?code|login[-_]?code|one[-_]?time[-_]?code|security[-_]?code|confirmation[-_]?code|approval[-_]?code|entry[-_]?code|unlock[-_]?code|sms[-_]?code|email[-_]?code|whatsapp[-_]?code|recovery[-_]?code|backup[-_]?code|device[-_]?code|user[-_]?code|access[-_]?code|invite[-_]?code|activation[-_]?code|verify[-_]?code|signin[-_]?code|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|join[-_]?code|screen[-_]?code|phone[-_]?code|mobile[-_]?code|app[-_]?code|join[-_]?link|share[-_]?link|activation[-_]?link|confirmation[-_]?link|approval[-_]?link|recovery[-_]?link|backup[-_]?link|pat|sso|oidc)=/i.test(url.hash)) {
           url.hash = '';
           stripped = true;
@@ -367,7 +406,7 @@ function saveFormDraft(rec) {
           }
         }
       } catch {
-        if (/api[-_]?key|token|secret|password|session|credential|private[-_]?key|passcode|passphrase|verification[-_]?code|reset[-_]?code|bearer|jwt|otp|seed|mnemonic|assertion|webhook|authenticator|device[-_]?code|access[-_]?code|invite[-_]?code|activation[-_]?code|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code|dsn|hmac|connection[-_]?string|jsessionid|phpsessid|sessionid|join[-_]?code|screen[-_]?code|phone[-_]?code|mobile[-_]?code|app[-_]?code|join[-_]?link|share[-_]?link|activation[-_]?link|confirmation[-_]?link|approval[-_]?link|recovery[-_]?link|backup[-_]?link|\bpat\b|\bsso\b|\boidc\b/i.test(value)) value = '';
+        if (/api[-_]?key|token|secret|password|session|credential|private[-_]?key|passcode|passphrase|verification[-_]?code|reset[-_]?code|bearer|jwt|otp|seed|mnemonic|assertion|webhook|authenticator|device[-_]?code|access[-_]?code|invite[-_]?code|activation[-_]?code|magic[-_]?link|invite[-_]?link|reset[-_]?link|verify[-_]?link|login[-_]?link|signin[-_]?link|pairing[-_]?code|pair[-_]?code|link[-_]?code|connect[-_]?code|sync[-_]?code|delivery[-_]?code|pickup[-_]?code|gate[-_]?code|door[-_]?code|lock[-_]?code|dsn|hmac|connection[-_]?string|jsessionid|phpsessid|sessionid|join[-_]?code|screen[-_]?code|phone[-_]?code|mobile[-_]?code|app[-_]?code|join[-_]?link|share[-_]?link|activation[-_]?link|confirmation[-_]?link|approval[-_]?link|recovery[-_]?link|backup[-_]?link|passkey|cfid|cftoken|asp\.net_sessionid|\bpat\b|\bsso\b|\boidc\b/i.test(value)) value = '';
       }
     }
     // RAE-D: clearing a prefilled field is a kept change too —

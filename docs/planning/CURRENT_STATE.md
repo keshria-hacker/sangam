@@ -147,6 +147,32 @@ tabbing out. First-load 420,317 -> 421,153/455,000 B gz
 budget unchanged. Rejects in test docstring. Gate not
 passed, not perfect; Windows/live/phone/laptop/CI proof
 still owed.
+Updated 2026-12-28 (Round BA lane D, local `rba/d`, base
+`00ebb0a37`; no file/push/merge): fresh create journeys
+fixed failing-first (test_rba_d 6 failed-first then 6
+passed; RBA-D + RAZ/RAY/RAX/RAW/RAV/RAU-D + RAZ/RAY judge
++ RAZ-F neighbours 82 passed isolated, scratch
+`/dev/shm/sangam-rba-d`) — cross-type text error bodies
+(csv/markdown/css/script/YAML) refused under known
+binary names with MIME judged without parameters/case,
+fresh known names (woff/rar/msi/jar/wasm/glb/heif/mpg/
+opus/sqlite3) refuse plain/type-less bodies while genuine
+plain names (.ics/.vcf/.eml/.rst/.sql/.diff/code) land
+whole; research/design-token/inspector/email-attachment/
+project/package/runs-PNG/calendar exports refuse plain
+(where not genuine) and type-less error bodies; one
+confirm at a time from the first ask (lazy load included)
+and prompt-variables one at a time; kept-link joined
+compounds, bracket-inner, digit-suffix, colon/slash/pipe
+separators, matrix path parts, passkey/salt and nested
+scheme-less credentials stripped (benign tokenizer/
+secretary/author stay whole); poster Open pick and
+second-confirm deciding snapshots and project Export
+pick/contents re-check name the earlier pick. First-load
+420,317 -> 420,495/455,000 B gz (34,505 headroom), pins +
+AGENTS re-pinned truthfully, budget unchanged. Rejects in
+test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop/CI proof still owed.
 
 Updated 2026-12-28 (Round AZ judge, local `raz/judge`,
 seam `a699f7c6b`; no file/push/merge): fresh benign

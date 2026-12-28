@@ -1620,15 +1620,24 @@ export async function renderProjectsWorkspace(body) {
     const includeText = members.querySelector('[data-export-source-text]').checked;
     const contents = includeText ? 'project instructions, conversation text, project memory, plan checkpoints and saved source text'
       : 'project instructions, conversation text and linked source names';
-    if (!id) return;
+    if (!id || button.disabled) return;
+    // RBA-D: guard before the confirm and re-check the
+    // pick/contents after deciding — a changed pick
+    // exported the earlier project unnamed.
+    button.disabled = true;
     const approvedExport = await showConfirmDialog({
       title: `Export ${contents}?`,
       message: 'Review the downloaded file before sharing it.',
       confirmLabel: 'Export',
       danger: false,
     });
-    if (!approvedExport) return;
-    button.disabled = true;
+    if (!approvedExport) { button.disabled = false; return; }
+    if (projects.value !== id
+        || members.querySelector('[data-export-source-text]').checked !== includeText) {
+      button.disabled = false;
+      status.textContent = 'Your project pick changed while you were deciding, so the earlier project was not exported. Press Export again for the pick now shown.';
+      return;
+    }
     try {
       const response = await apiGet(`/projects/${encodeURIComponent(id)}/export${includeText ? '?include_source_text=true' : ''}`);
       const blob = await response.blob();
@@ -1642,7 +1651,9 @@ export async function renderProjectsWorkspace(body) {
           || blob.type.startsWith('application/xhtml+xml')
           || blob.type.startsWith('application/xml')
           || blob.type.startsWith('text/xml')
-          || /\+xml(;|$)/.test(blob.type)) {
+          || /\+xml(;|$)/.test(blob.type)
+          || blob.type.startsWith('text/plain')
+          || blob.type === '') {
         throw new Error('The project export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
       }
       const url = URL.createObjectURL(blob);

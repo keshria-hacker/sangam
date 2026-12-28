@@ -81,6 +81,18 @@
   unchanged. Rejects in test docstring. Gate not
   passed, not perfect.
 
+- Round BA lane D (2026-12-28, local `rba/d`, base
+  `00ebb0a37`; no file/push/merge): fresh create journeys
+  fixed failing-first (test_rba_d 6 failed-first then 6
+  passed; neighbours 82 passed isolated) — cross-type
+  text/fresh-name downloads judged whole, export
+  plain/type-less error bodies refused, one confirm from
+  the first ask and prompt-variables one at a time,
+  kept-link joined/bracket-inner/digit/matrix/nested
+  secrets stripped, stale poster/project picks named.
+  First-load 420,317 -> 420,495/455,000 B gz (34,505
+  headroom), budget unchanged. Rejects in test docstring.
+  Gate not passed, not perfect.
 - Round AZ judge (2026-12-28, local `raz/judge`, seam
   `a699f7c6b`; no file/push/merge): fresh benign
   stranger variants fixed failing-first (test_raz_judge
