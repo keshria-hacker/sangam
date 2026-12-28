@@ -866,6 +866,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     wireMenuKeyboard(exportBtn, exportMenu, '[data-export], [data-export-source]');
     exportMenu?.querySelector('[data-export-source]')?.addEventListener('click', async (e) => {
       e.stopPropagation();
+      // RAL-D: the source export bypassed the one-export guard
+      // the format exports beside it share, so it could run
+      // twice or alongside a format export.
+      if (exportingArtifact) return;
+      exportingArtifact = true;
       closeAllMenus();
       const ext = sourceExtension(
         { ...a, language: wrap.querySelector('#ceLang')?.value || a.language });
@@ -873,13 +878,19 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       const base = rawTitle.replace(new RegExp(`\\.${ext}$`, 'i'), '')
         .replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'source';
       const name = `${base}.${ext}`;
+      const exportedContent = textarea.value;
       try {
         const { downloadText } = await import('../../shared/downloads.js');
-        downloadText(textarea.value, name);
-        showToast({ type: 'success', title: `Exported ${name}` });
+        downloadText(exportedContent, name);
+        showToast({ type: 'success', title: `Exported ${name}`,
+          message: textarea.value !== exportedContent
+            ? 'It holds the earlier words — you typed more while it exported.'
+            : undefined });
       } catch {
         showToast({ type: 'error', title: 'Export failed',
           message: 'Nothing was downloaded.' });
+      } finally {
+        exportingArtifact = false;
       }
       exportBtn.focus();
     });

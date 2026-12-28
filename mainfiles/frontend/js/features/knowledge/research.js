@@ -470,6 +470,12 @@ export async function renderResearchWorkspace(body) {
       const row = document.createElement('div');
       const buttons = [];
       let exporting = false;
+      // RAL-D: Word then PDF (or a retry after a failed
+      // export) created a brand-new saved document every
+      // click, piling duplicate copies of this report into
+      // Create -> Documents. Remember the one saved copy for
+      // this report and reuse it; only recreate if it is gone.
+      let savedArtifactId = '';
       const setExporting = (busy) => {
         exporting = busy;
         buttons.forEach((btn) => { btn.disabled = busy; });
@@ -497,19 +503,32 @@ export async function renderResearchWorkspace(body) {
           try {
             savedTitle = `Research — ${String(job.question || 'report')}`
               .slice(0, 180);
-            const artifact = await (await apiPost('/artifacts', {
-              title: savedTitle, type: 'document', content: markdown,
-            })).json();
-            const res = await apiFetch(
-              `/artifacts/${encodeURIComponent(artifact.id)}/export`, {
+            const exportFrom = (id) => apiFetch(
+              `/artifacts/${encodeURIComponent(id)}/export`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ format, content: markdown,
                   title: savedTitle }),
               });
+            let res = savedArtifactId
+              ? await exportFrom(savedArtifactId).catch((err) => {
+                if (err?.status !== 404) throw err;
+                savedArtifactId = '';
+                return null;
+              }) : null;
+            if (!res) {
+              const artifact = await (await apiPost('/artifacts', {
+                title: savedTitle, type: 'document', content: markdown,
+              })).json();
+              if (!artifact?.id) {
+                throw new Error('The report could not be saved as a document. Try again.');
+              }
+              savedArtifactId = artifact.id;
+              res = await exportFrom(savedArtifactId);
+            }
             const blob = await res.blob();
             if (blob.size === 0) {
-              throw new Error('The export came back empty, so nothing was downloaded. Try again.');
+              throw new Error('The export came back empty. Try again.');
             }
             const disposition = res.headers.get('Content-Disposition') || '';
             const name = decodeURIComponent(

@@ -163,12 +163,22 @@ function renderGallery(bodyEl, hostedGallery, hostedKey = null) {
     // wrapping it gives keyboard users the recipe detail too
     // (role=button on the img would hide its img role).
     el.querySelector('.gallery-open')?.addEventListener('click', () => openImageDetail(bodyEl, img));
-    el.querySelector('[data-act="attach"]')?.addEventListener('click', async () => {
-      const { switchTab } = await import('../tabs/tabs.js');
-      if (!el.isConnected) return;
-      switchTab('main');
-      if (attachStudioImage(img)) showToast({ type: 'success', title: 'Image attached to main Chat' });
-      else showToast({ type: 'error', title: 'Could not attach the image', message: 'Open Chat and try attaching it again.' });
+    el.querySelector('[data-act="attach"]')?.addEventListener('click', async (event) => {
+      // RAL-D: no in-flight guard, so a double-click attached
+      // the same image to Chat twice (download beside it
+      // already refuses the second click).
+      const btn = event.currentTarget;
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try {
+        const { switchTab } = await import('../tabs/tabs.js');
+        if (!el.isConnected) return;
+        switchTab('main');
+        if (attachStudioImage(img)) showToast({ type: 'success', title: 'Image attached to main Chat' });
+        else showToast({ type: 'error', title: 'Could not attach the image', message: 'Open Chat and try attaching it again.' });
+      } catch {
+        showToast({ type: 'error', title: 'Could not attach the image', message: 'Open Chat and try attaching it again.' });
+      } finally { btn.disabled = false; }
     });
     el.querySelector('[data-act="remove"]')?.addEventListener('click', (event) => {
       const hadFocus = document.activeElement === event.currentTarget;
