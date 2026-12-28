@@ -849,18 +849,40 @@ export async function renderDiagramsSection(bodyEl) {
   bodyEl.querySelector('[data-diag-apply-brand]').addEventListener('click', async () => {
     if (opBusy) return;
     const brandId = bodyEl.querySelector('[data-diag-brand]').value;
+    // RAM judge: the brand pick stays live while applying; a
+    // newer pick meanwhile must not pass as the applied one.
+    const pickedBrand = brandId;
     if (!brandId) { showToast({ type: 'info', title: 'Pick a brand first' }); markInvalid(bodyEl.querySelector('[data-diag-brand]')); return; }
     const revision = ++sourceRevision;
+    // RAM-D: this button sat in OP_BUTTONS but never took
+    // the guard, so a double-click (or Save/Open beside it)
+    // raced the apply; and typing while it ran dropped the
+    // brand in silence. One operation at a time, and the
+    // kept newer words are named.
+    setOpBusy(true);
     try {
       const data = await post('/diagrams/brands/apply', { template: editor.value, brand_id: brandId });
-      if (!bodyEl.isConnected || revision !== sourceRevision) return;
+      if (!bodyEl.isConnected) return;
+      if (revision !== sourceRevision) {
+        showToast({ type: 'info', title: 'Brand not applied',
+          message: 'The diagram changed while the brand was applying, so your newer words were kept. Press Apply brand again for the current diagram.' });
+        return;
+      }
       replaceSource(data.mermaid || editor.value, true);
-      showToast({ type: 'success', title: 'Brand applied' });
+      const pickChanged = bodyEl.querySelector('[data-diag-brand]')
+        .value !== pickedBrand;
+      showToast({ type: 'success', title: 'Brand applied',
+        message: pickChanged
+          ? 'Applied the brand you picked first — your newer pick is not applied yet. Press Apply brand again for it.'
+          : undefined });
     } catch (err) {
-      if (bodyEl.isConnected && revision === sourceRevision) {
+      if (bodyEl.isConnected && revision !== sourceRevision) {
+        showToast({ type: 'info', title: 'Brand not applied',
+          message: 'The diagram changed while the brand was applying, so your newer words were kept. Press Apply brand again for the current diagram.' });
+      } else if (bodyEl.isConnected) {
         showToast({ type: 'error', title: 'Could not apply brand', message: err?.message || String(err) });
       }
-    }
+    } finally { setOpBusy(false); }
   });
 
   bodyEl.querySelector('[data-diag-lint]').addEventListener('click', async (e) => {

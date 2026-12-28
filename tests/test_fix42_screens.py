@@ -102,15 +102,15 @@ def test_destructive_buttons_danger_words():
 
 
 def test_empty_preview_log_strips_hidden():
-    css = _read("css/style.css")
+    css = _read("css/surfaces.css")  # RAM-F: stale pin, rule lives here
     assert ".lib-skill-md:empty,.term-log:empty{display:none;}" in css
 
 
 def test_placement_polish():
-    css = _read("css/style.css")
+    css = _read("css/style.css") + _read("css/surfaces.css")
     assert "border:none; border-radius:var(--radius-xs); color:var(--text-primary); font-size:var(--text-sm);" in css
     assert ".budget-actions{display:flex; flex-wrap:wrap; gap:var(--space-4);}" in css
-    assert ".studio-preview .studio-preview-btn{display:inline-flex; align-items:center; cursor:default;}" in css
+    assert ".studio-preview .studio-preview-btn{display:inline-flex; align-items:center; cursor:default;}" in _read("css/surfaces.css")  # RAM-F deferred
     budgets = _read("js/features/settings/budgets.js")
     assert '<p class="budget-actions">' in budgets
 

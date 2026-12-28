@@ -10,8 +10,16 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, date, datetime, timedelta
 
-from fastapi import Depends, File, Form, HTTPException, Response, UploadFile
-from pydantic import BaseModel, Field, StrictBool
+from fastapi import (
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Request,
+    Response,
+    UploadFile,
+)
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 from sqlalchemy import case, delete, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,7 +39,7 @@ from ..everyday import (
     photo_palette,
     split_expenses,
 )
-from .common import router
+from .common import refuse_duplicate_body_keys, refuse_unknown_query, router
 
 
 @router.post("/everyday/pdf")
@@ -116,11 +124,31 @@ async def everyday_split(payload: SplitIn, user=Depends(get_current_user)):
 
 # ---------------------------------------------------------------- habits
 class HabitIn(BaseModel):
+    # RAM-E: an extra/misspelt detail was silently dropped.
+    model_config = ConfigDict(extra="forbid")
+
     title: str = Field(min_length=1, max_length=120)
 
 
 class CheckIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     day: str | None = Field(default=None, max_length=10)
+
+
+async def _habit_guards(request: Request, allowed_query: set) -> None:
+    """RAM-E: habits never got the neighbours' guards — an
+    unknown/repeated query key (?confirm=false on a delete) and
+    a repeated JSON key acted anyway. Refuse before any effect."""
+    refuse_unknown_query(
+        request, allowed_query,
+        "That habit detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+    await refuse_duplicate_body_keys(
+        request,
+        "That habit detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
 
 async def _owned_habit(db: AsyncSession, habit_id: str, user_id: str) -> Habit:
@@ -207,6 +235,13 @@ def _local_today(raw: str | None) -> date:
     is refused in plain words instead of silently shifting
     streaks."""
     utc_today = datetime.now(UTC).date()
+    if raw is not None and not raw.strip():
+        # RAM judge: ?today= silently used the UTC day — after
+        # IST midnight that is yesterday, so streaks lied.
+        raise HTTPException(
+            status_code=422,
+            detail="That date was not understood. "
+                   "Use a date like 2026-12-26.")
     if not raw:
         return utc_today
     try:
@@ -225,22 +260,31 @@ def _local_today(raw: str | None) -> date:
 
 
 @router.get("/everyday/habits")
-async def list_habits(today: str | None = None,
+async def list_habits(request: Request, today: str | None = None,
                       db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    await _habit_guards(request, {"today"})
+    # RAM-E: state the exact total beside the 100-row cap, and
+    # break created-at ties so the shown set is stable.
+    total = await db.scalar(select(func.count(Habit.id)).where(
+        Habit.user_id == user.id)) or 0
     habits = (await db.execute(select(
         Habit.id, Habit.title, Habit.created_at).where(
-        Habit.user_id == user.id).order_by(Habit.created_at)
+        Habit.user_id == user.id)
+        .order_by(Habit.created_at, Habit.id)
         .limit(100))).all()
     today = _local_today(today)
     summaries = await _habit_summaries(db, [h.id for h in habits], today)
     return {"habits": [_habit_summary_out(h, summaries[h.id])
-                       for h in habits]}
+                       for h in habits],
+            "total": total, "has_more": len(habits) < total}
 
 
 @router.post("/everyday/habits", status_code=201)
-async def create_habit(payload: HabitIn, db: AsyncSession = Depends(get_db),
+async def create_habit(request: Request, payload: HabitIn,
+                       db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
+    await _habit_guards(request, set())
     title = " ".join(payload.title.split())[:120]
     if not title:
         raise HTTPException(status_code=422, detail="Give the habit a name.")
@@ -258,9 +302,10 @@ async def create_habit(payload: HabitIn, db: AsyncSession = Depends(get_db),
 
 
 @router.post("/everyday/habits/{habit_id}/check")
-async def check_habit(habit_id: str, payload: CheckIn,
+async def check_habit(request: Request, habit_id: str, payload: CheckIn,
                       db: AsyncSession = Depends(get_db),
                       user=Depends(get_current_user)):
+    await _habit_guards(request, set())
     habit = await _owned_habit(db, habit_id, user.id)
     utc_today = datetime.now(UTC).date()
     today = utc_today
@@ -310,12 +355,13 @@ async def check_habit(habit_id: str, payload: CheckIn,
 
 
 @router.patch("/everyday/habits/{habit_id}")
-async def rename_habit(habit_id: str, payload: HabitIn,
+async def rename_habit(request: Request, habit_id: str, payload: HabitIn,
                        today: str | None = None,
                        db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
     """G3: renaming used to mean delete + recreate, losing the
     tick history and streak. Rename keeps both."""
+    await _habit_guards(request, {"today"})
     habit = await _owned_habit(db, habit_id, user.id)
     title = " ".join(payload.title.split())[:120]
     if not title:
@@ -344,8 +390,10 @@ async def rename_habit(habit_id: str, payload: HabitIn,
 
 
 @router.delete("/everyday/habits/{habit_id}")
-async def delete_habit(habit_id: str, db: AsyncSession = Depends(get_db),
+async def delete_habit(request: Request, habit_id: str,
+                       db: AsyncSession = Depends(get_db),
                        user=Depends(get_current_user)):
+    await _habit_guards(request, set())
     habit = await _owned_habit(db, habit_id, user.id)
     # RJ-F: journal the habit + tick history in the same transaction
     # (the life-entry precedent) — this delete used to be permanent

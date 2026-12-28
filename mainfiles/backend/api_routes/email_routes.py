@@ -784,8 +784,11 @@ async def list_email_drafts(request: Request, q: str = "",
         raise HTTPException(status_code=422,
                             detail="Search text is too long (200 max)")
     if offset < 0:
-        raise HTTPException(status_code=422,
-                            detail="offset must not be negative")
+        # RAM-E: plain words, no field-name jargon.
+        raise HTTPException(
+            status_code=422,
+            detail="That page of the drafts does not exist. "
+                   "Start from the beginning of the list.")
     offset = min(offset, 100_000_000)  # FIX30-BACKEND: SQLite overflow
     # FIX42-E: light list — rows show subject/to/status/source;
     # Edit loads the chosen draft whole from the detail route.
@@ -880,9 +883,24 @@ async def create_email_draft(request: Request,
                    "saved and nothing was sent. Save the "
                    "draft first, then edit its attachments.")
     account_id = payload.get("account_id")
+    # RAM-E: "" means no sending account yet, exactly as the
+    # edit path reads it — it used to die on a foreign-key
+    # conflict ("already exists…"). A spaces-only or wrong-shape
+    # account refuses plainly instead of a misleading 404/jargon.
     if account_id is not None and not isinstance(account_id, str):
-        raise HTTPException(status_code=422,
-                            detail="account_id must be text")
+        raise HTTPException(
+            status_code=422,
+            detail="Choose the sending account from the list, "
+                   "or leave it empty — nothing was saved "
+                   "and nothing was sent.")
+    if isinstance(account_id, str) and account_id \
+            and not account_id.strip():
+        raise HTTPException(
+            status_code=422,
+            detail="Choose the sending account from the list, "
+                   "or leave it empty — nothing was saved "
+                   "and nothing was sent.")
+    account_id = account_id or None
     if account_id:
         await _own_account(db, user, account_id)
     try:
@@ -937,6 +955,14 @@ async def update_email_draft(draft_id: str, request: Request,
     if "account_id" in payload:
         account_id = payload["account_id"]
         if account_id is not None and not isinstance(account_id, str):
+            raise HTTPException(
+                status_code=422,
+                detail="Choose the sending account from the list, "
+                       "or leave it empty — nothing was saved.")
+        # RAM-E: spaces-only is not "no account" ("" is) and not
+        # a real account either — refuse plainly, not a 404.
+        if isinstance(account_id, str) and account_id \
+                and not account_id.strip():
             raise HTTPException(
                 status_code=422,
                 detail="Choose the sending account from the list, "

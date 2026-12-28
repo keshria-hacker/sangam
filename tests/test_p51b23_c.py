@@ -34,7 +34,7 @@ def test_studio_code_preview_follows_code_ground():
     # Was text-secondary (app theme) on the code ground: 1.92-2.41
     # cross-theme. The syntax colour flips with the code theme.
     assert (".studio-preview-code{background:var(--code-block-bg); "
-            "color:var(--hljs-color);") in CSS
+            "color:var(--hljs-color);") in (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")  # RAM-F deferred
 
 
 def test_copied_check_actually_shows_success():

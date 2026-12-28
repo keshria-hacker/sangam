@@ -432,6 +432,11 @@ export async function renderResearchWorkspace(body) {
         : `Evidence is still thin (${job.adaptive_stop.distinct_domains} domains, ${job.adaptive_stop.learnings} source notes) — a deeper run may help.`;
       results.append(line);
     }
+    // RAM-D: double-check verdicts shown here were missing
+    // from every download below (built from the job alone),
+    // so the file silently dropped part of the page. Keep
+    // the shown lines for this report and carry them whole.
+    let doubleCheckLines = null;
     if (job.report) {
       const check = document.createElement('button');
       check.type = 'button';
@@ -449,9 +454,10 @@ export async function renderResearchWorkspace(body) {
             unsupported: 'No source backs this', unclear: 'Not clear from the sources',
             contradicted: 'A source disagrees' };
           const claims = Array.isArray(data?.claims) ? data.claims : [];
-          const block = section('Double-check', textList(claims.length
+          doubleCheckLines = claims.length
             ? claims.map((c) => `${verdictWords[c?.verdict] || String(c?.verdict || 'not clear').replaceAll('_', ' ')}: ${c?.text || ''} — ${c?.reason || ''}`)
-            : ['No claims came back to check — the report above is unchanged.']));
+            : ['No claims came back to check — the report above is unchanged.'];
+          const block = section('Double-check', textList(doubleCheckLines));
           block.dataset.doubleCheck = '';
           block.open = true;
         } catch (error) {
@@ -490,7 +496,15 @@ export async function renderResearchWorkspace(body) {
         btn.textContent = label;
         btn.addEventListener('click', async () => {
           if (exporting) return;
-          const markdown = researchReportMarkdown(job);
+          // RAM judge: remember which double-check this file
+          // holds; one finishing or re-running while a Word/PDF
+          // export fetches must be named, not silently missing
+          // or stale in the file (RAM-D carried shown verdicts).
+          const exportedCheck = doubleCheckLines;
+          const markdown = researchReportMarkdown(job)
+            + (doubleCheckLines
+              ? `\n## Double-check\n\n${doubleCheckLines.map((line) => `- ${line}`).join('\n')}\n`
+              : '');
           if (format === 'md') {
             downloadText(markdown, `${slug}.md`, 'text/markdown');
             showToast({ type: 'success',
@@ -541,9 +555,14 @@ export async function renderResearchWorkspace(body) {
             if (rawNote) {
               try { note = decodeURIComponent(rawNote); } catch { note = rawNote; }
             }
+            const checkNote = doubleCheckLines !== exportedCheck
+              ? (exportedCheck
+                ? ' The double-check changed while it exported, so the file holds the earlier check — download again for the check now shown.'
+                : ' The double-check finished while it exported, so it is not in the file — download again to include it.')
+              : '';
             showToast({ type: 'success', title: `Downloaded ${name}`,
               message: `The report is also saved in Create → Documents `
-                + `as "${savedTitle}".${note ? ` ${note}` : ''}` });
+                + `as "${savedTitle}".${note ? ` ${note}` : ''}${checkNote}` });
           } catch (err) {
             showToast({ type: 'error', title: 'Export failed',
               message: `${err?.message || String(err)} Nothing was `

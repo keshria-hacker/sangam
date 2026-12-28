@@ -124,13 +124,13 @@ const CUSTOM_SECTIONS = [
     description: 'Approve checks that score models on the same prompt, and see the scores.',
     terms: 'eval evaluation approve approval score benchmark test models' },
   { id: 'doctor', category: 'models', label: 'Connection check', render: renderDoctorSection,
-    description: 'Check which model providers can connect, with a fix for each failure.', terms: 'doctor diagnostics health troubleshoot connection check slow lag lagging timeout not responding' },
+    description: 'Check which model providers can connect, with a fix for each failure.', terms: 'doctor diagnostics health troubleshoot connection check slow lag lagging timeout not responding broken fix problem working error failed crash' },
   { id: 'model-fit', category: 'models', label: 'Models for this computer', render: renderModelFitSection,
     description: 'Find local models that fit this computer and manage downloads.', terms: 'hardware GPU graphics card VRAM ram memory usage benchmark Ollama pull delete offline address server cpu processor' },
   { id: 'memory', category: 'knowledge', label: 'Memories', render: renderMemorySection,
     description: 'Browse memories or open their Knowledge workspace.', terms: 'memory browse delete room drawer' },
   { id: 'voice', category: 'voice_output', label: 'Voice', render: renderVoiceSection,
-    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings hands free microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing voice input read aloud wake word speaker speakers sound volume video call calling transcription captions subtitles' },
+    description: 'Set how Sangam records your speech and reads replies aloud.', terms: 'voice settings hands free microphone mic dictation dictate audio talk listen recording transcribe speech playback speak aloud autospeak TTS STT engine address browser voice typing voice input read aloud wake word speaker speakers sound volume video call calling transcription captions subtitles assistant hindi languages' },
   { id: 'quality-preview', category: 'writing', label: 'Writing cleanup', render: renderQualityPreview,
     description: 'Check pasted text for repeated phrases and preview edits.', terms: 'AI clichés lint detect edit no-slop quality' },
   { id: 'actions-filters', category: 'agents', label: 'Your actions & filters', render: renderActionsFiltersSection,
@@ -158,7 +158,7 @@ const CUSTOM_SECTIONS = [
     description: 'Enable or disable optional capabilities.', terms: 'feature flags toggles enable disable beta experimental optional capabilities cron automation automations' },
   // REF-5 (D-REF-5-A3): Usage is its own entry now, not a section of Agents & Safety.
   { id: 'usage', category: 'usage', label: 'Usage', render: renderInsightsSection,
-    description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency', flag: 'analytics' },
+    description: 'See completed Chat requests, tokens, reply time and estimated cost.', terms: 'analytics cost requests tokens spend provider latency data usage', flag: 'analytics' },
   // P7-3: budgets + all-modality ledger. No analytics flag — budgets
   // are enforcement and must work with telemetry off.
   { id: 'budgets', category: 'usage', label: 'Budgets', render: renderBudgetsSection,
@@ -172,7 +172,7 @@ const CUSTOM_SECTIONS = [
     description: 'Apply a whole working setup at once — tools, default prompt, agent defaults and settings — with preview and undo.',
     terms: 'setup preset researcher coder writer reversible undo apply' },
   { id: 'devices', category: 'devices', label: 'Devices & LAN access', render: renderDevicesSection,
-    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code camera scan TLS encrypted encryption secure certificate pairing revoke connect link pair offline install app application pwa home screen shortcut icon wifi wi-fi proxy port bluetooth network router vpn remote access nearby sync devices trusted device' },
+    description: 'Connect devices on your network, manage access and view the certificate.', terms: 'LAN phone QR code camera scan TLS encrypted encryption secure certificate pairing revoke connect link pair offline install download app application pwa home screen shortcut icon wifi wi-fi proxy port bluetooth network router vpn remote access nearby sync devices trusted device mobile data airplane aeroplane' },
   { id: 'privacy-overview', category: 'privacy', label: 'Data overview', render: renderPrivacySection,
     description: 'Inspect memories, projects, connected services and draft retention.',
     terms: 'privacy data overview storage space disk cache browser draft recovery artifact retention delete remove erase account clear history archive chats conversations cookies tracking tracker telemetry trash recycle bin crash reports export data import data' },
@@ -183,7 +183,7 @@ const CUSTOM_SECTIONS = [
   // P7-14: personal distribution — publish/embed/packages/annotation evals.
   { id: 'distribution', category: 'privacy', label: 'Sharing & distribution', render: renderDistributionSection,
     description: 'Publish pages, embed chat on your site, share agent/prompt/notebook packages, run annotation evals.',
-    terms: 'share chat share publish page public link embed widget website agent prompt package annotation eval dataset thumbs correction collaborate invite team' },
+    terms: 'share chat share publish page public link embed widget website agent prompt package annotation eval dataset thumbs correction collaborate invite team friend friends' },
 ];
 
 // P7-UI-2 settings decomposition: the two worst categories split into
@@ -289,7 +289,11 @@ const CUSTOM_CONTROLS = {
     ['Documentation', 'Open the in-app documentation.', '[data-about-docs]', 'docs manual'],
     // RV-E: "feedback" led with Haptic feedback (vibrate); a
     // person reporting a problem needs About's support links.
-    ['Send feedback', 'Report a problem or suggest an improvement — support links are in About Sangam.', '[data-about-version]', 'feedback report bug contact support problem suggestion'], 
+    ['Send feedback', 'Report a problem or suggest an improvement — support links are in About Sangam.', '[data-about-version]', 'feedback report bug contact support problem suggestion'],
+    // RAM-F: "getting started"/"tutorial"/"setup again" dead-ended;
+    // setup runs once on first open — the honest path after that is
+    // Documentation here plus connecting a model in Models.
+    ['Getting started & setup again', 'The first-run setup runs once when Sangam first opens. After that, Documentation here explains Sangam, and connecting a free local model or a key is in Models & providers.', '[data-about-docs]', 'getting started tutorial setup again first time how to use guide learn beginner new user onboarding walkthrough tour'], 
   ],
   // P51B104-C: the gateway key's one search home is the Gateway
   // section below — listing it here too gave two results for one
@@ -360,6 +364,9 @@ const CUSTOM_CONTROLS = {
     ['Daily budget limit', 'Daily stopping limit: refuse or ask before a call that would cross this daily USD limit.', '#budgetDailyHard', 'budget cap spend spending cost limit hard stopping daily currency rupees rupee inr dollar dollars money'],
     ['Monthly budget limit', 'Monthly stopping limit: refuse or ask before a call that would cross this monthly USD limit.', '#budgetMonthlyHard', 'budget cap spend spending cost limit hard stopping monthly currency rupees rupee inr dollar dollars money'],
     ['Save budgets', 'Save the budget limits and policies.', '#budgetSave', 'budget save'],
+    // RAM-F: "premium"/"free plan"/"pricing" dead-ended (pricing
+    // suggested "writing"); there is no Sangam subscription.
+    ['Sangam price & free plan', 'Sangam itself has no premium plan or subscription — it is free on this computer, and a local model is free too. Only an online provider may charge for its models; the spending limits here cap that.', '#budgetDailyHard', 'premium free plan pricing price subscription paid upgrade pro'], 
   ],
   // P51B85-C: a preset is a bundle, not the setting itself — its
   // description mentioning voice/usage/theme made it a search hit
@@ -397,6 +404,8 @@ const CUSTOM_CONTROLS = {
     // background/sidebar/panel/tab bar/message box only found the
     // generic Design section beside the one specific place.
     ['Interface size', 'Make everything on screen bigger or smaller — in Design your Sangam.', '[data-design-ui-scale]', 'interface size zoom magnifier bigger smaller scale uiscale buttons button touch target'],
+    // RAM-F: "bold text" dead-ended; no bold switch — honest guide.
+    ['Bold text', 'There is no bold-text switch in Sangam — larger text and Interface size here make words easier to read, in Design your Sangam.', '[data-design-font-size]', 'bold text thicker font weight heavy letters'],
     ['Font family', 'Interface font: Sangam, System or Serif, with letter and line spacing beside it — in Design your Sangam.', '[data-design-key="fontFamily"]', 'font family serif system fontfamily dyslexia dyslexic'],
     ['Line spacing', 'Space between lines of text — in Design your Sangam.', '[data-design-key="lineHeight"]', 'line spacing height lineheight'],
     ['Letter spacing', 'Space between letters — in Design your Sangam.', '[data-design-key="letterSpacing"]', 'letter spacing letterspacing'],
@@ -407,7 +416,7 @@ const CUSTOM_CONTROLS = {
     ['Message box', 'Message box size, corners, see-through, tint and buttons — in Design your Sangam.', '[data-design-key="composerSize"]', 'message box composer size buttons translucent glass composersize'],
     ['Sidebar starts open', 'Open the sidebar when Sangam starts on a wide screen — in Design your Sangam.', '[data-design-key="sidebarStartsOpen"]', 'sidebar starts open closed hide collapse sidebarstartsopen'],
     ['Tab bar look', 'See-through, Solid bar or Soft colour tint at the top — in Design your Sangam.', '[data-tabbar-style]', 'tab bar look style see-through translucent glass solid tint tabbarstyle'],
-    ['Side panel position', 'Which side of the chat the panel opens on — in Design your Sangam.', '[data-design-key="panelSide"]', 'side panel position left right panelside'],
+    ['Side panel position', 'Which side of the chat the panel opens on — in Design your Sangam.', '[data-design-key="panelSide"]', 'side panel position left right panelside left handed one hand one handed reach thumb'],
     ['Background strength', 'How strongly the background artwork shows — in Design your Sangam.', '[data-design-bg-strength]', 'background strength opacity chatbackgroundopacity'],
     ['Background shows', 'Background artwork everywhere, or only in chat — in Design your Sangam.', '[data-design-key="backgroundScope"]', 'background shows everywhere only chat scope backgroundscope'],
     ['Welcome greeting & artwork', 'Namaste greeting, artwork and daily shloka on the welcome screen — in Design your Sangam.', '[data-design-key="welcomeGreeting"]', 'welcome greeting namaste shloka artwork welcomegreeting'],
@@ -453,7 +462,7 @@ const CUSTOM_CONTROLS = {
     // RAH judge: bluetooth / video call dead-ended; honest
     // guides like camera (no such switch in Sangam).
     ['Bluetooth', 'There is no Bluetooth switch in Sangam — pairing a phone uses your Wi-Fi network (Devices & LAN access), and Bluetooth itself is your device setting, in Data overview.',
-      '[data-camera-guide]', 'bluetooth pair wireless headset earbuds'],
+      '[data-camera-guide]', 'bluetooth pair wireless headset earbuds headphones noise cancellation background noise'],
     ['Video call', 'Sangam has no video-call switch — voice recording and playback are in Voice, and camera permission is your browser or device setting, in Data overview.',
       '[data-camera-guide]', 'video call calling camera meeting zoom'],
     // RAI-B: "microphone/location/notification permission"
@@ -481,6 +490,18 @@ const CUSTOM_CONTROLS = {
     // guide, no fake switch (device owns pointer settings).
     ['Mouse, touchpad & gestures', 'There is no mouse, touchpad or gesture switch in Sangam — pointer speed, scrolling and swipe gestures are your device settings. Sangam using your mouse and keyboard with your approval is Computer control, in Agents & safety; this guide is in Data overview.',
       '[data-camera-guide]', 'gesture swipe mouse speed scroll speed touchpad trackpad double click right click pointer'],
+    // RAM-F: beginner words that dead-ended or misled (delete
+    // chats led to public links, full screen to panel width).
+    ['Delete, clear or archive chats', 'There is no delete-all switch in Settings — delete or archive one chat from its menu in the chat list (long-press or right-click it), and archived chats live under Filters in the chat search. This guide is in Data overview.',
+      '[data-camera-guide]', 'delete chats clear chats archive chats remove conversation history erase chats'],
+    ['Storage full & free space', 'How much room Sangam data takes, and what you can clear, is in Data overview — backups and exports you made yourself are separate files you can move or delete.',
+      '[data-camera-guide]', 'storage full free space disk full space full'],
+    ['Print or export a chat as PDF', 'There is no print switch in Settings — open the chat, then Export current chat (in the command palette) saves it as PDF, Markdown, text or JSON, and your browser print dialog prints the page. This guide is in Data overview.',
+      '[data-camera-guide]', 'print chat export pdf save chat pdf download chat'],
+    ['Kids, parental control & safe search', 'There is no parental-control or safe-search switch in Sangam — content filters you set yourself are in Agents & safety (Your actions & filters), and a child\u2019s device controls stay with the device. This guide is in Data overview.',
+      '[data-camera-guide]', 'kids parental control safe search children child safety family'],
+    ['Full screen, landscape & keep screen on', 'There is no full-screen, landscape or keep-screen-on switch in Sangam — rotation, screen timeout and full screen are your browser or device settings; installing Sangam as an app is in Devices & LAN access. This guide is in Data overview.',
+      '[data-camera-guide]', 'fullscreen full screen landscape rotate screen orientation keep screen on screen timeout wake lock stay awake'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -501,13 +522,13 @@ const CUSTOM_CONTROLS = {
     ['Date & time format', 'There is no date format or 24 hour switch in Sangam — dates and times follow your device, and quiet hours use the Timezone here, in Telling you things.', '[data-telling-timezone]', 'date format 24 hour 12 hour clock format am pm military'],
     // RAI judge: bedtime/alarm/timer/celsius dead-ended beside
     // quiet hours and reminders; honest guides, no fake switch.
-    ['Bedtime, alarm & timer', 'There is no alarm or timer switch in Sangam — quiet hours hold tellings overnight here, and reminders are set by asking Sangam. Your device clock app owns alarms and timers.', '[data-telling-quiet-start]', 'bedtime alarm timer wake up clock reminder reminders'],
+    ['Bedtime, alarm & timer', 'There is no alarm or timer switch in Sangam — quiet hours hold tellings overnight here, and reminders are set by asking Sangam. Your device clock app owns alarms and timers.', '[data-telling-quiet-start]', 'bedtime alarm timer wake up clock reminder reminders pomodoro focus timer study timer'],
     ['Temperature units (Celsius / Fahrenheit)', 'There is no temperature or distance unit switch in Sangam — weather and distance answers follow the words you ask with; ask for Celsius or Fahrenheit, kilometres or miles, in the message itself.', '[data-telling-timezone]', 'celsius fahrenheit temperature weather units degrees metric imperial kilometres kilometers miles distance'],
-    ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence bedtime sleep sleep mode bedtime mode silent mode'],
+    ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence bedtime sleep sleep mode bedtime mode silent mode distraction free focus'],
   ],
   profile: [
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
-    ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name'],
+    ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name emoji'],
     ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out login'],
     ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate clear data wipe everything'],
   ],
@@ -518,6 +539,9 @@ const CUSTOM_CONTROLS = {
   // RAJ-F: "fingerprint"/"face unlock"/"screen lock"
   // dead-ended; honest guide, no fake biometric switch.
   security: [
+    // RAM-F: "antivirus"/"malware"/"hacked" dead-ended.
+    ['Antivirus, malware & hacked account', 'There is no antivirus switch in Sangam — your device antivirus owns that. If you think someone got into your Sangam account, change your password in Profile & password (it signs out other sessions and unpairs phones) and turn on two-factor authentication here, in Security.',
+      '[data-totp-area]', 'antivirus malware hacked virus infected security check compromised'],
     ['Fingerprint, face unlock & screen lock', 'There is no fingerprint, face-unlock or screen-lock switch in Sangam — your device lock and your Sangam password protect it, and two-factor authentication here adds a code at sign-in, in Security.',
       '[data-totp-area]', 'fingerprint biometric face unlock screen lock app lock lock app pin code touch id face id'],
   ],

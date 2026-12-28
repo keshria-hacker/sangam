@@ -1,5 +1,77 @@
 # Sangam changelog
 
+- Round AM judge (2026-12-28, local `ram/judge` only; no
+  file/push/merge): independent stranger pass over merged
+  lanes D/E/F (lane C blocked, no commits). Fresh variants
+  fixed failing-first — a design run started while its
+  download prepared no longer lands a half-written/earlier
+  file as "downloaded"; a research double-check finishing
+  during Word/PDF export is named as not in the file; an
+  email draft file picked / attachment removed while saving
+  stays unsaved instead of dropped/reverted; poster size
+  and diagram brand picks changed mid-operation are named
+  as the earlier pick; calendar search with empty dates
+  reads as no dates (real unreadable dates still refuse),
+  negative page says so plainly, same-start/same-title
+  paging is deterministic; habits empty `today=` refuses
+  instead of silently using UTC yesterday, and the habits
+  screen names its 100-row cut; goals/tasks empty parent
+  means no parent (spaces refuse plainly), empty task
+  filters mean all; settings newline/line break/press
+  enter/return key/zoom out/notification+alert tone land
+  honestly; chat toolbar words back to AA (.75 -> .85);
+  colour-vision palette reaches flipped code blocks
+  (Copied/Failed no longer red/green). One pre-existing
+  stale pin from lane F re-pinned (raj_f "install app").
+  test_ram_judge 11 failed-first then 12 passed; RAM D/E/F
+  neighbours 28, first-load pins 106, design/poster/
+  diagram/research 107, calendar/life/email 40 passed
+  isolated; first-load 423,234/455,000 B gz (31,766
+  headroom, budget unchanged). Windows/live provider/
+  phone/screen-reader untested; gate not passed, not
+  perfect.
+- Round AM lane E (2026-12-28, local `ram/e` only; no
+  file/push/merge): life/email/calendar/automation — a
+  calendar window past 1,000 occurrences is no longer
+  silently cut (total/has_more/paging exact; search with
+  start/end dates refuses plainly instead of ignoring
+  them); habits and goals/tasks got the neighbours'
+  misspelt/repeated/unknown-key guards (a delete carrying
+  ?confirm=false no longer deletes; goals/tasks limit=0
+  refuses; habits list states its total); a new draft with
+  account_id "" saves account-less instead of a misleading
+  conflict, spaces/wrong-shape accounts refuse plainly.
+  Born-off, 9am-IST, undo-restores-off and never-auto-send
+  re-checked true. test_ram_e 4 failed-first then 5 passed;
+  neighbours 42 + 56 passed isolated.
+- Round AM lane F (2026-12-28, local `ram/f` only; no
+  file/push/merge): speed/beginner/a11y — setup Step-2
+  get-a-key/Ollama links 15px -> 44px coarse; busy/dimmed
+  text back to AA (aria-disabled, calendar other-month,
+  undone change cards, busy files list, revision controls
+  .55-.75 -> .85 opacity, was 2.44-3.66:1 light); settings
+  search beginner words land honestly (enter key, getting
+  started/tutorial/setup again, emoji, bold text, fullscreen/
+  landscape/keep-screen-on, download app, share/invite
+  friend, premium/free plan/pricing, print/export chat PDF,
+  delete/clear/archive chats, storage full, kids/parental/
+  safe search, antivirus/malware/hacked, headphones/noise,
+  mobile data/airplane, voice assistant/speak hindi, broken/
+  fix problem, left handed/one hand, distraction free,
+  pomodoro, data usage; calculator/college honestly no-match);
+  colour-vision status colours + accent guards paint eagerly
+  even on a palette-cache miss (lazy module still adds soft
+  grounds/cues); Design/Theme-Studio/research/data-form/
+  diagrams/writing CSS deferred to surfaces.css (setup key
+  field stays eager, design-lane overrides relocated).
+  test_ram_f 6 failed-first then passed; neighbours 95 passed
+  isolated; Chromium 390px coarse re-measured (links 44px,
+  search landings, CV cache-miss with lazy module blocked,
+  Design styled, segments 44px); first-load 422,883/455,000
+  B gz (32,117 headroom). Pre-existing at base, untouched:
+  test_fix48 trigger/integration list failure. Windows/live
+  provider/phone/screen-reader untested; gate not passed.
+
 - Round AL seam (2026-12-28, local only; no file/push/merge):
   lanes C-F + independent judge merged serially; lanes A/B
   blocked by system folder flag (A's 9 reproduced defect

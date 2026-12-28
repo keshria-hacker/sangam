@@ -33,7 +33,7 @@ def test_design_home_groups_every_part():
     # duplicate quick-mix gone; preview reply transparent, no bubble card
     assert "data-quick-mix" not in TT and "studio-preview-bubble" not in TT
     assert "no white box, no black box" in TT
-    assert ".studio-preview-reply{background:transparent" in CSS
+    assert ".studio-preview-reply{background:transparent" in (ROOT/"mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")  # RAM-F deferred
 
 def test_presets_calm_full_look_paper_first():
     ids=re.findall(r"\{ id: '([\w-]+)'", TT.split("const THEME_PRESETS")[1].split("];")[0])

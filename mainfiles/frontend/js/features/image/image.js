@@ -233,6 +233,9 @@ function renderGallery(bodyEl, hostedGallery, hostedKey = null) {
         a.download = img.filename || 'generated.png';
         a.click();
         if (stored) setTimeout(() => URL.revokeObjectURL(url), 1000);
+        // RAM-D: success was silent, unlike Attach beside it
+        // and every neighbouring download.
+        showToast({ type: 'success', title: `Downloaded ${a.download}` });
       } catch (error) {
         showToast({ type: 'error', title: 'Could not download the image', message: error.message });
       } finally { btn.disabled = false; }

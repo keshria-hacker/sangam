@@ -1,5 +1,46 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AM seam complete, local only, no
+file/push/merge: lanes D/E/F + independent judge merged
+serially; lane C BLOCKED by system flag on sangam-ram-c
+(no commits), sangam-rai-d/raj-c/ral-a/ral-b untouched
+-- D poster/research/diagram/design/gallery download
+honesty; E calendar window total past 1000, search+dates
+refuse, habits/goals/tasks key guards, draft empty
+account; F setup links 44px, dimmed AA, settings plain
+words, colour-vision eager, CSS deferred; judge 11 fresh
+breaks fixed failing-first, reads ordinary. Seam evidence
+final tree: RAM D/E/F+judge+docs-drift 31 passed
+isolated, browser release exact CI EXIT 0 PASS, PoC
+changed-files PASS no new HIGH (46 files, 1 baseline),
+secret grep 0, first-load 423,234/455,000 B gz (31,766
+headroom, budget unchanged). Residuals: ram-c + rai-d/
+raj-c/ral-a/ral-b blocked pending owner yes; Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect.
+
+Round AM judge (2026-12-28, local `ram/judge`, merged
+D/E/F 6124fbfcb, lane C blocked no commits; no
+file/push/merge): 11 fresh-variant break groups fixed
+failing-first (design/research/poster/diagram stale
+downloads+picks, draft mid-save file/removal, calendar
+empty dates/page/paging order, habits empty today + named
+cut, goals/tasks empty parent/filters, settings plain
+words, chat toolbar AA, colour-vision flipped code
+block) + 1 stale lane-F pin; test_ram_judge 12 passed,
+neighbours 28+106+107+40 passed isolated, first-load
+423,234/455,000 B gz (31,766 headroom). Details in
+CHANGELOG. Gate not passed, not perfect.
+
+Round AM lane F (2026-12-28, local `ram/f`, base RAL seam
+b02da04b0; no file/push/merge): setup Step-2 links 44px
+coarse, busy/dimmed opacity AA, settings beginner plain
+words, colour-vision eager status colours on cache miss,
+Design/Studio CSS deferred; test_ram_f 6 passed, neighbours
+95 passed isolated, first-load 422,883/455,000 B gz (32,117
+headroom). Details in CHANGELOG. Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AL seam complete, local only, no
 file/push/merge: lanes C-F + independent judge merged
 serially; lanes A/B BLOCKED by system folder flag on
