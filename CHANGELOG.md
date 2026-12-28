@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Round AL lane E (2026-12-28, local `ral/e` only; no
+  file/push/merge): life/email/calendar/automations —
+  repeated query/JSON keys refuse plainly (a repeated
+  enabled/confirm no longer keeps the last value), unread
+  notification total counts unread only, notifications/
+  undo/night/briefings/runs/attempts page by offset to the
+  tail has_more promised, calendar window honours explicit
+  limit/offset (whole window otherwise), email messages/
+  folders state has_more/total, night budget cap true/"0.5"
+  refuses, draft-create refuses edit-only attachment
+  details, life import checks its stated total and keeps
+  updated_at, automation checks refuse kind-irrelevant
+  keys and two different chat messages. Born-off, IST
+  9am = 9am, never-auto-send, undo-restores-off pinned;
+  test_ral_e 3 failed-first then 4 passed, neighbours 83
+  passed isolated.
+
 - Round AK seam (2026-12-28, local only; no file/push/merge):
   lanes A-F + judge merged serially, evidence RAK 52 passed
   isolated, browser 562 PASS, PoC PASS no new HIGH (66

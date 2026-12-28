@@ -36,7 +36,11 @@ from ..automations import (
 )
 from ..database import get_db
 from ..models import Automation, AutomationRun, BriefingDelivery
-from .common import refuse_unknown_query, router
+from .common import (
+    refuse_duplicate_body_keys,
+    refuse_unknown_query,
+    router,
+)
 
 
 class AutomationIn(KeyedIn):
@@ -83,13 +87,29 @@ def _validate(payload: AutomationIn) -> datetime | None:
                 status_code=422,
                 detail="Enter what the agent should do — this "
                        "automation has no task text to run.")
+    if payload.action == "chat" and isinstance(payload.config, dict):
+        # RAL-E: two different messages (message + task) were
+        # both kept and only one delivered; the same words
+        # said both ways stay welcome.
+        _said = {payload.config[key].strip()
+                 for key in ("message", "task")
+                 if isinstance(payload.config.get(key), str)
+                 and payload.config[key].strip()}
+        if len(_said) > 1:
+            raise HTTPException(
+                status_code=422,
+                detail="This automation has two different "
+                       "messages, so only one would be "
+                       "delivered. Keep one message and save "
+                       "again — nothing was saved.")
     if payload.action == "chat" and not (
             isinstance(payload.config, dict)
             and payload.config.get("check")):
         message = None
         if isinstance(payload.config, dict):
             for key in ("message", "task"):
-                if isinstance(payload.config.get(key), str):
+                if isinstance(payload.config.get(key), str) \
+                        and payload.config[key].strip():
                     message = payload.config[key]
                     break
         if message is None or not message.strip():
@@ -283,6 +303,13 @@ async def put_scheduled_runs(request: Request, payload: ScheduledRunsIn,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Owner switch for scheduled runs. Session-only: PAT and
     paired-phone mutations are refused by the account-security /
@@ -307,6 +334,13 @@ async def create_automation(payload: AutomationIn, request: Request,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     # P40-AUTO-AGENT: validation first (a refusal burns no intent),
     # then one claim per create intent — a double-click or lost
@@ -456,6 +490,13 @@ async def update_automation(automation_id: str, payload: AutomationIn,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
@@ -570,14 +611,14 @@ async def delete_automation(automation_id: str, request: Request,
 
 @router.get("/automations/{automation_id}/briefings")
 async def list_briefings(automation_id: str, request: Request,
-                         limit: int = 50,
+                         limit: int = 50, offset: int = 0,
                          db: AsyncSession = Depends(get_db),
                          user=Depends(get_current_user)):
     """List the delivered briefings for the caller's automation (SG-0724)."""
     # RAJ-E: a misspelt query key was ignored, so this
     # read silently returned the default page.
     refuse_unknown_query(
-        request, {"limit"},
+        request, {"limit", "offset"},
         "That detail is not understood — reload the page and try again.")
     # FIX38-D: light list — the deliveries screen shows
     # content[:200] and links the chat, but every row shipped
@@ -585,10 +626,12 @@ async def list_briefings(automation_id: str, request: Request,
     # ownership check hauled the full automation entity.
     # substr 201 keeps the ellipsis decision exact; the full
     # briefing lives in its chat.
-    if limit < 1:  # RAD-E: 0 silently became 1; over-cap clamps
+    if limit < 1 or offset < 0:  # RAD-E/RAL-E: plain refusal
         raise HTTPException(
             status_code=422,
-            detail="Show at least 1 briefing at a time.")
+            detail="Show at least 1 briefing at a time, "
+                   "from the beginning of the list or later.")
+    offset = min(offset, 100_000_000)
     owned = await db.scalar(select(Automation.id).where(
         Automation.id == automation_id,
         Automation.user_id == user.id))
@@ -610,15 +653,18 @@ async def list_briefings(automation_id: str, request: Request,
         .where(
             BriefingDelivery.automation_id == automation_id,
             BriefingDelivery.user_id == user.id)
-        .order_by(desc(BriefingDelivery.created_at))
-        .limit(max(1, min(limit, 200)))
+        .order_by(desc(BriefingDelivery.created_at),
+                  desc(BriefingDelivery.id))
+        .limit(max(1, min(limit, 200))).offset(offset)
     )).all()
     return {"briefings": [
         {"id": b.id, "automation_id": b.automation_id, "title": b.title,
          "content": b.content, "chat_id": b.chat_id,
          "created_at": b.created_at.isoformat() if b.created_at else None}
         for b in rows
-    ], "total": total, "has_more": total > len(rows)}
+    ], "total": total,
+        "has_more": offset + len(rows) < total,
+        "limit": max(1, min(limit, 200)), "offset": offset}
 
 
 class RunNowIn(BaseModel):
@@ -686,6 +732,13 @@ async def run_automation_now(request: Request, automation_id: str,
         request, set(),
         "That detail is not understood — reload the page "
         "and try again, so nothing was changed.")
+    # RAL-E: a repeated JSON key kept the last value
+    # silently; refuse before any effect.
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
     """Trigger an automation immediately.
 
@@ -774,6 +827,7 @@ async def run_automation_now(request: Request, automation_id: str,
 
 @router.get("/automations/{automation_id}/runs")
 async def list_automation_runs(automation_id: str, request: Request,
+                               limit: int = 50, offset: int = 0,
                                db: AsyncSession = Depends(get_db),
                                user=Depends(get_current_user)):
     """Run history with state diffs (P7-10), newest first, capped.
@@ -791,8 +845,17 @@ async def list_automation_runs(automation_id: str, request: Request,
     # RAJ-E: a misspelt query key was ignored, so this
     # read silently returned the default page.
     refuse_unknown_query(
-        request, set(),
+        request, {"limit", "offset"},
         "That detail is not understood — reload the page and try again.")
+    # RAL-E: the fixed 50-row page stated has_more with no way
+    # to reach older runs; limit/offset page it plainly.
+    if limit < 1 or offset < 0:
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 run at a time, from the "
+                   "beginning of the list or later.")
+    limit = min(limit, 200)
+    offset = min(offset, 100_000_000)
     auto = await db.get(Automation, automation_id)
     if not auto or auto.user_id != user.id:
         raise HTTPException(status_code=404, detail="That automation could not be found. "
@@ -832,7 +895,9 @@ async def list_automation_runs(automation_id: str, request: Request,
         .where(
             AutomationRun.automation_id == automation_id,
             AutomationRun.user_id == user.id)
-        .order_by(desc(AutomationRun.created_at)).limit(50)
+        .order_by(desc(AutomationRun.created_at),
+                  desc(AutomationRun.id))
+        .limit(limit).offset(offset)
     )).all()
 
     def _state(row, prefix: str) -> dict:
@@ -859,7 +924,9 @@ async def list_automation_runs(automation_id: str, request: Request,
          "diff": r.diff, "detail": r.detail,
          "created_at": r.created_at.isoformat() if r.created_at else None}
         for r in rows
-    ], "total": total, "has_more": total > len(rows)}
+    ], "total": total,
+        "has_more": offset + len(rows) < total,
+        "limit": limit, "offset": offset}
 
 
 @router.get("/briefing/today")

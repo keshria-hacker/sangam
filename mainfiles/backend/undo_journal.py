@@ -1042,7 +1042,7 @@ async def _recover_stuck_undoing(db: AsyncSession, user_id: str) -> int:
 
 
 async def list_entries(db: AsyncSession, user_id: str, *,
-                       limit: int = 50,
+                       limit: int = 50, offset: int = 0,
                        pending_only: bool = True) -> list[dict[str, Any]]:
     await _recover_stuck_undoing(db, user_id)
     try:  # FIX6-JARVIS: int(inf)/int("x") crashed the undo list
@@ -1059,8 +1059,14 @@ async def list_entries(db: AsyncSession, user_id: str, *,
         entry.user_id == user_id)
     if pending_only:
         stmt = stmt.where(entry.status == "pending")
+    # RAL-E: offset pages past the first page has_more promised.
+    try:
+        offset = max(0, min(int(offset or 0), 100_000_000))
+    except (TypeError, ValueError, OverflowError):
+        offset = 0
     rows = (await db.execute(stmt.order_by(
-        desc(entry.created_at), desc(entry.id)).limit(limit))).all()
+        desc(entry.created_at), desc(entry.id))
+        .limit(limit).offset(offset))).all()
     return [entry_out(row) for row in rows]
 
 

@@ -535,7 +535,7 @@ async def queue_item(  # noqa: PLR0912, PLR0913 — envelope validation branches
 
 
 async def list_items(db: Any, *, user_id: str, night_date: str = "",
-                     limit: int = 50,
+                     limit: int = 50, offset: int = 0,
                      status: str = "") -> list[NightItem]:
     query = select(NightItem).where(NightItem.user_id == user_id)
     if night_date:
@@ -544,9 +544,17 @@ async def list_items(db: Any, *, user_id: str, night_date: str = "",
         # FIX4-JARVIS: filter in the query — filtering after LIMIT
         # hid queued items behind older history.
         query = query.where(NightItem.status == status)
+    # RAL-E: offset pages past the first page has_more
+    # promised; id breaks ties so pages never repeat/skip.
+    try:
+        offset = max(0, min(int(offset or 0), 100_000_000))
+    except (TypeError, ValueError, OverflowError):
+        offset = 0
     rows = (await db.execute(
-        query.order_by(NightItem.run_after, NightItem.created_at)
-        .limit(_bounded_limit(limit, 50, 200)))).scalars().all()
+        query.order_by(NightItem.run_after, NightItem.created_at,
+                       NightItem.id)
+        .limit(_bounded_limit(limit, 50, 200))
+        .offset(offset))).scalars().all()
     return list(rows)
 
 
