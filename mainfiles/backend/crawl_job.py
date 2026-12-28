@@ -456,8 +456,10 @@ def _parse_robots_groups(
                 # RAU-C: the same list without a space after
                 # the comma ("1/5,2/20"); a decimal comma
                 # ("1/2,5") is not a list separator.
+                # RAU judge: the same list space-separated
+                # ("1/5 2/20") states the same rates.
                 for rate in re.split(
-                        r",(?=\s*\d+\s*(?:/|per\b))",
+                        r"(?:,|\s+)(?=\s*\d+\s*(?:/|per\b))",
                         value.strip().lower()):
                     match = re.match(
                         rf"[\"']?\+?{number}\s*"

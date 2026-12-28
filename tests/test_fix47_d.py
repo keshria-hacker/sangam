@@ -70,7 +70,7 @@ def _request(etag=None):
 def test_first_load_dead_css_gone_sidebar_fingerprint():
     total, _names = _first_load()
     assert total <= 455_000, total  # budget unchanged, never raised
-    assert total == 420_978, total  # RAU merged B+F re-pin (Show/Hide eager, CSS deferred) (budget 455,000, headroom 34,022 B)
+    assert total == 420_989, total  # RAU judge re-pin (sangam-username mirror eager) (budget 455,000, headroom 34,011 B)
     assert total < 455_000  # headroom 651, budget unchanged
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
     for dead in (".agent-step{", ".agent-thought", ".ca-step{",

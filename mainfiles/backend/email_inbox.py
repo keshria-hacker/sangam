@@ -1169,12 +1169,31 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             if len(parts) > 1 and all(parts):
                 expanded.extend(parts)
                 continue
+        # RAU judge: a plain comma list in one item
+        # ("a@x, b@x") is those recipients, like the
+        # semicolon form (display-name commas keep the
+        # angle-bracket path below; junk still refuses).
+        if isinstance(value, str) and "," in value \
+                and "<" not in value:
+            parts = [p.strip() for p in value.split(",")]
+            if len(parts) > 1 and all(
+                    "@" in part and " " not in part
+                    for part in parts if part) \
+                    and any(parts):
+                expanded.extend(p for p in parts if p)
+                continue
         if isinstance(value, str) and "<" in value \
                 and "," in value:
             parts = re.findall(r"[^<>]*<[^<>]+>", value)
             rest = re.sub(r"[^<>]*<[^<>]+>", "", value)
-            if len(parts) > 1 and not rest.strip(" ,"):
+            # RAU judge: a display recipient beside a plain
+            # one ("Friend <f@x>, other@x") is both people.
+            plain = [p.strip() for p in rest.split(",")
+                     if p.strip()]
+            if parts and all("@" in p and " " not in p
+                             for p in plain):
                 expanded.extend(p.strip() for p in parts)
+                expanded.extend(plain)
                 continue
         expanded.append(value)
     values = expanded
@@ -1209,6 +1228,17 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"[^()<>]*\((\S+@\S+)\)", value)
             if named:
                 value = named.group(1)
+            # RAU judge: a bullet line, a [bracketed] address
+            # and a trailing list mark were refused or stored
+            # literally as a wrong address — store the plain
+            # address shown (junk still refuses below).
+            value = re.sub(r"^[\u2022\-*+]\s+", "",
+                           value.strip())
+            bracketed = re.fullmatch(
+                r"[\[(](\S+@\S+)[\])]", value)
+            if bracketed:
+                value = bracketed.group(1)
+            value = value.rstrip(";,").strip()
         address = _check_address(value, label)
         if address.lower() not in seen:
             seen.add(address.lower())

@@ -457,7 +457,10 @@ def _natural_recurrence(raw: str) -> dict | None:
     # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
     # Wednesday"/"Mon, Wed" refused while "every Monday" and
     # "every 2 weeks" worked — same stated repeat.
-    if text in ("weekdays", "every weekday", "weekday"):
+    # RAU judge: "mon-fri" / "monday to friday" weekdays.
+    if text in ("weekdays", "every weekday", "weekday",
+                "mon-fri", "monday-friday", "mon to fri",
+                "monday to friday"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     if text in ("weekends", "every weekend", "weekend"):

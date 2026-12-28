@@ -1134,7 +1134,9 @@ def clean_pasted_code(code: str) -> str:
     # a wrong code still refuses as itself below.
     if len(normalised) >= 2 and (normalised[0], normalised[-1]) in (
             ("\u2019", "\u2019"), ("\u201d", "\u201d"),
-            ("\u201c", "\u201d"), ("\u2018", "\u2019")):
+            ("\u201c", "\u201d"), ("\u2018", "\u2019"),
+            # RAU judge: "(code: 123456)" bracketed label.
+            ("(", ")"), ("[", "]")):
         normalised = normalised[1:-1].strip()
     labelled = re.fullmatch(
         # RAN judge: "PIN: …" / "Passcode: …" labels and a
@@ -1169,7 +1171,9 @@ def clean_pasted_code(code: str) -> str:
         r"|one[- ]time\s+pin|google\s+code"
         r"|two[- ]step\s+code|login\s+pin|sign\s+in\s+code"
         r"|confirm\s+code|confirmation\s+pin"
-        r"|verification\s+number|security\s+number)"
+        r"|verification\s+number|security\s+number"
+        # RAU judge: "otp code:" copied from a note.
+        r"|otp\s+code)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",

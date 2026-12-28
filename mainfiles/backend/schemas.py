@@ -650,6 +650,8 @@ def clean_username_paste(value: str) -> str:
         # RAU-B: member/account-id/sign-in-id/log-in labels.
         r"|member\s+name|account\s+id|sign-?in\s+id"
         r"|log-?in\s+name"
+        # RAU judge: "sangam username:" copied from a note.
+        r"|sangam\s+(?:username|user\s+name|login|account)"
         r"|name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.

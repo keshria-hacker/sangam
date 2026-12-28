@@ -1,5 +1,26 @@
 # Sangam changelog
 
+- Round AU independent judge (2026-12-28, local
+  `rau/judge`, merged seam `99e7aca7f`; no file/push/
+  merge; benign surfaces only): fresh stranger variants
+  fixed failing-first (test_rau_judge 7 failed-first
+  then 7 passed; RAU A-F + RAP judge 66 passed isolated,
+  neighbours 129 passed with the RAT-E "check for
+  updates" ambiguity pin respected, judge+RAT-E 12
+  passed) — sangam-username/otp-code/bracketed-code/
+  my-server/lm-studio paste labels, settings voice-note/
+  shopping-list/lyrics/QR-generator/coin-toss/dice
+  guides, first-of-month automation triggers born off
+  (IST 9am = 03:30 UTC) + show-briefing actions, calendar
+  mon-fri, life paid/salary/earned + INR amounts, email
+  comma/bullet/bracket draft recipients (never
+  auto-sends), export downloads never save error pages,
+  draft words kept, mailto recipient named + compound
+  query secrets redacted, robots space rate list,
+  fix-verify line-of/file-label. RAP-judge urlopen
+  re-pinned to ask (RAS supersession); first-load
+  420,978 -> 420,989/455,000 B gz (34,011 headroom,
+  budget unchanged). Gate not passed, not perfect.
 - Round AU lane A (2026-12-28, local `rau/a`, base
   RAT seam `d297cf414`; no file/push/merge): fresh
   stranger variants fixed failing-first (test_rau_a 9

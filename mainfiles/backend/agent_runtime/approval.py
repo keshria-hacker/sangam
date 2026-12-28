@@ -170,6 +170,8 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "tribe", "ethnicity", "race", "gender", "disease",
     "illness", "latitude", "longitude", "coordinates",
     "conviction", "foreclosure", "birthplace",
+    # RAU judge: hometown/employer rode verbatim.
+    "hometown", "employer",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -487,7 +489,11 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "cardholder", "billingaddress",
                       "shippingaddress", "workaddress",
                       "gpslocation", "healthcondition",
-                      "doctorname", "nationalorigin")
+                      "doctorname", "nationalorigin",
+                      # RAU judge: hint/recovery-email/balance
+                      # compounds rode verbatim.
+                      "passwordhint", "recoveryemail",
+                      "accountbalance")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -553,7 +559,14 @@ _SECRET_IN_TEXT_RES = (
                r"|alimony|inheritance|khasra|savings"
                r"|investments|fertility|addiction|rehab"
                r"|retirement|esic|guardian|biometric|dna"
-               r"|genetic|retina|therapy|sexual))([=])"
+               r"|genetic|retina|therapy|sexual"
+               # RAU judge: compound query secrets rode
+               # verbatim like sexual.
+               r"|password[_-]?hint|loan[_-]?amount"
+               r"|credit[_-]?score|bank[_-]?balance"
+               r"|account[_-]?balance|recovery[_-]?email"
+               r"|hometown|mother[_-]?name|spouse[_-]?name"
+               r"|employer|school[_-]?name))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -1877,8 +1890,15 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     if domain.endswith(".") \
                             and not domain.endswith(".."):
                         domain = domain[:-1]
-                    host = (f"mailto:{domain}" if scheme
-                            else domain)
+                    # RAU judge: mailto: names the recipient
+                    # judged, not only their domain (a bare
+                    # address keeps the hosts-only rule).
+                    if scheme:
+                        recipient = cleaned.split(":", 1)[1] \
+                            .split("?")[0].strip().lower()
+                        host = f"mailto:{recipient}"
+                    else:
+                        host = domain
                 elif re.fullmatch(r"\+\d[\d\s-]{6,}\d",
                                   cleaned):
                     host = cleaned
