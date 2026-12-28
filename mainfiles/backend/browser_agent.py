@@ -547,6 +547,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # Segment matching keeps #card-title readable: "card" only
     # floors beside credit/debit (pair check below).
     "authenticator", "birth",
+    # RAL-C: passkey/mpin/tpin fields showed their values.
+    "passkey", "mpin", "tpin", "yubikey", "sortcode",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -599,7 +601,22 @@ def _is_credential_field(*labels: str) -> bool:
                 "encryption", "master", "license", "licence",
                 "activation", "product", "serial", "private",
                 "secret", "api", "access", "signing", "ssh",
-                "webhook", "jwt", "session", "auth"}:
+                "webhook", "jwt", "session", "auth",
+                # RAL-C: gpg/pgp/security/hardware keys.
+                "gpg", "pgp", "security", "hardware"}:
+            return True
+        # RAL-C: one-time/access code twins (login/sms/email/
+        # access/door/lock/alarm code) and money cards showed
+        # their values; #login/#sms/#gift/#coupon-code stay
+        # readable.
+        if "code" in segments and set(segments) & {
+                "login", "sms", "email", "access", "door",
+                "lock", "alarm", "entry", "safe", "voucher"}:
+            return True
+        if ({"gift", "card"} <= set(segments)
+                or {"prepaid", "card"} <= set(segments)
+                or ({"account", "card"} & set(segments)
+                    and {"no", "number", "num"} & set(segments))):
             return True
         # RAI judge: pair-shaped credential fields whose halves
         # are ordinary alone.
