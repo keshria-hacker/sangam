@@ -560,6 +560,15 @@ const TRACKER_HOST_SUFFIXES = [
   'pushowl.com', 'analytics.ahrefs.com', 'list-manage.com',
   'adkernel.com', 'contentabc.com', 'pixel.facebook.com',
   'tagmanager.google.com', 'analytics.snapchat.com',
+  // RBA-C: more well-known tracker/ad/push subresource
+  // hosts that still loaded (functional realtime/font/CDN
+  // hosts stay loadable).
+  'bidvertiser.com', 'clicksor.com', 'kontera.com',
+  'skimlinks.com', 'yieldkit.com', 'speedcurve.com',
+  'catchpoint.com', 'akstat.io', 'intelligems.io',
+  'pushmonkey.com', 'letreach.com', 'pushprime.com',
+  'subscribers.com', 'foxpush.com', 'notifyvisitors.com',
+  'wigzo.com', 'feedify.com', 'wonderpush.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');
