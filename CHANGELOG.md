@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round AX lane C retry (2026-12-28, local `rax/c`, base
+  RAW seam `6ba0faec1`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_rax_c 10 failed-first
+  then 10 passed; neighbours 36 passed isolated) — preview
+  destinations named (titled references, backslash scheme,
+  nested bare/www/mailto landings, subdomain + fresh user/
+  room hosts), query values redacted, fill values hidden,
+  robots spellings honoured, fix-verify annotations/lists
+  honest, tracker hosts blocked, batch canonical dedupe;
+  backend only, first-load unchanged. Gate not passed,
+  not perfect.
+
 - Round AW seam complete (2026-12-28, local only):
   57 passed, browser 562 PASS, PoC PASS 75/2,
   secret 0, first-load 419,486/455,000. Target 5,100.

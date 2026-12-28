@@ -1,5 +1,30 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AX lane C retry, local `rax/c`,
+base RAW seam `6ba0faec1`; no file/push/merge): fresh
+benign variants fixed failing-first (test_rax_c 10
+failed-first then 10 passed; RAW-C/RAV-C/RAU-C neighbours
+36 passed isolated, scratch `/dev/shm/sangam-rax-c`) —
+preview titled reference definitions, backslash scheme
+spellings, wiki external link, bare-host/www/mailto nested
+landings, www/m/old subdomain spellings and fresh user/
+room/payee hosts named; fresh identity/health/legal/
+financial query values redacted; fresh health/legal/
+financial fill fields + sex/transaction autocomplete
+hidden (postal pin-code/contact stay readable); robots
+quoted/full-address rules, wildcard agent token, Sitemap
+line no longer joins groups, fresh delay/rate spellings
+honoured (word delay/different agent stay unrecognised);
+fix-verify ok/passed/clean, branch/commit annotations and
+bullet/numbered/slash checked lists honest ((v2)/@v2/
+(copy) stay different-file); fresh tracker hosts blocked
+(content CDN loadable); batch backslash-scheme, tab/
+newline, literal-= query and path sub-delim spellings
+deduped (double-slash/tracking/duplicate-order/bare-vs-
+empty stay distinct). Backend only, first-load unchanged
+419,486/455,000 B gz. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
+
 Updated 2026-12-28 (Round AW seam complete, local only:
 lanes A-F + judge merged serially; target file at 5,100).
 Evidence: RAW A-F+judge+docs-drift 57 passed isolated,
