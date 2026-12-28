@@ -78,5 +78,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 420_573, source_gz  # RAT judge re-pin, dropdown/run-log CSS deferred (budget 455,000, headroom 34,427 B)
+    assert source_gz == 420_096, source_gz  # RAU-F re-pin, artifact/files/privacy CSS deferred (budget 455,000, headroom 34,904 B)
     # in FIX46-K: later FIX46 merges shrank first load; budget 455k

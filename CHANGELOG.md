@@ -1,5 +1,16 @@
 # Sangam changelog
 
+- Round AU lane F (2026-12-28, local `rau/f`, base RAT
+  seam `d297cf414`; no file/push/merge): coarse channel/
+  panel-model/Tune-sampling/plan-comment floors,
+  external-link glyph AA, colour-vision token-counter
+  border cues eager, settings guides (video/pdf/shayari/
+  debate), artifact/files/privacy CSS deferred, boot
+  count pinned. test_rau_f 5 failed-first then 7 passed;
+  neighbours 50 + speed 15 passed isolated. First-load
+  420,573 -> 420,096/455,000 B gz (477 reclaimed, 34,904
+  headroom, budget unchanged). Gate not passed, not
+  perfect.
 - Round AT seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + judge merged serially,
   owner-approved blocked scopes integrated fresh,
