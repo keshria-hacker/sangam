@@ -1,5 +1,18 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AV seam complete, local only,
+no file/push/merge: lanes A-F + judge merged serially;
+owner target file at 5,100 commits, fixing continues).
+Evidence final tree: RAV A-F+judge+docs-drift 55 passed
+isolated, browser exact CI EXIT 0 562 PASS (profile-
+popup 24px target caught at 224, fixed eager; focus
+flake at 542, rerun green; fixtures from RAT seam),
+PoC PASS no new HIGH (69 files, 2 baseline), secret 0,
+first-load 419,865/455,000 B gz (35,135 headroom).
+Residuals: dynamic-name name-based + per-call approval;
+shell/code unconfined under Always stated; Windows/
+live/phone/laptop/CI owed; gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AV judge, local `rav/judge`,
 seam `5d74f910c`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_rav_judge 9

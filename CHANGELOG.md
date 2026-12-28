@@ -1,5 +1,11 @@
 # Sangam changelog
 
+- Round AV seam complete (2026-12-28, local only):
+  evidence 55 passed isolated, browser 562 PASS
+  (profile-popup fix + flake rerun), PoC PASS (69
+  files, 2 baseline), secret 0, first-load
+  419,865/455,000 B gz. Target 5,100, no package yet.
+
 - Round AV judge (2026-12-28, local `rav/judge`, seam
   `5d74f910c`; no file/push/merge): fresh benign stranger
   variants fixed failing-first (test_rav_judge 9
