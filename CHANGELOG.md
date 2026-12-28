@@ -1,5 +1,10 @@
 # Sangam changelog
 
+- Round AO seam complete (2026-12-28, local only): lanes
+  A-F + judge merged serially, evidence 56/browser 562
+  PASS/PoC/secret 0, first-load 422,667/455,000 B gz.
+  Blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched.
+  Gate not passed, not perfect.
 - Round AO independent judge (2026-12-28, local `rao/judge`,
   base merged seam `8bb1b1a00` lanes A-F; no file/push/
   merge; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched):
