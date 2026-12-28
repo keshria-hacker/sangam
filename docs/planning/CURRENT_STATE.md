@@ -44,6 +44,21 @@ passed, lane-C neighbours 78 passed isolated. Gate not
 passed, not perfect.
 
 Round AN seam complete, local only, no
+Updated 2026-12-28 (Round AO lane D complete, local
+`rao/d` only, base `4c31cbe0d`, no file/push/merge;
+blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched: create
+journeys fresh variants -- writing stale-after-result,
+data download dataset name, motion download earlier
+scene + steps keep warning, diagram export earlier name,
+poster keep-failure said, research running double-check
+named, studio generation earlier words/picks + download
+said, slide picture on left slide named. test_rao_d 9
+failed-first then passed; neighbours 118 passed, 4
+skipped isolated (/dev/shm/rao-d); first-load unchanged
+423,061/455,000 B gz. Details in CHANGELOG. Gate not
+passed, not perfect.)
+
+Round AN seam complete (2026-12-28, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c
 untouched -- A controller/agent/MCP/model/file floors;

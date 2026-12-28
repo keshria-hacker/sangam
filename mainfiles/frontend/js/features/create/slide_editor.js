@@ -935,6 +935,14 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         target.blocks.push(block);
         if (target === slide()) selectedId = block.id;
         render(); emit();
+        // RAO-D: landing on a slide the person has left was
+        // silent — nothing on screen changed, yet the deck
+        // (and its exports) gained the artwork.
+        if (target !== slide()) {
+          showToast({ type: 'info',
+            title: `Artwork added to slide ${deck.slides.indexOf(target) + 1}`,
+            message: 'You had moved to another slide while it loaded.' });
+        }
       };
       img.onerror = () => {
         URL.revokeObjectURL(url);
@@ -983,6 +991,11 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
       target.blocks.push(block);
       if (target === slide()) selectedId = block.id;
       render(); emit();
+      if (target !== slide()) {
+        showToast({ type: 'info',
+          title: `Picture added to slide ${deck.slides.indexOf(target) + 1}`,
+          message: 'You had moved to another slide while it loaded.' });
+      }
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);

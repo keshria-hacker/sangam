@@ -92,6 +92,29 @@
   abtasty/kameleoon blocked; browser-driver SSRF guard
   refuses 2001:5::/32 EID space like Python. Gate not
   passed, not perfect.
+- Round AO lane D (2026-12-28, local `rao/d` only, base
+  `4c31cbe0d`; no file/push/merge; blocked
+  rai-d/raj-c/ral-a/ral-b/ram-c untouched): create journeys
+  fresh variants — writing results edited after landing are
+  named earlier words (reader/clean/rewrite/citation/code
+  comments, editing back clears, reader Copy judges at copy
+  time); data report/CSV downloads carry the dataset name
+  (own letters kept) instead of analysis-<run-id>; motion
+  Download names the earlier scene; diagram standalone/PNG
+  exports name a rename typed while exporting; a poster
+  draft storage refuses says could-not-be-kept beside the
+  too-large word; motion storyboard steps that cannot be
+  kept keep the leave warning on; research downloads name a
+  double-check still running (Markdown + Word/PDF); studio
+  video/music generation names earlier words/picks and its
+  download says what landed; slide picture/artwork landing
+  on a slide already left is named by slide number.
+  test_rao_d 9 failed-first then passed; neighbours
+  RAN/RAM/RAL/RAK-D + lane-D basics + data + writing +
+  slides + motion 118 passed, 4 skipped, isolated
+  (/dev/shm/rao-d); one stale RAL-D pin re-pinned to the
+  snapshot base; first-load unchanged 423,061/455,000 B gz.
+  Gate not passed, not perfect.
 
 - Round AN seam (2026-12-28, local only, no file/push/merge):
   lanes A-F + independent judge merged serially into

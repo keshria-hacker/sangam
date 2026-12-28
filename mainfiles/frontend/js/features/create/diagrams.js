@@ -798,7 +798,8 @@ export async function renderDiagramsSection(bodyEl) {
   async function exportStandalone(kind) {
     if (opBusy) return;
     const exportedSource = editor.value;
-    const exportedName = `${diagramFileBase()}.${kind}`;
+    const exportedBase = diagramFileBase();
+    const exportedName = `${exportedBase}.${kind}`;
     setOpBusy(true);
     try {
       const ir = await currentIr();
@@ -809,11 +810,17 @@ export async function renderDiagramsSection(bodyEl) {
         throw new Error('The export came back empty, so nothing was downloaded. Try again.');
       }
       download(exportedName, blob);
+      // RAO-D: a name typed while exporting was unnamed, so
+      // the file silently held the earlier name.
+      const staleParts = [
+        editor.value !== exportedSource
+          ? 'It holds the earlier diagram — you typed more while it exported.' : '',
+        diagramFileBase() !== exportedBase
+          ? 'It holds the earlier name — export again for the name now on screen.' : '',
+      ].filter(Boolean);
       showToast({ type: 'success',
         title: `Downloaded ${exportedName}`,
-        message: editor.value !== exportedSource
-          ? 'It holds the earlier diagram — you typed more while it exported.'
-          : undefined });
+        message: staleParts.join(' ') || undefined });
     } catch (err) {
       showToast({ type: 'error', title: `Standalone ${kind.toUpperCase()} export failed`, message: err?.message || String(err) });
     } finally { setOpBusy(false); }
@@ -1005,7 +1012,8 @@ export async function renderDiagramsSection(bodyEl) {
     const pngBtn = event.currentTarget;
     pngBtn.disabled = true;
     const exportedSource = editor.value;
-    const exportedName = `${diagramFileBase()}.png`;
+    const exportedBase = diagramFileBase();
+    const exportedName = `${exportedBase}.png`;
     const finishPng = () => { pngExporting = false; pngBtn.disabled = false; };
     const text = new XMLSerializer().serializeToString(lastSvg);
     const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml;charset=utf-8' }));
@@ -1043,10 +1051,14 @@ export async function renderDiagramsSection(bodyEl) {
         finishPng();
         if (blob) {
           download(exportedName, blob);
+          const staleParts = [
+            editor.value !== exportedSource
+              ? 'It holds the earlier diagram — you typed more while it exported.' : '',
+            diagramFileBase() !== exportedBase
+              ? 'It holds the earlier name — export again for the name now on screen.' : '',
+          ].filter(Boolean);
           showToast({ type: 'success', title: `Downloaded ${exportedName}`,
-            message: editor.value !== exportedSource
-              ? 'It holds the earlier diagram — you typed more while it exported.'
-              : undefined });
+            message: staleParts.join(' ') || undefined });
         } else {
           showToast({ type: 'error', title: 'PNG export failed: could not encode image',
             message: 'Nothing was downloaded. Try again.' });
