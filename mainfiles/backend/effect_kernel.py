@@ -822,7 +822,18 @@ _BASH_PUBLISH = re.compile(
     r"|\bhub\s+pull-request\b|\bcargo\s+add\b"
     r"|\bgo\s+get\b|\bcomposer\s+require\b"
     r"|\bgsettings\s+set\b|\bdconf\s+write\b"
-    r"|\bxrandr\b[^;&|]*--off\b",
+    r"|\bxrandr\b[^;&|]*--off\b"
+    # RAR judge: wall/tmux-daemon/resolver/module/package-
+    # install/vcs-push/deploy/compress/encrypt spellings
+    # publish/write/run like the forms above; list/test
+    # spellings stay ordinary.
+    r"|(?<![\w-])wall\s+\S|\btmux\s+new(?:-session)?\b[^;&|]*\s-d\b"
+    r"|\bresolvectl\s+dns\b|(?<![\w-])rmmod\b"
+    r"|\bdpkg\s+-i\b|\brpm\s+-[iU]\b"
+    r"|\b(?:uv\s+tool|pipx)\s+install\b|\bconda\s+install\b"
+    r"|\bsvn\s+commit\b|\bhg\s+push\b|\bflyctl\s+deploy\b"
+    r"|\b(?:xz|bzip2|zstd)\s+(?!-\S*[lt]\b)\S"
+    r"|\bgpg\s+(?:-c|--encrypt)\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -1264,7 +1275,12 @@ _CODE_SEND = re.compile(
     r"|\bnavigator\.credentials\.create\s*\("
     r"|\bnavigator\.(?:bluetooth|usb|hid)\.requestDevice\s*\("
     r"|\bnavigator\.serial\.requestPort\s*\("
-    r"|\bdocument\.execCommand\s*\(\s*['\"]paste['\"]",
+    r"|\bdocument\.execCommand\s*\(\s*['\"]paste['\"]"
+    # RAR judge: execCommand cut, form.requestSubmit and
+    # subprocess.call/run act like paste/submit/Popen above.
+    r"|\bdocument\.execCommand\s*\(\s*['\"]cut['\"]"
+    r"|\.requestSubmit\s*\("
+    r"|\bsubprocess\.(?:call|run)\s*\(",
     re.IGNORECASE)
 
 
@@ -1561,7 +1577,17 @@ def classify_tool_effect(tool_name: Any,
                                   # history acts, not views.
                                   "update", "reset", "enable"} \
             and tokens not in (["renew", "policy"],
-                               ["topup", "balance"]):
+                               ["topup", "balance"],
+                               # RAR judge: publish_book and the
+                               # policy acts are the act itself,
+                               # not a book/policy view.
+                               ["publish", "book"],
+                               ["issue", "policy"],
+                               ["surrender", "policy"],
+                               ["underwrite", "policy"],
+                               ["lapse", "policy"],
+                               ["revive", "policy"],
+                               ["assign", "policy"]):
         # RAP judge: renew_policy / topup_balance are the
         # act itself, not a policy/balance view (a longer
         # renew_*_status name still reads, above).
@@ -2620,6 +2646,99 @@ def classify_tool_effect(tool_name: Any,
             token_set & {"add", "seat", "waitlist",
                          "register"} and "guest" in token_set:
         return PUBLISH
+    # RAR judge: fresh two-token effects whose halves are
+    # ordinary alone — identity/mandate/e-sign/trademark/
+    # book/monetization/channel/plan/policy/position/
+    # check-in/e-visa/discount/product/listing/biometric/
+    # tax/leave/reimbursement/salary/MFA/bucket/vehicle/
+    # cheque/portfolio/SIP/boarding/fine/hotel/voucher/
+    # sale/user/OTP/company/notice/appointment/attendance/
+    # invoice/TDS/verification/employee/account/version/
+    # pages/secret/vault/bucket-policy/presign/database/
+    # queue/replay/job/campaign acts ask every time.
+    if {"apply", "ration"} <= token_set or \
+            {"apply", "voter"} <= token_set or \
+            {"update", "aadhaar"} <= token_set or \
+            {"apply", "pan"} <= token_set or \
+            {"register", "mandate"} <= token_set or \
+            {"esign", "document"} <= token_set or \
+            {"file", "trademark"} <= token_set or \
+            {"publish", "book"} <= token_set or \
+            {"enable", "monetization"} <= token_set or \
+            {"verify", "channel"} <= token_set or \
+            {"recharge", "plan"} <= token_set or \
+            {"issue", "policy"} <= token_set or \
+            {"surrender", "policy"} <= token_set or \
+            {"square", "position"} <= token_set or \
+            {"web", "checkin"} <= token_set or \
+            {"apply", "evisa"} <= token_set or \
+            {"create", "discount"} <= token_set or \
+            {"launch", "product"} <= token_set or \
+            {"delist", "product"} <= token_set or \
+            {"boost", "listing"} <= token_set or \
+            {"link", "aadhaar"} <= token_set or \
+            {"link", "pan"} <= token_set or \
+            {"enable", "biometric"} <= token_set or \
+            {"file", "itr"} <= token_set or \
+            {"apply", "leave"} <= token_set or \
+            {"claim", "reimbursement"} <= token_set or \
+            {"process", "salary"} <= token_set or \
+            {"revise", "salary"} <= token_set or \
+            {"enforce", "mfa"} <= token_set or \
+            {"create", "bucket"} <= token_set or \
+            {"empty", "bucket"} <= token_set or \
+            {"hypothecate", "vehicle"} <= token_set or \
+            {"encash", "cheque"} <= token_set or \
+            {"bounce", "cheque"} <= token_set or \
+            {"underwrite", "policy"} <= token_set or \
+            {"lapse", "policy"} <= token_set or \
+            {"revive", "policy"} <= token_set or \
+            {"assign", "policy"} <= token_set or \
+            {"rollover", "position"} <= token_set or \
+            {"rebalance", "portfolio"} <= token_set or \
+            {"increase", "sip"} <= token_set or \
+            {"generate", "boarding"} <= token_set or \
+            {"contest", "fine"} <= token_set or \
+            {"checkin", "hotel"} <= token_set or \
+            {"issue", "voucher"} <= token_set or \
+            {"start", "sale"} <= token_set or \
+            {"end", "sale"} <= token_set or \
+            {"archive", "product"} <= token_set or \
+            {"restrict", "user"} <= token_set or \
+            {"seed", "aadhaar"} <= token_set or \
+            {"verify", "otp"} <= token_set or \
+            {"generate", "otp"} <= token_set or \
+            {"file", "roc"} <= token_set or \
+            {"strike", "company"} <= token_set or \
+            {"respond", "notice"} <= token_set or \
+            {"apply", "fssai"} <= token_set or \
+            {"confirm", "appointment"} <= token_set or \
+            {"regularize", "attendance"} <= token_set or \
+            {"generate", "einvoice"} <= token_set or \
+            {"file", "tds"} <= token_set or \
+            {"deduct", "tds"} <= token_set or \
+            {"issue", "form"} <= token_set or \
+            {"increment", "salary"} <= token_set or \
+            {"background", "verification"} <= token_set or \
+            {"reference", "check"} <= token_set or \
+            {"confirm", "employee"} <= token_set or \
+            {"provision", "account"} <= token_set or \
+            {"tag", "version"} <= token_set or \
+            {"enable", "pages"} <= token_set or \
+            {"seal", "secret"} <= token_set or \
+            {"unseal", "vault"} <= token_set or \
+            {"init", "vault"} <= token_set or \
+            {"enable", "versioning"} <= token_set or \
+            {"set", "bucket"} <= token_set or \
+            {"presign", "url"} <= token_set or \
+            {"start", "database"} <= token_set or \
+            {"stop", "database"} <= token_set or \
+            {"vacuum", "database"} <= token_set or \
+            {"create", "queue"} <= token_set or \
+            {"dead", "replay"} <= token_set or \
+            {"pause", "job"} <= token_set or \
+            {"schedule", "campaign"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -2761,7 +2880,9 @@ def classify_tool_effect(tool_name: Any,
         "webinar", "episode", "podcast", "class", "assignment",
         "deadline", "requirement", "enrollment", "graduation",
         "treatment", "drug", "vaccine", "medical", "extension",
-        "assessment", "gst", "auditor", "value", "test"}
+        "assessment", "gst", "auditor", "value", "test",
+        # RAR judge: the fresh joined objects.
+        "rationcard", "voterid", "pan", "mandate", "document", "trademark", "book", "monetization", "channel", "plan", "policy", "position", "checkin", "evisa", "discount", "product", "listing", "aadhaar", "biometric", "itr", "leave", "reimbursement", "salary", "mfa", "bucket", "vehicle", "cheque", "portfolio", "sip", "boardingpass", "fine", "hotel", "voucher", "sale", "user", "otp", "roc", "company", "notice", "fssai", "appointment", "attendance", "einvoice", "tds", "form16", "verification", "check", "employee", "account", "version", "pages", "secret", "vault", "versioning", "bucketpolicy", "url", "database", "queue", "replay", "job", "campaign"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -2844,7 +2965,9 @@ def classify_tool_effect(tool_name: Any,
                    "perform", "refuse", "dispense", "administer",
                    "exchange", "disconnect", "switch", "mute",
                    "install", "reschedule",
-                   "unmute", "waive", "seat")),
+                   "unmute", "waive", "seat",
+                   # RAR judge: fresh joined verbs.
+                   "esign", "recharge", "squareoff", "web", "boost", "link", "enforce", "empty", "hypothecate", "bounce", "underwrite", "lapse", "revive", "rollover", "rebalance", "restrict", "seed", "strikeoff", "respond", "regularize", "deduct", "increment", "reference", "provision", "tag", "seal", "unseal", "init", "presign", "vacuum", "deadletter", "launch", "process", "revise", "claim")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),

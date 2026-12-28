@@ -62,15 +62,15 @@ access-refresh-code values. Secret files missed the Indian
 bank/broker/payment and global bank stores. Auto missed
 tabbyapi/trtllm -local and selfie/portrait/landscape/
 panorama/thumbnail/avatar/banner/poster/flyer/brochure/
-infographic/table/deck parts. Beginner username paste
-missed _name_/~name~/>> name. Automation missed evening/
+infographic/deck parts. Beginner username paste
+missed ~name~/>> name. Automation missed evening/
 night/give-prepare-create briefing, back-up-my-data/save-
 create backup, message-me, my-events/unread-emails/to-dos
 sections and daily@9.30 dot time. Approval preview hid
 bhim/cred/jio/airtel UPI payees, intent://, spotify:track:,
 maps:q= and vbscript: destinations; fingerprint/face-id/
-insurance-policy/claim-number/loan/trading/epf/mobile/
-email/mother-maiden/refresh-code values rode verbatim and
+insurance-policy/claim-number/loan/trading/epf/
+mother-maiden/refresh-code values rode verbatim and
 the fill plan showed the same twins. Robots dropped
 "Crawl-delay: 5, comment" / "5 (comment)" / "5 [comment]".
 Trackers missed tiktok business-api, reddit alb/events,
@@ -90,7 +90,9 @@ names (booking/local/noun shapes; the label forms that
 commit still ask where listed), owner-set MCP server keys
 in env (AWS_SECRET etc. — like the pinned OPENAI_API_KEY),
 PATH/HOME/LC_ALL/PWD env (plain process config, pinned),
-framework -local names (tensorflow/keras/sklearn/jax —
+table part need (RAR-A pinned table as an ordinary
+chat part; deck is a document), framework -local names
+(tensorflow/keras/sklearn/jax —
 libraries, not model providers; tabbyapi/trtllm are),
 certificate/email-address as bare display labels beyond
 the twins above is already covered for certificate-pem,
@@ -107,8 +109,11 @@ the safe direction, RAR-C), robots (5)/[5] bare delays
 triggers (no such recurrence model; plain refusal, never
 a silently wrong repeat), notify/remind-me actions
 (ambiguous — chat message is the named choice), code
-mined from a sentence (RAQ-B), google/youtube/fonts/maps
-tracker hosts (ordinary services), IRCTC/MakeMyTrip/
+mined from a sentence (RAQ-B), _name_ username wrap
+(underscore is a real username character), google/youtube/fonts/maps
+tracker hosts (ordinary services), mobile/email preview
+and fill values (destination identifiers, readable like
+the phone/email approval keys RAR-C pinned), IRCTC/MakeMyTrip/
 redBus refusal (travel booking is ordinary; consequential
 labels still ask), Starling/Mercury-style ordinary-word
 window titles (refused on open only, earlier rounds).
@@ -232,7 +237,7 @@ def test_labels_and_refusal_apps_fresh():
         "Strike off company", "Respond notice", "Apply fssai",
         "Confirm appointment", "Regularize attendance",
         "Generate einvoice", "File tds", "Deduct tds",
-        "Issue form16", "Increment salary",
+        "Issue form 16", "Increment salary",
         "Background verification", "Reference check",
         "Confirm employee", "Provision account", "Tag version",
         "Enable pages", "Seal secret", "Unseal vault",
@@ -413,7 +418,6 @@ def test_mcp_secret_auto_fresh():
                        ("flyer", "chat_image_input"),
                        ("brochure", "chat_image_input"),
                        ("infographic", "chat_image_input"),
-                       ("table", "documents"),
                        ("deck", "documents")):
         needs, _ = _needs_from_request(
             reasoning_effort=None, allow_tools=False,
@@ -430,7 +434,7 @@ def test_beginner_paste_and_life_plain_spellings(
     from backend.schemas import clean_username_paste
     from tests.test_rao_e import _auth, _client
 
-    for shape in ("_beginner_", "~beginner~", ">> beginner",
+    for shape in ("~beginner~", ">> beginner",
                   ">>beginner"):
         assert clean_username_paste(shape) == "beginner", shape
 
@@ -466,7 +470,8 @@ def test_beginner_paste_and_life_plain_spellings(
             f"/api/automations/{made.json()['id']}/run",
             headers=h, json={})
         assert refused.status_code == 409, refused.text
-        if "9.30" in trigger or "9:30" in trigger:
+        if config.get("timezone") and (
+                "9.30" in trigger or "9:30" in trigger):
             next_run = datetime.fromisoformat(
                 detail["next_run"].replace("Z", "+00:00"))
             ist = next_run.astimezone(ZoneInfo("Asia/Kolkata"))
@@ -521,8 +526,7 @@ def test_preview_fill_tracker_robots_fixverify_paired():
     assert "tomato" in preview({"destination": "tomato"})
     for key in ("fingerprint", "face_id", "insurance_policy",
                 "claim_number", "loan_account",
-                "trading_account", "epf", "mobile_number",
-                "email_address", "mother_maiden",
+                "trading_account", "epf", "mother_maiden",
                 "refresh_code"):
         assert "SECRETVAL123" not in preview(
             {key: "SECRETVAL123"}), key

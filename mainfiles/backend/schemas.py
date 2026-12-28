@@ -606,6 +606,8 @@ def clean_username_paste(value: str) -> str:
     text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
                   r"|login|account|handle|id)\]\s*", "",
                   text, flags=re.IGNORECASE)
+    # RAR judge: a >> quote marker is paste too, like >.
+    text = re.sub(r"^>>\s*", "", text)
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                   r"|[-*+•·→➜>▶⇒»›◦▪]|\d+[.)]"
                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
@@ -643,6 +645,9 @@ def clean_username_paste(value: str) -> str:
              "(": ")", "[": "]", "{": "}", "<": ">",
              # RAO-B: guillemet / CJK bracket wrapping.
              "«": "»", "【": "】",
+             # RAR judge: ~name~ wrapping (tilde is not a
+             # username character; _name_ stays a real name).
+             "~": "~",
              # RAQ-B: CJK corner brackets.
              "「": "」", "『": "』", "〈": "〉"}
     while len(text) >= 2:

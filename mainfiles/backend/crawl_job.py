@@ -462,8 +462,12 @@ def _parse_robots_groups(
                         if count > 0:
                             delay = max(delay, period / count)
             else:
+                # RAR judge: "5, comment" / "5 (comment)" /
+                # "5 [comment]" state the same pause as
+                # "5; comment".
                 match = re.match(
-                    rf"[\"']?\+?{number}\s*{unit}\.?(?:\s*;.*)?[\"']?$",
+                    rf"[\"']?\+?{number}\s*{unit}\.?"
+                    rf"(?:\s*(?:;|,|\(|\[).*)?[\"']?$",
                     value.strip().lower())
                 if match:
                     delay = float(

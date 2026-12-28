@@ -1,5 +1,36 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AR independent judge, local
+`rar/judge`, base merged rar/seam `17f93e185`; no
+file/push/merge; blocked sangam-rai-d/raj-c/sangam-ral-a/
+ral-b/sangam-ram-c/sangam-rar-b/sangam-rar-d/sangam-rar-e
+untouched): fresh stranger variants fixed failing-first
+across controller/agent/browser/MCP/model/file floors
+(identity/mandate/e-sign/trademark/policy/position/
+bucket/vault/database/queue/campaign acts + joined,
+shell wall/tmux/resolver/package/vcs/deploy/compress,
+code cut/requestSubmit/subprocess, labels aligned,
+Indian/global bank-broker-payment-identity refusal apps,
+MCP identity/account query+display and env pointers,
+secret bank/broker/payment stores, Auto tabbyapi/trtllm
+and image/deck parts), defensive approval-preview UPI-
+app/intent/spotify/maps/vbscript destinations and
+fingerprint/face/policy/claim/loan/trading/epf/maiden/
+refresh hiding (fill twins), robots trailing-comment
+delays, tracker tiktok/reddit/quora/yahoo/zergnet/
+content.ad/undertone/adblade/adtech hosts, paired/PAT
+whole-export and fix-verify pins, plus beginner
+~name~/>> paste, life evening-briefing/backup/message
+plain spellings, my-events/unread-emails/to-dos sections
+and daily@9.30 dot time (born off, IST exact), create
+diagram PNG empty-blob honesty and settings everyday
+guides; reads/views/guides ordinary, rejects reasoned in
+test_rar_judge docstring. test_rar_judge 6 failed-first
+then passed; RAR A/C/F + RAQ A-F/judge + docs-drift 95
+passed and RAP/RAO/RAN neighbours 99 passed isolated.
+First-load unchanged 421,878/455,000 B gz (33,122
+headroom, budget unchanged). Gate not passed, not
+perfect.
 Updated 2026-12-28 (Round AR lane A, local `rar/a`, base
 RAQ seam `61cbc37a6`; no file/push/merge; blocked
 sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c

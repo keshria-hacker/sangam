@@ -187,7 +187,10 @@ LOCAL_PROVIDERS = frozenset({
     "clip-local", "siglip-local", "timm-local",
     "diffusers-local", "gptq-local", "awq-local",
     "exllamav2-local", "tensorrt-llm-local",
-    "openwebui-local", "tabby-local"})
+    "openwebui-local", "tabby-local",
+    # RAR judge: tabbyapi/trtllm -local spellings are
+    # known-free too (framework names stay unknown).
+    "tabbyapi-local", "trtllm-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1130,7 +1133,10 @@ def _needs_from_request(
                                          # parts likewise.
                                          "slide", "receipt",
                                          "invoice", "contract",
-                                         "form")
+                                         "form",
+                                         # RAR judge: deck
+                                         # parts likewise.
+                                         "deck")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
@@ -1169,7 +1175,19 @@ def _needs_from_request(
                                          "sticker", "icon",
                                          "logo", "whiteboard",
                                          "canvas", "window",
-                                         "desktop")
+                                         "desktop",
+                                         # RAR judge: selfie/
+                                         # portrait/landscape/
+                                         # panorama/thumbnail/
+                                         # avatar/banner/poster/
+                                         # flyer/brochure/
+                                         # infographic parts too.
+                                         "selfie", "portrait",
+                                         "landscape", "panorama",
+                                         "thumbnail", "avatar",
+                                         "banner", "poster",
+                                         "flyer", "brochure",
+                                         "infographic")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)

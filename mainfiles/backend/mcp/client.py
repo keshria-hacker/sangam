@@ -176,7 +176,17 @@ _LABELLED_SECRET_RE = re.compile(
     # RAR-A: session-id/fingerprint/phone/kerberos/
     # certificate labels rode whole; guides stay readable.
     r"session id|fingerprint|phone number|"
-    r"kerberos ticket|certificate pem)"
+    r"kerberos ticket|certificate pem|"
+    # RAR judge: identity/financial labels rode whole;
+    # guides stay readable.
+    r"face id|insurance policy|claim number|loan account|"
+    r"demat account|trading account|epf account|"
+    r"ppf account|nps account|uan number|tan number|"
+    r"cin number|din number|gstin|fssai number|"
+    r"udyam number|rera number|khata number|"
+    r"electricity account|mobile number|email address|"
+    r"mother maiden|access code|refresh code|upi id|"
+    r"ifsc code)"
     r"(\s*[:=]\s*|\s+is\s+)"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
@@ -612,7 +622,14 @@ class MCPClient:
                         "DESKTOP_SESSION", "XDG_CURRENT_DESKTOP",
                         "SESSIONNAME", "COMPUTERNAME",
                         "USERDOMAIN", "LOGONSERVER",
-                        "PROGRAMFILES", "POWERSHELLPATH"}
+                        "PROGRAMFILES", "POWERSHELLPATH",
+                        # RAR judge: tool-home/include/identity
+                        # pointers redirect code/credentials.
+                        "MAVEN_HOME", "FLUTTER_HOME",
+                        "VCPKG_ROOT", "CONAN_HOME",
+                        "C_INCLUDE_PATH", "CPLUS_INCLUDE_PATH",
+                        "PROGRAMDATA", "HOMEDRIVE",
+                        "HOMEPATH"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -831,7 +848,26 @@ class MCPClient:
                         "ein_number", "health_insurance_id",
                         "phone_number", "email_address",
                         "ntlm_hash", "certificate_pem",
-                        "twilio_auth"} \
+                        "twilio_auth",
+                        # RAR judge: identity/payment/account
+                        # keys leak like the rest.
+                        "ration_card_number", "upi_id", "vpa",
+                        "fingerprint", "face_id",
+                        "voice_print", "iris_scan",
+                        "dna_sequence", "insurance_policy",
+                        "loan_account", "mortgage_account",
+                        "demat_account", "trading_account",
+                        "mutual_fund_folio", "sip_id",
+                        "epf_account", "ppf_account",
+                        "nps_account", "uan_number",
+                        "tan_number", "cin_number",
+                        "din_number", "gstin_number",
+                        "fssai_number", "udyam_number",
+                        "rera_number", "khata_number",
+                        "electricity_account", "water_account",
+                        "gas_account", "broadband_account",
+                        "mobile_number", "security_question",
+                        "phonepe_salt"} \
                     or any(k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",

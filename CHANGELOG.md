@@ -1,5 +1,53 @@
 # Sangam changelog
 
+- Round AR independent judge (2026-12-28, local
+  `rar/judge`, base merged rar/seam `17f93e185`; no
+  file/push/merge; blocked sangam-rai-d/raj-c/sangam-
+  ral-a/ral-b/sangam-ram-c/sangam-rar-b/sangam-rar-d/
+  sangam-rar-e untouched): fresh stranger variants fixed
+  failing-first (test_rar_judge 6 failed-first then
+  passed; RAR A/C/F + RAQ A-F/judge + docs-drift 95 and
+  RAP/RAO/RAN neighbours 99 passed isolated; first-load
+  unchanged 421,878/455,000 B gz) — dynamic/joined
+  identity/mandate/e-sign/trademark/book/monetization/
+  channel/plan/policy/position/check-in/e-visa/discount/
+  product/listing/biometric/tax/leave/salary/MFA/bucket/
+  cheque/portfolio/SIP/boarding/voucher/sale/OTP/company/
+  notice/appointment/invoice/TDS/verification/employee/
+  version/pages/secret/vault/database/queue/job/campaign
+  acts ask every time (status/slip/list views read),
+  shell wall/tmux-daemon/resolvectl/rmmod/dpkg-rpm/uv-
+  pipx-conda/svn-hg/flyctl/xz-bzip2-zstd/gpg-encrypt and
+  code execCommand-cut/requestSubmit/subprocess.call-run
+  ask, browser/computer labels aligned (views read),
+  refusal IDFC/5paisa/Motilal/Sharekhan/IIFL/Edelweiss/
+  CCAvenue/BillDesk/Juspay/Freecharge/UIDAI/DigiLocker
+  and global bank apps incl. already-open windows
+  (travel/ordinary apps stay ordinary), MCP identity/
+  account query keys, env pointers and display labels
+  refused/scrubbed (owner-set server keys, PATH/HOME and
+  plain ids stay), secret Indian/global bank-broker-
+  payment stores closed (guides/travel names read), Auto
+  tabbyapi/trtllm-local known-free and selfie/portrait/
+  landscape/panorama/thumbnail/avatar/banner/poster/
+  flyer/brochure/infographic/deck needs routed (table
+  stays ordinary per RAR-A), beginner ~name~/>> paste,
+  automation evening/night/give-prepare-create briefing,
+  back-up-my-data/save-create backup, message-me,
+  my-events/unread-emails/to-dos sections and daily@9.30
+  dot time (born off, IST exact, ambiguous notify/remind
+  refuse), approval preview bhim/cred/jio/airtel UPI
+  payees and intent/spotify/maps/vbscript destinations
+  named, fingerprint/face-id/insurance-policy/claim/
+  loan/trading/epf/mother-maiden/refresh-code hidden in
+  preview and fill plan (mobile/email destinations stay
+  readable), robots trailing-comment delays honoured,
+  tracker tiktok/reddit/quora/yahoo/zergnet/content.ad/
+  undertone/adblade/adtech hosts blocked, paired/PAT
+  whole exports and fix-verify @10/+10/foreign-URL pins
+  held, diagram PNG empty blob refused plainly, settings
+  train/food/cab/horoscope/loan/study/job/recharge
+  guides. Gate not passed, not perfect.
 - Round AR lane A (2026-12-28, local `rar/a`, base RAQ
   seam `61cbc37a6`; no file/push/merge; blocked
   sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c

@@ -143,6 +143,8 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "cnic", "mykad", "emirates", "resident", "payslip",
     "demat", "broker", "ppf", "nps", "uan", "tan", "cin",
     "din", "fssai", "udyam", "rera", "khata", "electricity",
+    # RAR judge: epf is the ppf/nps twin.
+    "epf",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -406,7 +408,14 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       # report compounds rode verbatim.
                       "greencard", "visanumber", "bloodgroup",
                       "bankstatement", "taxreturn",
-                      "creditreport")
+                      "creditreport",
+                      # RAR judge: face/insurance/claim/
+                      # loan/trading/mother-maiden/refresh
+                      # compounds rode verbatim.
+                      "faceid", "insurancepolicy",
+                      "claimnumber", "loanaccount",
+                      "tradingaccount", "mothermaiden",
+                      "refreshcode")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -475,6 +484,11 @@ def _is_secret_key(key: str) -> bool:
     # the preview none. A trailing number is a sibling, not a
     # different word ("author2" stays readable: author is no secret).
     lowered = [s.lower().rstrip("0123456789") for s in segments]
+    # RAR judge: a bare fingerprint key is biometric
+    # material; after_fingerprint (undo bookkeeping) stays
+    # readable, so judge the exact key only.
+    if lowered == ["fingerprint"]:
+        return True
     if any(segment in _SECRET_KEY_SEGMENTS for segment in lowered):
         return True
     # RAQ-C: pass_word/pass_phrase (and passWord/passPhrase)
@@ -827,7 +841,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"|tg|upi|bitcoin|ethereum|callto|skype|facetime|xmpp"
                 r"|matrix|magnet|solana|litecoin|dogecoin"
                 r"|lightning|imessage|geo|filesystem|viber"
-                r"|paytmmp|phonepe|gpay):\S+",
+                r"|paytmmp|phonepe|gpay"
+                # RAR judge: UPI-app/intent/spotify/maps/
+                # vbscript destinations hid the same way.
+                r"|bhim|cred|jio|airtel|intent|spotify|maps"
+                r"|vbscript):\S+",
                 text):
             return True
         # RAP judge: a bare international phone number is a
@@ -861,7 +879,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"|tg|upi|bitcoin|ethereum|callto|skype|facetime|xmpp"
                 r"|matrix|magnet|solana|litecoin|dogecoin"
                 r"|lightning|imessage|geo|filesystem|viber"
-                r"|paytmmp|phonepe|gpay):\S+",
+                r"|paytmmp|phonepe|gpay"
+                # RAR judge: UPI-app/intent/spotify/maps/
+                # vbscript destinations hid the same way.
+                r"|bhim|cred|jio|airtel|intent|spotify|maps"
+                r"|vbscript):\S+",
                 text) or re.fullmatch(
                 r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?", text):
             return True
@@ -1313,7 +1335,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                        parsed.query)
                     if _num:
                         _special = f"viber:{_num.group(1)}"
-                elif scheme in ("paytmmp", "phonepe", "gpay"):
+                elif scheme in ("paytmmp", "phonepe", "gpay",
+                                # RAR judge: the other UPI
+                                # apps name their payee too.
+                                "bhim", "cred", "jio",
+                                "airtel"):
                     # RAR-C: the pa= payee is the destination
                     # judged, like upi://pay?pa=….
                     _pa = re.search(r"pa=([^&]+)", parsed.query)
@@ -1338,7 +1364,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 # RAR-C: imessage:/geo: name
                                 # their recipient/place in
                                 # the path.
-                                "imessage", "geo") \
+                                "imessage", "geo",
+                                # RAR judge: spotify/maps/
+                                # vbscript name their
+                                # item/place/script in path.
+                                "spotify", "maps",
+                                "vbscript") \
                         and parsed.path:
                     _special = f"{scheme}:{parsed.path}"
                 elif scheme == "magnet":

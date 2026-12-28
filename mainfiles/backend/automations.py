@@ -73,7 +73,10 @@ BRIEFING_SECTION_ALIASES = {
     "my emails": "email", "unread email": "email",
     "my files": "files", "my chats": "chats",
     "my workflows": "workflows", "approvals": "telling",
-    "waiting for you": "telling", "tasks due": "tasks"}
+    "waiting for you": "telling", "tasks due": "tasks",
+    # RAR judge: plain section spellings beside the above.
+    "my events": "calendar", "unread emails": "email",
+    "to-dos": "tasks"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -192,6 +195,15 @@ _BARE_TRIGGER_SYNONYMS = {"every day": "daily",
 def _canonical_trigger(trigger: Any) -> Any:
     if isinstance(trigger, str):
         text = trigger.strip()
+        # RAR judge: "daily@9.30" / "daily 9.30" dot time is
+        # the same stated schedule a beginner writes.
+        text = re.sub(
+            r"^(daily|weekdays?|weekends?|monthly|"
+            r"monday|tuesday|wednesday|thursday|friday|"
+            r"saturday|sunday|mon|tue|tues|wed|thu|thur|"
+            r"thurs|fri|sat|sun)(@|\s+at\s+|\s+)"
+            r"(\d{1,2})\.(\d{2})\s*(am|pm)?$",
+            r"\1\2\3:\4\5", text, flags=re.IGNORECASE)
         # RAP judge: "daily@09:00:00" (seconds spelled out)
         # and "mon-fri@09:00" are the daily/weekdays schedule
         # in plain spelling, like "daily 9am" already was.
@@ -274,7 +286,15 @@ def canonical_automation_action(action: Any) -> Any:
     ambiguous and refuse plainly)."""
     if isinstance(action, str):
         cleaned = " ".join(action.strip().lower().split())
-        if cleaned in ("morning briefing", "daily briefing"):
+        if cleaned in ("morning briefing", "daily briefing",
+                       # RAR judge: evening/night and
+                       # give/prepare/create briefing are the
+                       # same choice (notify/remind stay
+                       # ambiguous refusals).
+                       "evening briefing", "night briefing",
+                       "give me a briefing",
+                       "prepare a briefing",
+                       "create a briefing"):
             return "briefing"
         # RAQ-E: the refusal message names the choices in plain
         # words ("run the agent, send a chat message, make a
@@ -299,6 +319,11 @@ def canonical_automation_action(action: Any) -> Any:
             "check dependencies": "dependency-brief",
             "dependency brief": "dependency-brief",
             "dependencies brief": "dependency-brief",
+            # RAR judge: plain backup/message spellings.
+            "back up my data": "backup",
+            "save a backup": "backup",
+            "create backup": "backup",
+            "message me": "chat",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",
