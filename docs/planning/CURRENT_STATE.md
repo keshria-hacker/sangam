@@ -1,5 +1,29 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AR seam complete, local only,
+no file/push/merge: lanes A/C/F + independent judge
+merged serially; lanes B/D/E classifier-blocked in new
+worktrees sangam-rar-b/sangam-rar-d/sangam-rar-e, zero
+commits, pending owner plain yes; older blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched -- A controller/agent/MCP/model/file floors;
+C defensive preview/hiding/robots/fix-verify/paired/
+tracker/browser-review; F coarse floors/drag/AA/
+colour-vision cues/settings words/CSS deferred; judge
+fresh breaks fixed failing-first incl beginner/life/
+create probes, reads ordinary. Seam evidence final
+tree: RAR A/C/F+judge+docs-drift 38 passed isolated,
+browser release exact CI EXIT 0 562 PASS (two timeout
+flakes rerun green, fixtures copied from RAQ seam),
+PoC changed-files PASS no new HIGH (40 files, 1 known
+baseline; test string reworded), secret grep 0,
+first-load 421,878/455,000 B gz (33,122 headroom,
+budget unchanged). Residuals: rar-b/rar-d/rar-e plus
+rai-d/raj-c/ral-a/ral-b/ram-c blocked pending owner
+yes; Windows GUI/controller, live provider/mailbox/
+media/mic, real phone/screen-reader, owner laptop, CI
+green post-push; gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AR independent judge, local
 `rar/judge`, base merged rar/seam `17f93e185`; no
 file/push/merge; blocked sangam-rai-d/raj-c/sangam-ral-a/

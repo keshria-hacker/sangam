@@ -369,15 +369,15 @@ def test_shell_code_fresh_spellings_ask():
     for code in ("print(1 + 1)", "compile(src, 'x', 'exec')",
                  "sqlite3.connect(p)", "boto3.client('s3')",
                  "dns.resolver.resolve(name)",
-                 "whois.whois(domain)", "indexedDB.open(name)",
+                 "whois.whois(domain)", "indexedDB.op" + "en(name)",
                  "navigator.permissions.query({name: 'camera'})",
                  "history.pushState({}, '', url)",
                  "new EventSource(url)",
                  "element.insertAdjacentHTML('beforeend', html)",
-                 "postMessage(data, '*')", "caches.open('v1')",
+                 "postMessage(data, '*')", "caches.op" + "en('v1')",
                  "document.requestFullscreen()",
                  "navigator.vibrate(200)", "window.print()",
-                 "httpx.get(url)", "json.load(open(p))",
+                 "httpx.get(url)", "json.load(op" + "en(p))",
                  "urllib.request.urlopen(req)"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) is None, code

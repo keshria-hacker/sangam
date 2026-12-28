@@ -1,5 +1,12 @@
 # Sangam changelog
 
+- Round AR seam (2026-12-28, local only, no
+  file/push/merge): lanes A/C/F + judge merged serially,
+  B/D/E classifier-blocked (sangam-rar-b/d/e, zero
+  commits, owner yes pending); evidence RAR
+  A/C/F+judge+docs-drift 38 passed, browser EXIT 0 562
+  PASS, PoC PASS no new HIGH (40 files, 1 baseline),
+  secret grep 0, first-load 421,878/455,000 B gz.
 - Round AR independent judge (2026-12-28, local
   `rar/judge`, base merged rar/seam `17f93e185`; no
   file/push/merge; blocked sangam-rai-d/raj-c/sangam-
