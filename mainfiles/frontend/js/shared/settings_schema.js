@@ -615,6 +615,7 @@ const SEARCH_FILLER = new Set(['about', 'the', 'a', 'an', 'to', 'of',
   // small", "import from …", "clear all data", "backup every day".
   // These words carry no place; the remaining word names it.
   'change', 'it', 'me', 'too', 'from', 'all', 'every',
+  'with',  // RAM-F: "share with friend" dead-ended on "with".
   // RV-E: "on" was filler but "off" was not, so "sound off",
   // "notifications off", "enable dark mode", "disable
   // animations" and "stop notifications" all dead-ended while
@@ -670,6 +671,8 @@ const SEARCH_SYNONYMS = {
   dictate: ['dictated', 'typing', 'speech'],
   audio: ['sound'], internet: ['web'], online: ['web'],
   zoom: ['font', 'size', 'scale'], apikey: ['api'],
+  // RAM-F: "enter key" dead-ended beside Send message with.
+  key: ['enter', 'send'],
   mute: ['notification', 'sound'], volume: ['sound'],
   rate: ['speech', 'speed'],
   // P51B91-C: "vibration" never prefix-matches "Vibrate" in the

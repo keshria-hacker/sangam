@@ -62,16 +62,19 @@ def test_first_load_dead_css_trimmed():
     # P51B89-A: exact pin is canonical in fix17 (seam re-pins);
     # this duplicate keeps the durable budget invariant only.
     css = (_FE / "css/style.css").read_text(encoding="utf-8")
+    # RAM-F: studio preview deferred to surfaces; live families
+    # are checked across both sheets, dead in neither.
+    both = css + (_FE / "css/surfaces.css").read_text(encoding="utf-8")
     for dead in (".studio-preview-card", ".studio-preview-muted",
                  ".studio-preview-bubble", "has-line-highlights",
                  ".hljs-ln", "#tokenDropdown", "--surface-page:",
                  "--hljs-meta:", "--hljs-doctag:"):
-        assert dead not in css, dead
+        assert dead not in both, dead
     # Live preview/gutter/dynamic families stay.
     for live in (".studio-preview-reply", ".studio-preview-user",
                  ".studio-preview-code", ".code-line-number",
                  ".task-list-item", ".hljs-keyword", ".wf-node"):
-        assert live in css, live
+        assert live in both, live
     assert css.count("{") == css.count("}")
 
 

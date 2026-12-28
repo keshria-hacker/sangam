@@ -404,91 +404,7 @@ a{color:var(--accent-text);}
   display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
 }
 .field-stack label>input[type="checkbox"],.field-stack label>input[type="radio"]{display:inline-block; width:16px; height:16px; margin-top:0;}
-/* D-P4-A2-2: research depth fieldset uses the muted border token. */
-[data-depth-fieldset]{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-5);}
-[data-depth-fieldset] legend{font-size:var(--text-meta); color:var(--text-secondary); padding:0 var(--space-3);}
-[data-depth-fieldset] label{display:flex; align-items:center; gap:var(--space-3); cursor:pointer;}
-.data-form label{display:block; margin-bottom:var(--space-6);}
-.data-form label>input,.data-form label>textarea{
-  display:block; width:100%; margin-top:var(--space-2); box-sizing:border-box;
-}
-.sp-section-subtitle{font-size:var(--text-sm); font-weight:700; color:var(--text-primary); margin:var(--space-4) 0;}
-.studio-preview{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md); margin-bottom:var(--space-6);}
-.studio-preview-code{background:var(--code-block-bg); color:var(--hljs-color); border-radius:var(--radius-sm); padding:var(--space-4) var(--space-6); font-family:var(--font-mono); font-size:var(--text-sm); margin:0;}
-/* D-POL-2 (R-46): Theme Studio derived values read as chips. */
-[data-accent-derived]{display:flex; flex-wrap:wrap; gap:var(--space-3);}
-.derived-chip{display:inline-flex; align-items:center; gap:var(--space-2); background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-pill); padding:var(--space-1) var(--space-4); font-size:var(--text-meta); color:var(--text-secondary);}
-.derived-chip code{font-family:var(--font-mono); color:var(--text-primary);}
-.studio-preview .studio-preview-btn{display:inline-flex; align-items:center; cursor:default;} /* FIX42-D: preview, not a button — no pointer */
-.studio-preview-badge{background:var(--accent); color:var(--on-accent); border-radius:var(--radius-pill); padding:var(--space-2) var(--space-4); font-size:var(--text-sm); font-weight:600;}
-.studio-warning{color:var(--warning); font-weight:600;}
-
-.studio-accent{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
-.studio-accent-row{align-items:center;}
-.studio-accent-swatches{display:inline-flex; flex-wrap:wrap; gap:var(--space-2);}
-.studio-swatch{display:inline-flex; align-items:center; gap:var(--space-2);}
-.studio-swatch::before{content:''; width:1em; height:1em; border-radius:50%; background:var(--swatch-color); border:1px solid var(--border);}
-:root [data-accent-swatch="amber"]{--swatch-color:#96501A;}
-:root[data-theme="dark"] [data-accent-swatch="amber"]{--swatch-color:#D99A62;}
-:root [data-accent-swatch="blue"]{--swatch-color:#255C9E;}
-:root[data-theme="dark"] [data-accent-swatch="blue"]{--swatch-color:#8EC0FF;}
-:root [data-accent-swatch="teal"]{--swatch-color:#006B62;}
-:root[data-theme="dark"] [data-accent-swatch="teal"]{--swatch-color:#72DEC8;}
-:root [data-accent-swatch="leaf"]{--swatch-color:#2F5D3A;}
-:root[data-theme="dark"] [data-accent-swatch="leaf"]{--swatch-color:#8FC49A;}
-:root [data-accent-swatch="plum"]{--swatch-color:#5B3A6E;}
-:root[data-theme="dark"] [data-accent-swatch="plum"]{--swatch-color:#C9A8E0;}
-:root [data-accent-swatch="clay"]{--swatch-color:#9A3B26;}
-:root[data-theme="dark"] [data-accent-swatch="clay"]{--swatch-color:#E8A58C;}
-/* FIX46-L Design your Sangam: plain grouped controls + honest preview
-   (assistant reply transparent on the ground, never a card). */
-.design-groups{display:grid;gap:var(--space-2);margin-top:var(--space-4)}
-.design-group{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3) var(--space-5);padding:var(--space-3) 0;border-top:1px solid var(--border-soft)}
-.design-group-label{flex:0 0 9.5em;font-weight:600;color:var(--text-primary)}
-.design-control{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--space-2)}
-.design-control-name{color:var(--text-secondary);font-size:var(--text-sm)}
-/* P51B3-D: design controls meet the 40px desktop control law (44px phone rules below still win). */
-.design-control .sg-segment{min-height:40px}
-.sp-custom-section .btn-sm{min-height:40px}
-/* P51B4-D: studio sliders/pickers were 32px on desktop, under the
-   same 40px control law (phone 44px rules still win). */
-.sp-custom-section .studio-range{min-height:40px}
-.sp-custom-section .studio-picker{min-height:40px}
-.studio-preview-reply{background:transparent;color:var(--text-primary);padding:var(--space-2) 0;max-width:34em}
-.studio-preview-user{align-self:flex-end;background:var(--user-bubble,var(--bg-elevated-2));color:var(--text-primary);border-radius:var(--radius-lg);padding:var(--space-3) var(--space-5)}
-.studio-preview-composer{display:flex;align-items:center;justify-content:space-between;gap:var(--space-4);background:var(--composer-bg,var(--bg-elevated));border:1px solid var(--border);border-radius:var(--radius-lg);padding:var(--space-4) var(--space-5);color:var(--text-tertiary)}
-@media(max-width:640px){.design-group-label{flex-basis:100%}
-  /* FIX47-A: phone design controls fill the row as an even grid —
-     no orphan option alone in empty pill space. */
-  .design-control{flex:1 1 100%}
-  .design-control-name{flex:1 1 100%}
-  .design-control .sg-segmented{flex:1}
-  .design-control .sg-segment{flex:1 1 28%}}
-:root [data-accent-swatch][aria-pressed="true"]{box-shadow:0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent); border-color:var(--accent);}
-/* P38-TABBAR: Theme Studio tab-bar section — the preview reuses the
-   real .tab-strip/.tab classes on the page ground, so what it shows
-   is exactly what the bar above does, live. */
-.studio-tabbar{margin-top:var(--space-6); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
-.studio-tabbar-preview{background:var(--bg-base); border:1px solid var(--border-soft); border-radius:var(--radius-md); overflow:hidden; margin-top:var(--space-4);}
-.studio-tabbar-preview .tab{cursor:default;}
-.studio-tabbar-value{font-variant-numeric:tabular-nums; min-width:3em;}
-.studio-group{margin-top:var(--space-8); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
-.studio-group-head{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-4);}
-.studio-row{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-4); margin-top:var(--space-4);}
-.studio-label{display:block; font-size:var(--text-sm); color:var(--text-secondary); margin-top:var(--space-6); margin-bottom:var(--space-2);}
-.studio-control{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2);}
-.studio-actions{display:flex; flex-wrap:wrap; gap:var(--space-2);}
-.studio-picker{flex:0 0 auto; width:2.75em; min-width:2.75em; height:2em; min-height:32px; padding:0; border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--bg-elevated); cursor:pointer;}
-.studio-range{width:8em; accent-color:var(--accent);}
-.theme-token-input.studio-number{width:5em;}
-.studio-name-input{flex:1; min-width:12em;}
-.studio-import-export{margin-top:var(--space-8); border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
-.studio-import-export textarea{width:100%; box-sizing:border-box; font-family:var(--font-mono); font-size:var(--text-sm); background:var(--bg-surface); color:var(--text-primary); border:1px solid var(--border); border-radius:var(--radius-sm); padding:var(--space-4);}
-[data-import-status][data-error="true"]{color:var(--danger);}
 .setup-key-input{width:100%; box-sizing:border-box; margin-top:var(--space-4);}
-.diagrams-editor-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; margin:var(--space-4) 0;}
-.diagrams-editor-actions .provider-key-input{flex:0 1 auto; min-width:9rem;}
-.qp-actions{display:flex; gap:var(--space-4); margin-top:var(--space-4); flex-wrap:wrap;}
 :focus-visible{outline:2px solid var(--focus-ring); outline-offset:2px;}
 /* P18-UI11: text fields suppressed the outline on :focus, which also
    outranked the global ring — keyboard focus was border-colour only. */
@@ -592,7 +508,7 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
 .btn:disabled{opacity:.75; cursor:not-allowed;}
 /* FIX19-CONTENT: busy aria-disabled buttons looked enabled and
    silently ignored clicks; dim them like :disabled. */
-button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; cursor:wait;}
+button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.85; cursor:wait;}
 /* RAL-F: .75 on accent/danger grounds is under AA; .85 keeps
    busy primary/danger words readable. */
 .btn-primary[aria-disabled="true"],.btn-danger[aria-disabled="true"]{opacity:.85;}
@@ -1738,7 +1654,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 /* P45-SEAM: while a new Files view loads, the shown files are the
    old view (kept, frozen inert in files.js) — dim them so they
    are never mistaken for the scope/search just asked for. */
-.files-workspace ul[aria-busy="true"]{opacity:.55;}
+.files-workspace ul[aria-busy="true"]{opacity:.85;}
 [data-artifact-panel] li,#runHistory li{flex-wrap:wrap; overflow-wrap:anywhere;}
 [data-art-preview],[data-run-detail]{flex:1 0 100%; min-inline-size:0; max-inline-size:100%;}
 [data-art-preview]:focus-visible{outline:2px solid var(--focus-ring); outline-offset:-2px;}
@@ -1841,6 +1757,20 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
 :root[data-theme="oled"]:not([data-high-contrast])[data-accent="clay"]{
   --accent:#E8A58C; --accent-rgb:232,165,140; --accent-soft:#F2C2AC; --on-accent:#2B1710;
 }
+/* RAM-F: colour-vision status colours at first paint even on a
+   palette-cache miss (new device / cleared storage); the lazy
+   module still adds soft grounds, focus ring, code colours and
+   non-colour cues, and its identical rules win later. */
+:root[data-colour-vision="deuteranopia"]{--success:#0B3D91!important;--warning:#5C6200!important;--danger:#A43450!important;--info:#7B2D8B!important;--reasoning:#00695F!important;}
+:root[data-theme="dark"][data-colour-vision="deuteranopia"],:root[data-theme="oled"][data-colour-vision="deuteranopia"],:root[data-high-contrast][data-colour-vision="deuteranopia"]{--success:#4DA3FF!important;--warning:#FFD166!important;--danger:#FF8A5C!important;--info:#C9A8E0!important;--reasoning:#5FD4C4!important;}
+:root[data-colour-vision="protanopia"]{--success:#004D5E!important;--warning:#5C6200!important;--danger:#A43450!important;--info:#6A3FA0!important;--reasoning:#0B3D91!important;}
+:root[data-theme="dark"][data-colour-vision="protanopia"],:root[data-theme="oled"][data-colour-vision="protanopia"],:root[data-high-contrast][data-colour-vision="protanopia"]{--success:#5FD4C4!important;--warning:#FFE066!important;--danger:#FF8A5C!important;--info:#D0A2F7!important;--reasoning:#4DA3FF!important;}
+:root[data-colour-vision="tritanopia"]{--success:#176324!important;--warning:#78563C!important;--danger:#7F1D1D!important;--info:#923A90!important;--reasoning:#5B3A8E!important;}
+:root[data-theme="dark"][data-colour-vision="tritanopia"],:root[data-theme="oled"][data-colour-vision="tritanopia"],:root[data-high-contrast][data-colour-vision="tritanopia"]{--success:#35BE5C!important;--warning:#FFB26B!important;--danger:#FF7D5A!important;--info:#E879C6!important;--reasoning:#C9A8E0!important;}
+:root[data-colour-vision="deuteranopia"][data-accent="leaf"],:root[data-colour-vision="protanopia"][data-accent="leaf"]{--accent:#255C9E!important;--accent-rgb:37,92,158!important;--accent-soft:#1F4A81!important;--on-accent:#FFFFFF!important;}
+:root[data-theme="dark"][data-colour-vision="deuteranopia"][data-accent="leaf"],:root[data-theme="dark"][data-colour-vision="protanopia"][data-accent="leaf"],:root[data-theme="oled"][data-colour-vision="deuteranopia"][data-accent="leaf"],:root[data-theme="oled"][data-colour-vision="protanopia"][data-accent="leaf"]{--accent:#8EC0FF!important;--accent-rgb:142,192,255!important;--accent-soft:#B4D6FF!important;--on-accent:#101B2F!important;}
+:root[data-colour-vision="tritanopia"][data-accent="blue"],:root[data-colour-vision="tritanopia"][data-accent="teal"]{--accent:#5B3A6E!important;--accent-rgb:91,58,110!important;--accent-soft:#4C2F5C!important;--on-accent:#FFFFFF!important;}
+:root[data-theme="dark"][data-colour-vision="tritanopia"][data-accent="blue"],:root[data-theme="dark"][data-colour-vision="tritanopia"][data-accent="teal"],:root[data-theme="oled"][data-colour-vision="tritanopia"][data-accent="blue"],:root[data-theme="oled"][data-colour-vision="tritanopia"][data-accent="teal"]{--accent:#C9A8E0!important;--accent-rgb:201,168,224!important;--accent-soft:#DCC2EE!important;--on-accent:#241631!important;}
 :root[data-font-family="system"]{
   --font-body:ui-sans-serif, system-ui, sans-serif; --font-display:var(--font-body);
 }
@@ -6277,20 +6207,6 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 
 /* FIX48-A: design lanes, 320 model name, More icons, phone bubble (docs/planning/fix48/). */
 /* 1. Design: one label lane + one control-name lane (desktop); slider fills phone row. */
-@media (min-width:641px){
-  .design-group{display:grid;grid-template-columns:9.5em minmax(0,1fr);
-    align-items:center;column-gap:var(--space-5);row-gap:var(--space-3);}
-  .design-group-label{align-self:start;padding-top:var(--space-3);}
-  .design-control{grid-column:2;display:grid;
-    grid-template-columns:9em minmax(0,auto) auto;align-items:center;
-    column-gap:var(--space-3);justify-self:start;justify-content:start;width:100%;}
-  .design-control .sg-segmented{justify-self:start;}
-  .design-control .studio-range{width:16em;max-width:100%;}
-}
-@media (max-width:640px){
-  .design-control .studio-range{flex:1 1 auto;width:auto;min-width:0;}
-  .design-control .settings-hint{flex:0 1 auto;min-width:0;margin:0;}
-}
 /* <=380px: gaps close, model pill may narrow. <=340px the row wraps
    at 44px (RK-E/RL-E) instead of shrinking targets. */
 @media (max-width:380px){
@@ -6332,12 +6248,6 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
 
 /* FIX49-A: intermediate design lanes, short-height welcome, phone
    chips/preset/accent rhythm (docs/planning/fix49/FIX49-A.md). */
-@media (min-width:641px) and (max-width:1200px){
-  .design-group{grid-template-columns:minmax(0,1fr);}
-  .design-control{grid-column:1;width:100%;
-    grid-template-columns:9em minmax(0,1fr) auto;}
-  .design-control .studio-range{width:100%;}
-}
 @media (max-height:560px){
   .welcome-screen{padding-top:var(--space-3);padding-bottom:var(--space-3);}
   .welcome-mark{display:none;}
@@ -6355,10 +6265,6 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .chat-followups{align-items:stretch;}
   .chat-followups-label{align-self:center;}
   .chat-followups .chat-followup-chip{max-width:min(272px,78vw);}
-  .studio-accent-swatches{display:grid;width:100%;
-    grid-template-columns:repeat(3,1fr);}
-  .studio-tabbar .studio-row[role="group"]{display:grid;
-    grid-template-columns:1fr 1fr;}
   .sg-preset-desc{min-height:4.35em;}
 }
 @media (min-width:381px) and (max-width:640px){
@@ -6450,7 +6356,6 @@ body[data-pref-show-message-times="true"] .msg.user .msg-meta{display:flex;}
   .chat-scroll:has(.welcome-screen:not(.hidden)) .chat-column{
     min-height:0;justify-content:center;}
   /* 5. One name column: segmented controls share a left edge. */
-  .design-control-name{flex:0 0 11em;}
 }
 /* 2. One heading voice from the type tokens. Surface rules
    (assistant prose, dialogs, settings sections) are more specific
@@ -6692,3 +6597,7 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 .tool-tab-body select{min-height:44px}
 .tool-tab-body label:has(> input[type="checkbox"]),
 .tool-tab-body label:has(> input[type="radio"]){min-height:44px}}
+/* RAM-F: setup Step-2 get-a-key / Ollama download links measured
+   15px tall on a phone — the beginner's critical tap. Coarse only. */
+@media (pointer:coarse){
+.setup-panel .settings-hint a{display:inline-flex;align-items:center;min-height:44px}}

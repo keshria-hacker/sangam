@@ -62,7 +62,7 @@ def test_content_text_at_least_12px():
     assert ".lib-kind{font-size:var(--text-meta);" in CSS
     assert ".kn-graph-controls .icon-btn{width:auto;" in CSS
     assert "font-size:var(--text-meta); font-weight:600;}" in CSS
-    assert ".calendar-cell-dim{opacity:.68;}" in CSS
+    assert ".calendar-cell-dim{opacity:.85;}" in CSS
 
 
 def test_vague_buttons_named_for_their_job():
