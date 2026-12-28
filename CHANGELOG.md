@@ -1,5 +1,15 @@
 # Sangam changelog
 
+- Round AQ seam complete (2026-12-28, local only, no
+  file/push/merge; lanes A-F + independent judge merged
+  serially, blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/
+  sangam-ram-c untouched): evidence final tree RAQ
+  A-F+judge+docs-drift 60 passed isolated, browser release
+  exact CI EXIT 0 562 PASS (fixtures copied from RAP seam
+  after CDN 403), PoC changed-files PASS no new HIGH
+  (69 files, 2 baseline), secret grep 0, first-load
+  422,514/455,000 B gz (32,486 headroom, budget
+  unchanged). Gate not passed, not perfect.
 - Round AQ judge (2026-12-28, local `raq/judge`, base
   merged RAQ seam `076566ec2`; no file/push/merge;
   blocked sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-
