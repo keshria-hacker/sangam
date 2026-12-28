@@ -143,7 +143,7 @@ def test_tab_css_deferred_with_cascade_preserved():
     # Chat-first rules that sat between the moved blocks stay eager.
     assert ".btn-danger{" in style
     assert ".file-chip-thumb{" in style
-    assert ".voice-caption{" in style
+    assert ".voice-caption{" in surfaces  # RAW-F: stale pin, deferred RAT-F
     # Equal-specificity overrides moved with the base, after it.
     assert surfaces.index(".design-studio{display:grid") < \
         surfaces.index(".design-studio{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)")

@@ -1,5 +1,11 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AW lane F, local `raw/f`,
+base RAV seam `1039259a4`; no file/push/merge): Tune
+coarse 44px, selected-row inset line AA/colour-vision,
+settings errand/live guides, CSS deferral; first-load
+419,074/455,000 B gz (35,926 headroom). Gate not passed.
+
 Updated 2026-12-28 (Round AV seam complete, local only,
 no file/push/merge: lanes A-F + judge merged serially;
 owner target file at 5,100 commits, fixing continues).
