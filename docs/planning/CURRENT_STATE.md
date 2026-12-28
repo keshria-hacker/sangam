@@ -1,5 +1,30 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AZ lane D, local `raz/d` on
+development `560c9320e`; no file/push/merge): fresh
+create journeys beyond AY, failing-first (test_raz_d 6
+failed-first then 6 passed; RAY+RAX+RAW+RAV+RAU+RAT+RAS
+D + RAY/RAX/RAW/RAV judge neighbours 121 passed isolated,
+scratch `/dev/shm/sangam-raz-d`) — genuine standalone
+diagram/poster/gallery SVG (image/svg+xml) lands whole
+instead of the +xml guard refusing it as an error page;
+text/plain and type-less error bodies refused under
+document PDF/Word/Excel/slides/HTML, diagram/poster,
+tracked-Word, data report/CSV (type-less; plain genuine),
+gallery and guarded media/original/conversation names
+(plain kept whole for text names, one shared judge);
+one confirm at a time centrally (second ask answers
+cancel) plus Ollama model-delete guard before its
+confirm; kept-link stripping adds plural, acronym-joined
+(APIToken/SAMLResponse), dotted/bracket, dsn/hmac,
+connection-string, ;jsessionid= path and nested-
+credential spellings (author/monkey/country_code kept);
+diagram Open name/pick and create-while-typing stale-
+earlier naming. Stale RAW/RAX pins updated truthfully.
+First-load unchanged 419,958/455,000 B gz (35,042
+headroom). Rejects in test docstring. Gate not passed,
+not perfect.
+
 Updated 2026-12-28 (Round AY judge, local `ray/judge`,
 seam `fb6c1afeb`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_ray_judge 10
