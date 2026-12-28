@@ -69,7 +69,9 @@ def mask_key(api_key: str) -> str:
 
 _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     # RAG judge: (key) / [key] / *key* chat wrapping.
-                    "(": ")", "[": "]", "*": "*"}
+                    "(": ")", "[": "]", "*": "*",
+                    # RAO-B: guillemet / CJK bracket wrapping.
+                    "«": "»", "【": "】"}
 # An env/JSON assignment a beginner copies from setup instructions:
 # OPENAI_API_KEY=…, export …="…", "api_key": "…". The name must
 # signal a secret (KEY/TOKEN/SECRET) so a bare key containing '='
@@ -126,9 +128,14 @@ def clean_pasted_api_key(raw: Any) -> str:
     # RAN-B: bullet/arrow list lines, a bold chat label
     # ("**API key:** …") and a dash label ("API key - …") too.
     # RAN judge: a quote marker ("> key") is paste too.
-    text = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+", "", text)
-    text = re.sub(r"^\*\*(.+?)\*\*\s*", r"\1 ", text,
-                  flags=re.DOTALL)
+    # RAO-B: heading/checkbox/emoji-bullet lines and an
+    # italic/underscore-bold label are the same paste shape.
+    text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
+                  r"|[-*+•·→➜>]|\d+[.)]"
+                  r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
+                  "", text)
+    text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
+                  r"\1 ", text, flags=re.DOTALL)
     text = re.sub(r"^env\s*:\s*(?=[A-Za-z_][A-Za-z0-9_]*\s*=)",
                   "", text, flags=re.IGNORECASE)
     text = re.sub(
@@ -137,7 +144,7 @@ def clean_pasted_api_key(raw: Any) -> str:
         # are still never mined.
         r"^(?:(?:your|my)\s+)?(?:api\s+key|secret\s+key|access\s+key"
         r"|access\s+token|key|token|secret)"
-        r"\s*(?:is\s*:?\s+|[:=]\s*|\s+-\s+)",
+        r"\s*(?:is\s*:?\s+|[:=：]\s*|\s+[-–—]\s+)",
         "", text, flags=re.IGNORECASE)
     # RAK-B: the client line from setup docs
     # (client = OpenAI(api_key="…")) — extract only the known
@@ -200,12 +207,12 @@ def clean_pasted_api_key(raw: Any) -> str:
         text = _KEY_HEADER.sub("", text)
         # RAK-B: a sentence full stop glued on ("API key: ….")
         # is wrapping; provider keys never end with one.
-        text = text.rstrip(",;.!").strip()
+        text = text.rstrip(",;.!…。").strip()
         # RAK judge: a closing bracket glued on ("(key)" copied
         # without its opening, or a sentence bracket) is
         # wrapping; provider keys never end with one.
         while text.endswith(")") and text.count(")") > text.count("("):
-            text = text[:-1].rstrip(",;.!").strip()
+            text = text[:-1].rstrip(",;.!…。").strip()
         # RAG-B: markdown bold from a chat message, and the
         # angle brackets of a filled-in <your-key> placeholder.
         if len(text) >= 4 and text.startswith("**") \

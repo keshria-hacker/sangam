@@ -237,24 +237,31 @@ def _clean_reset_code(raw: str) -> str:
         # (the code alphabet has no "!").
         # RAN judge: quote/arrow markers ("> code", "➜ code")
         # and the hyphen label ("reset-code: …") are paste too.
-        text = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+", "", text)
-        text = re.sub(r"^\*\*(.+?)\*\*\s*", r"\1 ", text,
-                      flags=re.DOTALL)
+        # RAO-B: heading/checkbox/emoji-bullet lines and an
+        # italic/underscore-bold label are the same shape.
+        text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
+                      r"|[-*+•·→➜>]|\d+[.)]"
+                      r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
+                      "", text)
+        text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
+                      r"\1 ", text, flags=re.DOTALL)
         text = re.sub(
             r"^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*"
-            r"(?:is\s+|[:=]\s*|\s+-\s+)", "", text,
+            r"(?:is\s+|[:=：]\s*|\s+[-–—]\s+)", "", text,
             flags=re.IGNORECASE)
-        text = re.sub(r"^code\s*(?:[:=]\s*|\s+-\s+)", "", text,
+        text = re.sub(r"^code\s*(?:[:=：]\s*|\s+[-–—]\s+)", "", text,
                       flags=re.IGNORECASE)
         text = text.strip()
-        for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
+        for opener, closer in (("**", "**"), ("__", "__"),
+                               ('"', '"'), ("'", "'"),
                                ("`", "`"), ("“", "”"), ("<", ">"),
-                               ("(", ")"), ("[", "]"), ("{", "}")):
+                               ("(", ")"), ("[", "]"), ("{", "}"),
+                               ("«", "»"), ("【", "】")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)].strip()
                 break
-        text = text.rstrip(".,;:!")
+        text = text.rstrip(".,;:!…。")
         if text == before:
             break
     return re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", text)

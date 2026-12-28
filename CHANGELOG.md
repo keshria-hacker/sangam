@@ -48,6 +48,25 @@
   permission-matrix) 149 passed isolated in total.
   Windows/live provider/phone/screen-reader untested;
   gate not passed, not perfect.
+- Round AO lane B (2026-12-28, local `rao/b`, base RAN seam
+  4c31cbe0d; no file/push/merge; blocked rai-d/raj-c/ral-a/
+  ral-b/ram-c untouched): beginner journeys fresh variants
+  fixed failing-first (test_rao_b 7) — fullwidth-colon and
+  en/em-dash labels, markdown heading/checkbox lines,
+  italic/underscore-bold labels, guillemet/CJK wrapping,
+  trailing ellipsis and emoji bullets clean on username/
+  reset/API-key/gateway/folder/one-time/pair pastes (page
+  mirrors for sign-in/forgot/reset/folder; wrong values and
+  non-http gateways still refuse, sentences never mined,
+  relative folder names never widened); pair-code and
+  username input caps no longer truncate a labelled paste;
+  Back + Forgot again keeps the typed forgot username;
+  draft snapshot over the storage cap salvages the newest
+  drafts and pending/workspace/interrupted caps filter
+  before slicing; settings search answers "no money",
+  "without internet", "change/forgot username" honestly.
+  First-load 423,581/455,000 B gz (31,419 headroom, budget
+  unchanged; pins re-pinned). Gate not passed, not perfect.
 
 - Round AN seam (2026-12-28, local only, no file/push/merge):
   lanes A-F + independent judge merged serially into

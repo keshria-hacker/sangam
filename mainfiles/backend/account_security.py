@@ -1058,23 +1058,31 @@ def clean_pasted_code(code: str) -> str:
     # RAN-B: "verification code: …", a dash label, a list line
     # and a sentence "!" are the same paste shape.
     # RAN judge: a quote marker ("> 123456") is paste too.
-    normalised = re.sub(r"^\s*(?:[-*+•·→➜>]|\d+[.)])\s+",
-                        "", normalised)
+    # RAO-B: heading/checkbox/emoji-bullet lines and an
+    # italic/underscore-bold label are the same paste shape.
+    normalised = re.sub(
+        r"^\s*(?:#{1,6}|[-*+]\s+\[[ xX]\]"
+        r"|[-*+•·→➜>]|\d+[.)]"
+        r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
+        "", normalised)
+    normalised = re.sub(
+        r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
+        r"\1 ", normalised, flags=re.DOTALL)
     labelled = re.fullmatch(
         # RAN judge: "PIN: …" / "Passcode: …" labels and a
         # sentence comma glued on are paste shape too.
         r"\s*(?:your\s+)?(?:verification\s+code|code|otp"
         r"|one[- ]time code|pin|passcode)"
-        r"\s*(?:is\s+|[:=]\s*|\s+-\s+)?(\d{3})[-. ]?(\d{3})"
-        r"[.!]?,?\s*",
+        r"\s*(?:is\s+|[:=：]\s*|\s+[-–—]\s+)?(\d{3})[-. ]?(\d{3})"
+        r"(?:[.!?…]+,?)?\s*",
         normalised, re.IGNORECASE)
     if labelled:
         return labelled.group(1) + labelled.group(2)
     grouped = re.fullmatch(
-        r"\s*(\d{3})[-. ](\d{3})[.!]?,?\s*", normalised)
+        r"\s*(\d{3})[-. ](\d{3})(?:[.!?…]+,?)?\s*", normalised)
     if grouped:
         return grouped.group(1) + grouped.group(2)
-    bare = re.fullmatch(r"\s*(\d{6})[.!]?,?\s*", normalised)
+    bare = re.fullmatch(r"\s*(\d{6})(?:[.!?…]+,?)?\s*", normalised)
     if bare:
         return bare.group(1)
     # RAH judge: invisible characters and (code)/[code] wrapping.
@@ -1085,8 +1093,8 @@ def clean_pasted_code(code: str) -> str:
         for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
                                ("`", "`"), ("\u201c", "\u201d"),
                                ("(", ")"), ("[", "]"), ("{", "}"),
-                               # RAN judge: <123456> angle wrap.
-                               ("<", ">")):
+                               ("<", ">"), ("__", "__"),
+                               ("«", "»"), ("【", "】")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)]

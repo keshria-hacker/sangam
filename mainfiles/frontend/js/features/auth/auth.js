@@ -188,12 +188,16 @@ function cleanUsernamePaste(value) {
   return String(value || '')
     .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim()
-    .replace(/^(?:[-*+•·→➜>]|\d+[.)])\s+/, '')
-    .replace(/^\*\*(.+?)\*\*\s*/s, '$1 ')
-    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|[:=]\s*|\s+-\s+)/i, '')
-    .trim().replace(/^(\*\*|["'`\u201c\u2018(\[{<])+|(\*\*|["'`\u201d\u2019)\]}>])+$/g, '').trim()
+    // RAO-B: heading/checkbox/emoji-bullet lines, an
+    // italic/underscore-bold label, a fullwidth colon or
+    // en/em dash label, guillemet/CJK wrapping and a trailing
+    // ellipsis mirror the server shapes.
+    .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
+    .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|[:=：]\s*|\s+[-–—]\s+)/i, '')
+    .trim().replace(/^(\*\*|__|["'`\u201c\u2018(\[{<«【])+|(\*\*|__|["'`\u201d\u2019)\]}>»】])+$/g, '').trim()
     .replace(/^@(?=[^@]+$)/, '')
-    .replace(/^[.,;:!?]+|[.,;:!?]+$/g, '');
+    .replace(/^[.,;:!?…。]+|[.,;:!?…。]+$/g, '');
 }
 
 // RAH-B/judge: paste wrapping is not part of the reset code.
@@ -205,22 +209,23 @@ function cleanResetCode(raw) {
   for (let round = 0; round < 6; round += 1) {
     const before = text;
     text = text
-      .replace(/^(?:[-*+•·→➜>]|\d+[.)])\s+/, '')
-      .replace(/^\*\*(.+?)\*\*\s*/s, '$1 ')
-      .replace(/^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*(?:is\s+|[:=]\s*|\s+-\s+)/i, '')
-      .replace(/^code\s*(?:[:=]\s*|\s+-\s+)/i, '')
+      .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
+      .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
+      .replace(/^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*(?:is\s+|[:=：]\s*|\s+[-–—]\s+)/i, '')
+      .replace(/^code\s*(?:[:=：]\s*|\s+[-–—]\s+)/i, '')
       .trim();
     if (text === before) break;
   }
   text = text
     .replace(/[\s\u200b\ufeff\u2060\u00ad]+/g,'')
-    .replace(/[.,;:!]+$/, '');
+    .replace(/[.,;:!…。]+$/, '');
   let changed = true;
   while (changed && text.length >= 2) {
     changed = false;
-    for (const [opener, closer] of [['**', '**'], ['"', '"'],
-        ["'", "'"], ['`', '`'], ['\u201c', '\u201d'], ['<', '>'],
-        ['(', ')'], ['[', ']'], ['{', '}']]) {
+    for (const [opener, closer] of [['**', '**'], ['__', '__'],
+        ['"', '"'], ["'", "'"], ['`', '`'], ['\u201c', '\u201d'],
+        ['<', '>'], ['(', ')'], ['[', ']'], ['{', '}'],
+        ['«', '»'], ['【', '】']]) {
       if (text.startsWith(opener) && text.endsWith(closer)
           && text.length > opener.length + closer.length) {
         text = text.slice(opener.length, -closer.length);
@@ -229,7 +234,7 @@ function cleanResetCode(raw) {
       }
     }
   }
-  return text.replace(/[.,;:!]+$/, '');
+  return text.replace(/[.,;:!…。]+$/, '');
 }
 
 /** Plain words for a failed auth request. The sign-in submit used
@@ -988,7 +993,12 @@ export function initAuth() {
     elements.authForgotForm.classList.remove('hidden');
     elements.authOverlay.setAttribute('aria-labelledby', 'authForgotTitle');
     // P51B108-C: the username just typed on sign-in is the one to
-    elements.authForgotUsername.value = elements.authUsername.value.trim();
+    // RAO-B: a username typed/corrected on the forgot form
+    // survives Back + Forgot again; the sign-in words only
+    // carry over into an empty forgot box.
+    if (!elements.authForgotUsername.value.trim()) {
+      elements.authForgotUsername.value = elements.authUsername.value.trim();
+    }
     elements.authForgotUsername.disabled = false;
     clearAuthError(elements.authForgotError, [elements.authForgotUsername]);
     elements.authTokenBox.classList.add('hidden');
