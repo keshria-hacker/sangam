@@ -3267,6 +3267,40 @@ def classify_tool_effect(tool_name: Any,
             {"rehabilitate", "offender"} <= token_set or \
             {"reintegrate", "prisoner"} <= token_set:
         return PUBLISH
+    # RAX-A: fresh authority/medical/money/infra acts whose
+    # halves are ordinary alone ask every time; noun views
+    # (case_list/loan_list) stay reads.
+    if {"adjudicate", "case"} <= token_set or \
+            {"arbitrate", "dispute"} <= token_set or \
+            {"place", "lien"} <= token_set or \
+            {"confiscate", "goods"} <= token_set or \
+            {"forfeit", "bond"} <= token_set or \
+            {"incarcerate", "person"} <= token_set or \
+            {"disbar", "lawyer"} <= token_set or \
+            {"amputate", "leg"} <= token_set or \
+            {"euthanize", "animal"} <= token_set or \
+            {"reinsure", "risk"} <= token_set or \
+            {"securitize", "loan"} <= token_set or \
+            {"furlough", "staff"} <= token_set or \
+            {"bulldoze", "site"} <= token_set or \
+            {"raze", "building"} <= token_set or \
+            {"subdivide", "land"} <= token_set or \
+            {"expropriate", "land"} <= token_set or \
+            {"nationalize", "industry"} <= token_set or \
+            {"privatize", "company"} <= token_set or \
+            {"impose", "tariff"} <= token_set or \
+            {"secede", "state"} <= token_set or \
+            {"abdicate", "throne"} <= token_set or \
+            {"crown", "king"} <= token_set or \
+            {"depose", "leader"} <= token_set or \
+            {"overthrow", "government"} <= token_set or \
+            {"assassinate", "leader"} <= token_set or \
+            {"mediate", "dispute"} <= token_set or \
+            {"biopsy", "tissue"} <= token_set or \
+            {"brand", "cattle"} <= token_set or \
+            {"geld", "horse"} <= token_set or \
+            {"write", "off", "loan"} <= token_set:
+        return PUBLISH
     # RAV-A: fresh authority/medical/money/infra acts whose
     # halves are ordinary alone ask every time; noun views
     # (prisoner_list/driver_list) stay reads.
@@ -3575,7 +3609,12 @@ def classify_tool_effect(tool_name: Any,
         "house", "temple", "player", "troops", "city",
         "port", "country", "army", "hostage", "treaty",
         "law", "parliament", "president", "mayor",
-        "minister"}
+        "minister",
+        # RAX-A: the fresh joined objects.
+        "dispute", "goods", "lawyer", "leg", "risk",
+        "industry", "tariff", "state", "throne", "king",
+        "leader", "government", "tissue", "cattle",
+        "horse"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -3723,7 +3762,16 @@ def classify_tool_effect(tool_name: Any,
                    "liberate", "blockade", "boycott",
                    "besiege", "shell", "rescue", "ransom",
                    "ratify", "enact", "repeal", "impeach",
-                   "censure")),
+                   "censure",
+                   # RAX-A: fresh joined verbs.
+                   "adjudicate", "arbitrate", "forfeit",
+                   "incarcerate", "disbar", "reinsure",
+                   "securitize", "bulldoze", "raze",
+                   "subdivide", "expropriate",
+                   "nationalize", "privatize", "secede",
+                   "abdicate", "crown", "depose",
+                   "overthrow", "assassinate", "mediate",
+                   "biopsy", "brand", "geld")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
