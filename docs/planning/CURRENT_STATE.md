@@ -1,5 +1,27 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AT lane D, local `rat/d`, base RAS
+seam `557d3361d`; no file/push/merge; formerly blocked
+sangam-rai-d/rar-d create scopes integrated fresh on owner
+approval 2026-12-28): create journeys fresh variants fixed
+failing-first (writing empty rewrite/comments refused, data
+insert + poster first save + research saved-document keep one
+idempotency intent, motion history title captured at pick,
+diagram type-chooser edits while deciding kept + copy keeps
+newer search/pick, poster Open/New/Delete guarded before the
+confirm, research refresh keeps newer pick, media downloads
+carry the card title, podcast Create/Generate snapshot before
+the discard confirm + rendered download named with earlier
+script, slides delete confirms guarded, document source export
+refuses empty, sheet local import refuses empty file; rejects
+reasoned in test_rat_d docstring). test_rat_d 15 failed-first
+then passed; RAT-D + RAS-RAG D + RAS judge neighbours 104
+passed isolated (1 stale RAK-D motion pin re-pinned
+truthfully). First-load unchanged by this lane (no changed
+file in the first-load set; local gzip measures 421,263 on
+both base and lane vs 421,262 pin, budget 455,000). Gate not
+passed, not perfect.
+
 Updated 2026-12-28 (Round AS seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially, none blocked this round; older blocked

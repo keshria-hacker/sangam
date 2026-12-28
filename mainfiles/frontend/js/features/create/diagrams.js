@@ -628,9 +628,12 @@ export async function renderDiagramsSection(bodyEl) {
       pendingCopyKey = null;
       showToast({ type: 'success', title: `Copied as "${copy.title}"`,
         message: 'Open the copy to edit it. Nothing here changed.' });
-      savedSearch.value = '';
-      await refreshSaved();
-      savedSel.value = copy.id;
+      // RAT-D: a search/pick made while copying wins — clearing
+      // and re-pointing after the copy wiped both.
+      if (savedSearch.value === '') {
+        await refreshSaved();
+        if (savedSel.value === id) savedSel.value = copy.id;
+      }
     } catch (err) {
       showToast({ type: 'error', title: 'Could not copy diagram', message: err?.message || String(err) });
     } finally { setOpBusy(false); }
@@ -726,9 +729,17 @@ export async function renderDiagramsSection(bodyEl) {
         const entry = types.find((t) => t.id === sel.value);
         useEl.textContent = entry ? entry.use : '';
         if (!entry) return;
+        // RAT-D: snapshot before loading/deciding, like the
+        // catalogue chips — edits made meanwhile were discarded.
+        const before = editor.value;
         const cats = await loadCatalogue();
         const template = cats.find((c) => c.id === entry.template_id);
         if (template && await confirmReplace()) {
+          if (editor.value !== before) {
+            sel.value = currentChipId;
+            showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the template was not used. Your newer words are kept.' });
+            return;
+          }
           replaceSource(template.template);
           markCurrentType(template.id, entry.id);
         } else if (template) {

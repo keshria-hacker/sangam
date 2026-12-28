@@ -2569,6 +2569,12 @@ export function mountSpreadsheet(container, { content = '', readOnly = false,
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file || readOnly) return;
+    // RAT-D: an empty file committed over the sheet in silence;
+    // the hosted import refuses it plainly.
+    if (file.size === 0) {
+      statusEl.textContent = 'That file is empty, so nothing was imported. Your sheet is unchanged.';
+      return;
+    }
     if (onImport) { await onImport(file); return; }
     // No host handler: CSV can still come in locally.
     if (/\.csv$|\.tsv$|\.txt$/i.test(file.name)) {
