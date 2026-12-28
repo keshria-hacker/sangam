@@ -1,5 +1,19 @@
 # Sangam changelog
 
+- Round AT lane F (2026-12-28, local `rat/f`, base RAS
+  seam `557d3361d`; no file/push/merge): coarse 44px
+  checkbox label rows outside tool body (share-review,
+  archived filter, home kn-toggle, popover-check,
+  source-picker), diff-delete 75% mix AA both themes +
+  colour-vision palettes, lib-risk/poster-selected
+  border cues, settings guides (kundli/panchang/mantra/
+  puja, watermark, zip/unzip/torrent, driving licence/
+  leave application), voice caption CSS deferred;
+  2 stale neighbour pins fixed truthfully. test_rat_f
+  6 failed-first then passed; RAT-F + RAS/RAR/RAQ-F +
+  RAS judge 35 passed isolated. First-load 421,262 ->
+  421,069/455,000 B gz (33,931 headroom), pins
+  re-pinned truthfully. Gate not passed, not perfect.
 - Round AS seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + independent judge
   merged serially; evidence RAS A-F+judge+docs-drift

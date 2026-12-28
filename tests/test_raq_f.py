@@ -108,17 +108,17 @@ def _blend(fg, bg, o):
 
 def test_status_chip_words_keep_aa():
     surfaces = _read("css/surfaces.css")
-    # Chip words are 85% status + 15% primary, never raw
-    # status on its own tint.
-    for cls, token in ((".doc-ok", "success"),
-                       (".doc-warn", "warning"),
-                       (".doc-fail", "danger"),
-                       (".kn-prov-extracted", "success"),
-                       (".kn-prov-inferred", "warning"),
-                       (".kn-prov-ambiguous", "danger")):
+    # Chip words are status mixed with primary (doc 85%,
+    # provenance 75% since RAS-F), never raw on its tint.
+    for cls, token, mix in ((".doc-ok", "success", 85),
+                            (".doc-warn", "warning", 85),
+                            (".doc-fail", "danger", 85),
+                            (".kn-prov-extracted", "success", 75),
+                            (".kn-prov-inferred", "warning", 75),
+                            (".kn-prov-ambiguous", "danger", 75)):
         match = re.search(re.escape(cls) + r"\s*\{([^}]*)\}", surfaces)
         assert match, cls
-        assert (f"color:color-mix(in srgb,var(--{token}) 85%,"
+        assert (f"color:color-mix(in srgb,var(--{token}) {mix}%,"
                 "var(--text-primary))") in match.group(1), cls
     palettes = [
         ({"success": "#176324", "warning": "#7F4F12",
@@ -246,7 +246,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_and_pins_truthful():
     total = _first_load_gz()
-    assert total == 421_262, total  # RAS judge re-pin (budget 455,000, headroom 33,738 B)
+    assert total == 421_069, total  # RAT-F re-pin (budget 455,000, headroom 33,931 B)
     assert total <= 455_000  # budget unchanged, never raised
     headroom = 455_000 - total
     agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")

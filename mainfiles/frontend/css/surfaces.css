@@ -2523,7 +2523,7 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
    set aria-pressed but showed no selected state — same ring the
    accent swatches already use, so one selected look everywhere. */
 .ca-diff-add{display:block;background:var(--success-soft);color:color-mix(in srgb,var(--success) 75%,var(--text-primary));}
-.ca-diff-del{display:block;background:var(--danger-soft);color:var(--danger-strong);}
+.ca-diff-del{display:block;background:var(--danger-soft);color:color-mix(in srgb,var(--danger) 75%,var(--text-primary));}
 .ca-diff-hunk{display:block;color:var(--text-tertiary);}
 .ca-diff-ctx{display:block;}
 [data-tabbar-style][aria-pressed="true"]{
@@ -3974,3 +3974,38 @@ details.sg-panel-collapse > summary,
 .clarification-card{background:transparent;border:none;
   border-left:2px solid var(--accent);border-radius:0;
   padding:var(--space-2) 0 var(--space-2) var(--space-7);}
+
+/* RAT-F: moved from eager style.css — voice/dictation
+   caption, timer and cancel only appear after the mic is
+   pressed, which flips this sheet first; all start hidden
+   and none can match welcome/login/chat/home first paint. */
+.speak-msg-btn.speaking{color:var(--danger);}
+.dict-timer{font-size:var(--text-meta); font-weight:600; color:var(--danger); min-width:28px; text-align:center;}
+.dict-cancel{color:var(--danger);}
+/* P47-VOICE caption bar: calm paper strip, plain words, one row. */
+.voice-caption{display:flex; gap:var(--space-4); align-items:center; justify-content:space-between; flex-wrap:wrap; padding:var(--space-3) var(--space-4); margin:var(--space-2) 0; background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
+.voice-caption[hidden]{display:none;}
+.voice-caption-text{flex:1; min-width:min(100%, 220px); font-size:var(--text-sm); color:var(--text-primary); overflow-wrap:anywhere;}
+.voice-caption-actions{display:flex; gap:var(--space-2); flex-wrap:wrap;}
+/* P51B109-C: dictation hearing line, same quiet surface as the
+   voice caption; capped so a long take never grows the composer. */
+.dict-caption{margin:var(--space-2) 0;padding:var(--space-3) var(--space-4);
+  background:var(--bg-surface);border:1px solid var(--border-soft);
+  border-radius:var(--radius-sm);font-size:var(--text-sm);
+  color:var(--text-secondary);overflow-wrap:anywhere;
+  max-height:4.5em;overflow-y:auto;}
+.dict-caption[hidden]{display:none;}
+/* RAT-F: colour-vision risk levels and poster selected
+   layer by border style/width, not colour alone. */
+:root[data-colour-vision] .lib-risk-high{border-inline-start:4px double var(--danger);padding-inline-start:var(--space-3)}
+:root[data-colour-vision] .lib-risk-medium{border-inline-start:3px dashed var(--warning);padding-inline-start:var(--space-3)}
+:root[data-colour-vision] .lib-risk-low{border-inline-start:2px dotted var(--text-tertiary);padding-inline-start:var(--space-3)}
+:root[data-colour-vision] .poster-layer-row.is-selected{border-width:2px}
+/* RAT-F: coarse checkbox label rows outside the tool body
+   (share-review 25.2, archived filter 23.2, home kn-toggle
+   22, single-line popover-check 43.2). Last, coarse only. */
+@media (pointer:coarse){
+.chat-share-dialog .chat-share-review,
+.chat-history-filter-dialog label.chat-history-filter-archived,
+.kn-toggle,.popover-check{min-height:44px}
+.chat-history-filter-dialog label.chat-history-filter-archived{align-items:center}}

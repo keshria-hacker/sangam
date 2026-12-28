@@ -103,5 +103,5 @@ def test_first_load_within_budget():
                 for p in files)
     # RQ-A touched only lazy surfaces (create hub, section tabs,
     # notifications); first-load is unchanged from the Round P seam.
-    assert total == 421_262, total  # RAS judge re-pin (budget 455,000, headroom 33,738 B)
+    assert total == 421_069, total  # RAT-F re-pin (budget 455,000, headroom 33,931 B)
     assert total <= 455_000
