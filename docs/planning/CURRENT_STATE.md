@@ -1,5 +1,31 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AV lane E, local `rav/e`, base
+RAU seam `48a5ad9d4`; no file/push/merge): fresh plain
+spellings beyond AU fixed failing-first (test_rav_e 5
+failed-first then 5 passed; rav_e+rau_e+rau_judge+rat_e+
+ras_e neighbours 27 passed isolated): triggers each-
+weekday/weekday-mornings/every-monday-morning/9am-on-
+weekdays/monthly-first spellings, actions today's
+briefing/make-my/run-a/start-a backup/dependency-updates/
+message-on-chat/run-ask-my-agent, sections today's-
+upcoming-meetings/my-action-items/unread-mails/my-mail/
+recent-chats-files/workflow-runs, calendar monday-through-
+friday/each-list/every-third-week/every-alternate-week/
+each-alternate-monday/sat-sun, goal/task currently-doing/
+still-to-do + highest/very-urgent/least-important, life
+cash-spent-received/shopping-items/health-notes/saved-
+location + Rs.500/-/500-rs/- amounts, draft bracket-name/
+quoted/trailing-dot/numbered/To-label/trailing-semicolon
+recipients (quoted/dotted were stored literally wrong).
+Born off, IST 9am = 03:30 UTC, email never auto-sends,
+undo restores OFF, misspelt/unknown/repeated keys refuse
+saving nothing, exact totals/paging. Rejects in test
+docstring (every-other-morning, chat-me, automation-runs,
+monthly-on-the-1st calendar, every-2nd-monday, almost-
+done, brace recipient). No frontend change, first-load
+unchanged 420,989/455,000 B gz. Gate not passed, not
+perfect; Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AU seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner target: file at 5,100 commits, fixing
