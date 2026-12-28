@@ -173,6 +173,30 @@ pick/contents re-check name the earlier pick. First-load
 AGENTS re-pinned truthfully, budget unchanged. Rejects in
 test docstring. Gate not passed, not perfect;
 Windows/live/phone/laptop/CI proof still owed.
+Updated 2026-12-28 (Round BA lane F, local `rba/f`,
+base AZ sync `00ebb0a37`; no file/push/merge):
+chat-panel model tab coarse 44px width floor (short
+model name 34.7 wide, height already floored),
+forced-colours Highlight outline for aria-current
+places (settings sub-nav, slide, workflow, knowledge,
+create versions, section More — tint/inset stripped),
+settings guides placement/aptitude/hackathon/seminar/
+diploma/mentor/principal/teacher/university, vaccine/
+pregnancy/fever/diabetes/thyroid/anxiety/depression
+(doctor/emergency first), farmer/fertilizer/pesticide/
+irrigation/tractor/drought/soil/fasal/mausam/barish,
+rti/embassy/immigration/election/voting (no filing/
+booking/paying/live data), format-bar + artifact
+navigation-blocked CSS deferred to lazy sheet
+(composer/pill guards eager). Failing-first test_rba_f
+4 failed/2 passed, then lane + neighbours 78 passed
+isolated, scratch `/dev/shm/sangam-rba-f` (7 neighbour
+failures pre-existing on base: defect_a 4, fix18 2,
+fix21 1). First-load 420,317 -> 420,190/455,000 B gz
+(34,810 headroom), pins + AGENTS re-pinned truthfully,
+budget unchanged. Rejects in test docstring. Gate not
+passed, not perfect; Windows/live/phone/laptop/CI
+proof owed.
 
 Updated 2026-12-28 (Round AZ judge, local `raz/judge`,
 seam `a699f7c6b`; no file/push/merge): fresh benign

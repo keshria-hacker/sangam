@@ -12,6 +12,7 @@ FE = ROOT / "mainfiles/frontend"
 CSS = (FE / "css/style.css").read_text(encoding="utf-8")
 HTML = (FE / "index.html").read_text(encoding="utf-8")
 SECTION = CSS[CSS.index("/* FIX15-CHATBOX"):]
+SURFACES = (FE / "css/surfaces.css").read_text(encoding="utf-8")  # RBA-F
 
 
 def test_breathing_room_and_one_axis():
@@ -26,7 +27,7 @@ def test_breathing_room_and_one_axis():
     assert ".chat-temporary-banner,.chat-queue,.chat-background-bar," \
         in SECTION
     assert ".file-chips{padding-inline:var(--space-4);}" in SECTION
-    assert ".format-bar{padding-inline:var(--space-4);}" in SECTION
+    assert ".format-bar{padding-inline:var(--space-4);}" in SURFACES
     # Phone layout the owner called okay stays out of the rules.
     assert "@media (min-width:641px){" in SECTION
 

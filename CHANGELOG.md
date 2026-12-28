@@ -93,6 +93,20 @@
   First-load 420,317 -> 420,495/455,000 B gz (34,505
   headroom), budget unchanged. Rejects in test docstring.
   Gate not passed, not perfect.
+- Round BA lane F (2026-12-28, local `rba/f`, base AZ
+  sync `00ebb0a37`; no file/push/merge): chat-panel
+  model tab coarse 44px width floor, forced-colours
+  Highlight outline for aria-current places, settings
+  guides placement/aptitude/hackathon, vaccine/
+  pregnancy/fever/diabetes, farmer/fertilizer/mausam,
+  rti/embassy/election (no filing/booking/paying/live
+  data), format-bar + artifact navigation-blocked CSS
+  deferred to the lazy sheet. Failing-first test_rba_f
+  4 failed/2 passed, then 78 passed isolated with
+  neighbours (7 pre-existing neighbour failures on
+  base). First-load 420,317 -> 420,190/455,000 B gz
+  (34,810 headroom), budget unchanged. Rejects in test
+  docstring. Gate not passed, not perfect.
 - Round AZ judge (2026-12-28, local `raz/judge`, seam
   `a699f7c6b`; no file/push/merge): fresh benign
   stranger variants fixed failing-first (test_raz_judge

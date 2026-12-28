@@ -7,6 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+SURFACES = (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")  # RBA-F
 HTML = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
 
 
@@ -42,7 +43,7 @@ def test_auth_primary_targets_44():
 def test_format_pill_hit_halo_and_format_bar_targets():
     assert "[data-format-toggle].pill-control::after" in CSS
     assert "inset:-8px 0" in CSS
-    assert ".format-bar-btn{min-width:44px;min-height:44px;}" in CSS
+    assert ".format-bar-btn{min-width:44px;min-height:44px;}" in SURFACES
 
 
 def test_skip_link_no_page_height_travel():

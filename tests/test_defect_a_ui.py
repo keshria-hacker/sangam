@@ -20,6 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
+SURFACES = (FE / "css" / "surfaces.css").read_text(encoding="utf-8")  # RBA-F
 WELCOME = (FE / "js/features/auth/welcome.js").read_text(encoding="utf-8")
 TOAST = (FE / "js/shared/toast.js").read_text(encoding="utf-8")
 UTILS = (FE / "js/shared/utils.js").read_text(encoding="utf-8")
@@ -104,7 +105,7 @@ def test_tab_bar_slim_stable_plus_hidden_scrollbar():
 
 
 def test_composer_polish_no_send_tooltip():
-    assert ".format-bar{display:flex;flex-wrap:wrap;align-items:center" in CSS
+    assert ".format-bar{display:flex;flex-wrap:wrap;align-items:center" in SURFACES
     html = (FE / "index.html").read_text(encoding="utf-8")
     assert 'id="sendBtn" aria-label="Send message"' in html
     chat = (FE / "js/features/chat/chat.js").read_text(encoding="utf-8")
