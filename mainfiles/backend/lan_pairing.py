@@ -194,6 +194,8 @@ def clean_pair_code(presented: str | None) -> str:
                   "", text)
     text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                   r"\1 ", text, flags=re.DOTALL)
+    # RAU-B: a bullet whose space was lost in a PDF copy.
+    text = re.sub(r"^•(?=\d)", "", text.strip())
     text = text.strip()
     # RAQ-B: "(123456)." / "[123456]," sentence wrapping.
     # RAS-B: wrapped-plus-sentence ('"123456".', "**123456**.").
@@ -218,6 +220,9 @@ def clean_pair_code(presented: str | None) -> str:
                                # RAT-B: low-9 quote wrapping.
                                ("\u201e", "\u201c"),
                                ("\u201a", "\u2018"),
+                               # RAU-B: closing quotes both sides.
+                               ("\u2019", "\u2019"),
+                               ("\u201d", "\u201d"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) \
@@ -251,6 +256,11 @@ def clean_pair_code(presented: str | None) -> str:
         # code labels copied from a note too.
         r"|pairing\s+pin|phone\s+pin|link\s+code"
         r"|mobile\s+code|connect\s+phone\s+code"
+        # RAU-B: pairing-number/connection/qr-pin/device-pin/
+        # mobile-pin/link-pin/app-pairing labels too.
+        r"|pairing\s+number|pair\s+number|connection\s+code"
+        r"|qr\s+pin|device\s+pin|mobile\s+pin|link\s+pin"
+        r"|app\s+pairing\s+code"
         # RAQ judge: sms/email/login/sign-in code labels.
         r"|sms\s+code|email\s+code|login\s+code"
         r"|sign-?in\s+code"

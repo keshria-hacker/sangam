@@ -1,5 +1,19 @@
 # Sangam changelog
 
+- Round AU lane B (2026-12-28, local `rau/b`, base RAT
+  seam `d297cf414`; no file/push/merge): closing-quote +
+  bullet-no-space wrapping and plain labels across
+  login/forgot/reset/setup/provider/gateway/folder/
+  one-time/pair surfaces with page mirrors (refusals still
+  run on cleaned values, relative folder never widened,
+  cleaning before caps), draft cap never evicts the
+  protected newest draft at the front of its list,
+  settings glasses synonyms + blank-screen/send-photo/
+  excel/diary guides, sign-in/reset password boxes on the
+  shared Show/Hide + Caps Lock helper. test_rau_b 7
+  failed-first then passed; Chromium desktop+390px PASS;
+  first-load 420,573 -> 421,455/455,000 B gz (33,545
+  headroom). Gate not passed, not perfect.
 - Round AT seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + judge merged serially,
   owner-approved blocked scopes integrated fresh,

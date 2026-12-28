@@ -90,8 +90,14 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                                             # RAT-B: low-9 whole label.
                                             ("\u201e", "\u201c"),
                                             ("\u201a", "\u2018"),
+                                            # RAU-B: closing quotes.
+                                            ("\u2019", "\u2019"),
+                                            ("\u201d", "\u201d"),
                                             ("‹", "›")):
         ep = ep[1:-1].strip()
+    # RAU-B: a bullet whose space was lost in a PDF copy;
+    # the scheme check below still runs on what follows.
+    ep = re.sub(r"^•(?=[A-Za-z])", "", ep)
     ep = re.sub(r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                 r"(?=(?:url|uri|address|base\s+url|server|"
                 r"ollama(?:\s+(?:address|url))?|api\s+endpoint|api\s+address|endpoint|"
@@ -173,7 +179,15 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 # labels; a real http(s) address must follow.
                 r"|local\s+(?:address|url)|ai\s+(?:server|address)"
                 r"|backend\s+(?:url|address)|provider\s+url"
-                r"|openai\s+(?:url|address)|server\s+link)"
+                r"|openai\s+(?:url|address)|server\s+link"
+                # RAU-B: host/base/connection/custom/gateway-
+                # link/proxy/your-server labels; a real
+                # http(s) address must still follow.
+                r"|host\s+(?:address|url)|base\s+address"
+                r"|connection\s+url|connect\s+url"
+                r"|custom\s+(?:url|endpoint)"
+                r"|gateway\s+(?:link|server)"
+                r"|proxy\s+(?:url|address)|your\s+server)"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
@@ -205,6 +219,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 ("{", "}"),
                 # RAT-B: low-9 quote wrapping.
                 ("\u201e", "\u201c"), ("\u201a", "\u2018"),
+                # RAU-B: closing quotes on both sides.
+                ("\u2019", "\u2019"), ("\u201d", "\u201d"),
                 # RAS judge: ~addr~ wrapping.
                 ("~", "~")):
             ep = ep[1:-1].strip()

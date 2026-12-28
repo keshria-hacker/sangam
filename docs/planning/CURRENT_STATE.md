@@ -1,5 +1,31 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AU lane B, local `rau/b`, base
+RAT seam `d297cf414`; no file/push/merge): closing-quote
+(’value’/”value”) + bullet-no-space wrapping and plain
+labels (member/account-id/sign-in-id, password-code/
+reset-pin/temporary-password, client secret, host/base/
+connection/custom/gateway-link/proxy, folder-address/
+selected/working-directory/storage/files, one-time-pin/
+google/two-step/login-pin, pairing-number/connection/
+device-pin) across login/forgot/reset/setup/provider/
+gateway/folder/one-time/pair surfaces with page mirrors,
+refusals still on cleaned values, cleaning before caps;
+draft cap never evicts the protected newest draft wherever
+it sits in its list (front-of-list eviction fixed, oldest
+unprotected words go first); settings glasses/spectacles
+synonyms + blank/white-screen/stuck, send-photo/file,
+excel/spreadsheet/word, diary guides, earphones/hearing
+terms; sign-in/reset password boxes on the shared
+Show/Hide + Caps Lock helper (RAF-B pin re-pinned
+truthfully). test_rau_b 7 failed-first then 7 passed;
+RAU-B + RAG-RAT B + RAF-B + fix17 neighbours 84 passed
+isolated; Chromium desktop+390px PASS (44px Show toggle,
+value kept, Caps Lock note, no overflow); first-load
+420,573 -> 421,455/455,000 B gz (+882, shared helper now
+eager, 33,545 headroom), pins + AGENTS re-pinned. Gate not
+passed, not perfect; Windows/live-provider/phone/laptop
+proof still owed.
 Updated 2026-12-28 (Round AT seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner approved blocked sangam-rai-d/raj-c/
