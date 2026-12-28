@@ -100,7 +100,7 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                                             ("»", "«"), ("›", "‹"),
                                             ("‘", '"'), ('"', "‘"),
                                             ("“", "'"), ("'", "”"),
-                                            ("‚", "‚"), ("„", "„"),
+                                            ("‚", "‚"), ("„", "„"), ("《", "》"),
                                             ("‹", "›")):
         ep = ep[1:-1].strip()
     # RAU-B: a bullet whose space was lost in a PDF copy;
@@ -254,6 +254,7 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 # RAW-B fresh wraps.
                 ("»", "«"), ("›", "‹"), ("‘", '"'), ('"', "‘"),
                 ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
+                ("《", "》"),  # RAW judge double-angle
                 # RAS judge: ~addr~ wrapping.
                 ("~", "~")):
             ep = ep[1:-1].strip()

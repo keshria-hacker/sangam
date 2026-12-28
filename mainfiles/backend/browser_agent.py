@@ -608,6 +608,9 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "illness",
     # RAV-C: netbanking/bday fields showed their values.
     "netbanking", "bday",
+    # RAW judge: pnr/ticket fields showed their values
+    # (phone-number stays a readable contact field, RAT-C).
+    "pnr",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -905,6 +908,10 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"emp", "id"} <= set(segments)
                 or {"login", "id"} <= set(segments)
                 or {"account", "balance"} <= set(segments)
+                # RAW judge: employee-code / ticket-no are
+                # identity/travel codes, not ordinary words.
+                or {"employee", "code"} <= set(segments)
+                or {"ticket", "no"} <= set(segments)
                 or {"pattern", "lock"} <= set(segments)):
             return True
         joined = "".join(segments)

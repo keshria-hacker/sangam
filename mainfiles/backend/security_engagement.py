@@ -427,7 +427,8 @@ def fix_verification_record(*, before_validated: int,
             r"\s*(?:[\(\[]\s*(?:modified|fixed|updated|new|"
             r"changed|edited|checked|verified|done|patched|"
             r"resolved|reviewed|rechecked|final|latest|"
-            r"current|head|working\s+tree)\s*[\)\]]"
+            r"current|head|working\s+tree|after|post-fix|"
+            r"after\s+fix)\s*[\)\]]"  # RAW judge (after)
             r"|[-–—:]\s*(?:modified|fixed|updated|changed|"
             r"edited|checked|verified|done|patched|"
             r"resolved|reviewed|rechecked)"

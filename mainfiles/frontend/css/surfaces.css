@@ -4368,3 +4368,29 @@ label:has(>input[data-channel-event]),
 @media (pointer:coarse){
 .composer-popover .tune-row input[type="number"]{min-height:44px}
 .settings-check{min-height:44px}}
+/* RAW judge: dead .segmented base moved from eager
+   style.css (no markup uses it; .sg-segmented is live),
+   plus coarse floors the earlier rules missed (share-link
+   and annotation label fields 36.8px, real ancestors). */
+.segmented{display:flex; background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-2);}
+.segmented button{padding:var(--space-3) var(--space-6); border:none; background:transparent; border-radius:var(--radius-xs); font-size:var(--text-meta); color:var(--text-secondary);}
+.segmented button:hover{background:var(--bg-hover);}
+.segmented button.active{background:var(--bg-elevated-2); color:var(--text-primary); font-weight:600;}
+@media (pointer:coarse){
+.chat-share-dialog input[type=url]{min-height:44px}
+.image-overlay-label-input{min-height:44px}}
+/* RAW judge: dead .tool-nav-item moved from eager. */
+/* Sidebar tools nav — grouped feature entry points */
+.tool-nav-item{
+  display:flex; align-items:center; gap:var(--space-5); width:100%;
+  padding:var(--space-5) var(--space-5); border:none; border-radius:var(--radius-sm);
+  background:transparent; color:var(--text-secondary); font-size:var(--text-body); font-weight:500;
+  cursor:pointer; text-align:left;
+  transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.tool-nav-item i{font-size:var(--text-body); color:var(--text-tertiary); width:18px; text-align:center; flex:0 0 auto;}
+.tool-nav-item span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1;}
+.tool-nav-item:hover{background:var(--bg-hover); color:var(--text-primary);}
+.tool-nav-item:hover i{color:var(--text-secondary);}
+.tool-nav-item:active{transform:scale(.99);}
+

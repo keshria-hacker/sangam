@@ -1,5 +1,19 @@
 # Sangam changelog
 
+- Round AW judge (2026-12-28, local `raw/judge`, seam
+  `d831e0102`; no file/push/merge): fresh stranger benign
+  variants fixed failing-first (test_raw_judge 11
+  failed-first then 11 passed; neighbours 100 passed
+  isolated) — double-angle paste wrap + plain labels,
+  settings everyday guides (+ RAW-F rows restored),
+  automation/calendar/life spellings (born off, IST
+  exact), email draft recipients (never auto-send),
+  cross-type download error pages refused, kept-link
+  camelCase secrets stripped, preview destinations named,
+  fill values hidden, robots slowest/rate honoured,
+  fix-verify (after), coarse 44 fields + auth selected
+  row line; first-load 419,536 -> 419,486/455,000 B gz,
+  pins re-pinned truthfully. Gate not passed, not perfect.
 - Round AW lane A (2026-12-28, local `raw/a`, base RAV
   seam `1039259a4`; no file/push/merge): fresh stranger
   variants fixed failing-first (test_raw_a 9 failed-first

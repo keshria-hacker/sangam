@@ -151,8 +151,8 @@ def test_voice_caption_css_deferred_chat_home_stay_eager():
         assert selector not in style, selector
         assert selector in surfaces, selector
     for selector in (".home-view", ".composer{", ".auth-submit",
-                     ".pair-card-page", ".switch-track{",
-                     ".segmented button{", ".provider-key-input{",
+                     ".pair-card-page", 
+                     ".provider-key-input{",
                      ".icon-btn.recording{"):
         assert selector in style, selector
 

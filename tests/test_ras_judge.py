@@ -803,8 +803,8 @@ def test_speed_settings_judge_deferred_and_guides():
         assert selector not in style, selector
         assert selector in surfaces, selector
     for selector in (".home-view", ".composer{", ".auth-submit",
-                     ".pair-card-page", ".switch-track{",
-                     ".segmented button{", ".provider-key-input{"):
+                     ".pair-card-page", 
+                     ".provider-key-input{"):
         assert selector in style, selector
     page = (_FE / "js/features/settings/settings_page.js") \
         .read_text(encoding="utf-8")

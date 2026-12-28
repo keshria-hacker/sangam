@@ -62,7 +62,7 @@ export const FOLDER_SAFETY_WORDS = [
  * refusal (root/home/system/data/install stay refused).
  */
 const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`',
-  '„': '“', '‚': '‘', '’': '’', '”': '”', '»': '«', '›': '‹' };
+  '„': '“', '‚': '‘', '’': '’', '”': '”', '»': '«', '›': '‹', '《': '》' };
 // RAW-B: mixed smart/straight + low quotes both sides.
 const RAW_WRAPS = [['‘', '"'], ['"', '‘'], ['“', "'"], ["'", '”'],
   ['‚', '‚'], ['„', '„']];
@@ -126,7 +126,7 @@ export function cleanFolderPathInput(raw) {
     /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
     /^cd\s+(\S+)\s+&&\s+.+$/is,
     /^cd\s+(.+)$/is,
-    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|save\s+folder|workspace\s+folder|work\s+folder|my\s+folder|shared\s+folder|working\s+folder|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder|project\s+directory|main\s+folder|downloads?\s+folder|desktop\s+folder|backup\s+folder|pictures\s+folder|code\s+folder|app\s+folder|sangam\s+folder|user\s+folder|personal\s+folder|music\s+folder|videos\s+folder)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
+    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|save\s+folder|workspace\s+folder|work\s+folder|my\s+folder|shared\s+folder|working\s+folder|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder|project\s+directory|main\s+folder|downloads?\s+folder|desktop\s+folder|backup\s+folder|pictures\s+folder|code\s+folder|app\s+folder|sangam\s+folder|user\s+folder|personal\s+folder|music\s+folder|videos\s+folder|work\s+directory)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
   ]) {
     const match = path.match(shape);
     if (match) {

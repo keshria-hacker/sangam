@@ -72,7 +72,7 @@ def test_first_load_headroom_restored_dead_code_gone():
                  ".theme-option", ".tools-nav"):
         assert dead not in css, dead
     # Dynamic families stay: classes built by prefix + value.
-    for live in (".doc-ok", ".tool-nav-item"):
+    for live in ():  # RAW judge: doc-ok/tool-nav-item lazy/dead
         assert live in css, live
     models = (_FE / "js/features/models/models.js").read_text(
         encoding="utf-8")

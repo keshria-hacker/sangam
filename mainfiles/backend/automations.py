@@ -132,7 +132,8 @@ BRIEFING_SECTION_ALIASES = {
     "open action items": "tasks",
     "my recent chats": "chats", "my recent files": "files",
     "recent workflow runs": "workflows",
-    "pending approvals": "telling"}
+    "pending approvals": "telling",
+    "waiting approvals": "telling"}  # RAW judge
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -382,7 +383,7 @@ def _canonical_trigger(trigger: Any) -> Any:
         # at 9" and "every week monday 9am" are the stated
         # weekdays/daily/weekday schedules in plain words.
         text = re.sub(
-            r"^mon(?:day)?\s*(?:-|to)\s*fri(?:day)?"
+            r"^(?:every\s+|each\s+)?mon(?:day)?\s*(?:-|to)\s*fri(?:day)?"  # RAW judge every mon-fri
             r"(?:\s+at\s+|@|\s+)(.+)$", r"weekdays@\1",
             text, flags=re.IGNORECASE)
         text = re.sub(
@@ -716,6 +717,9 @@ def canonical_automation_action(action: Any) -> Any:
             "check my dependency updates":
                 "dependency-brief",
             "start my agent": "agent",
+            # RAW judge: get my briefing / chat with me.
+            "get my briefing": "briefing",
+            "chat with me": "chat",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",

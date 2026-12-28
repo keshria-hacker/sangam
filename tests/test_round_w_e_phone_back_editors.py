@@ -106,7 +106,7 @@ def test_dead_eager_css_gone_live_result_rules_stay():
         assert dead not in css, dead
     assert ".settings-body{overflow-y:auto" not in css
     # Live neighbours and dynamic families stay.
-    for live in (".rl-result{", ".tool-nav-item{", ".stream-cursor{"):
+    for live in (".stream-cursor{",):  # RAW judge: rl-result lazy
         assert live in css, live
     # .ca-result lives in deferred surfaces.css (moved earlier).
     assert ".ca-result{" in _read("css/surfaces.css")
@@ -136,5 +136,5 @@ def test_first_load_trim_measured_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 428312, total  # RAE-F pin, budget 455000
+    assert total == 419486, total  # RAW judge re-pin, budget 455000
     assert 455_000 - total >= 600  # 626 B headroom; budget unchanged

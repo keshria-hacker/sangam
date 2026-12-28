@@ -472,7 +472,8 @@ def _natural_recurrence(raw: str) -> dict | None:
                 # are the weekdays repeat.
                 "working days", "every working day",
                 "each working day", "every monday to friday",
-                "every monday through friday"):
+                "every monday through friday",
+                "each weekday"):  # RAW judge
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     # RAV-E: "sat-sun" beside "mon-fri" above.

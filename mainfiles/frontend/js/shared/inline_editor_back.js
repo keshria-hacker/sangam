@@ -184,7 +184,12 @@ function saveFormDraft(rec) {
           // author/monkey/country_code part stays whole;
           // code strips only as the whole name (OAuth).
           const lower = name.toLowerCase();
-          const parts = lower.split(/[-_]/);
+          // RAW judge: camelCase names judged by parts too
+          // (authToken / secretKey / otpCode strip; a benign
+          // author / country_code part stays whole).
+          const parts = name
+            .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+            .toLowerCase().split(/[-_]/);
           const secretParts = ['key', 'token', 'secret',
             'password', 'passwd', 'pwd', 'auth', 'credential',
             'credentials', 'session', 'bearer', 'signature',
@@ -198,7 +203,8 @@ function saveFormDraft(rec) {
             stripped = true;
           }
         }
-        if (/token|key|secret|auth|session|credential/i.test(url.hash)) {
+        if (/token|key|secret|auth|session|credential/i.test(url.hash)
+            || /(?:^|[#&])code=/i.test(url.hash)) {  // RAW judge
           url.hash = '';
           stripped = true;
         }

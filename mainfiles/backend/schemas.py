@@ -618,6 +618,7 @@ def clean_username_paste(value: str) -> str:
             # RAW-B: reversed guillemets, mixed smart/straight
             # and low quotes on both sides too.
             ("»", "«"), ("›", "‹"), ("‘", '"'), ('"', "‘"),
+            ("《", "》"),  # RAW judge double-angle wrap
             ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
@@ -666,7 +667,10 @@ def clean_username_paste(value: str) -> str:
         # person-name/account-holder/registered-name/login-user.
         r"|user\s+login|login\s+handle|profile\s+username"
         r"|person\s+name|account\s+holder|registered\s+name"
-        r"|login\s+user|name)\s*"
+        r"|login\s+user|name"
+        # RAW judge: enter-username/student/employee/nickname.
+        r"|enter\s+username|student\s+name|employee\s+name"
+        r"|nickname)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
         # RAP judge: label|value, label>value and unicode
@@ -694,7 +698,7 @@ def clean_username_paste(value: str) -> str:
              # username character; _name_ stays a real name).
              "~": "~", "»": "«", "›": "‹",  # RAW-B
              # RAQ-B: CJK corner brackets.
-             "「": "」", "『": "』", "〈": "〉"}
+             "「": "」", "『": "』", "〈": "〉", "《": "》"}
     while len(text) >= 2:
         if len(text) >= 4 and text[:2] in ("**", "~~", "==", "||") \
                 and text.endswith(text[:2]):

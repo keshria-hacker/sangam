@@ -1284,6 +1284,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"(?i)(?:[a-z-]+\s*:\s*)?(?:image-set|"
                 r"cross-fade)\(\s*url\(\s*[\"']?[^\s\"')]+"
                 r"[\"']?\s*\)[^)]*\)",
+                # RAW judge: a cursor/list-style declaration
+                # with a fallback keyword hid its url().
+                r"(?i)[a-z-]+\s*:\s*url\(\s*[\"']?"
+                r"[^\s\"')]+[\"']?\s*\)"
+                r"(?:\s*,\s*[a-z-]+)?\s*;?",
                 # RAV-C: CSS url()/@import destinations, with
                 # an optional background: property spelling.
                 r"(?i)(?:background(?:-image)?\s*:\s*)?"
@@ -1348,6 +1353,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"callback_?url|continue|continue_?url|dest|"
                 r"dest_?url|destination|target|target_?url|"
                 r"goto|forward|link|redir|uri|href|src|to|"
+                # RAW judge: redirect_to/next_page/
+                # forward_to/goto_url/destination_url/
+                # landing/exit/outbound spellings too.
+                r"redirect_to|next_page|forward_to|"
+                r"goto_url|destination_url|landing|"
+                r"exit|outbound|"
                 r"out|jump|rurl|u)"
                 r"=([^&\s\"'<>]+)", value):
             dest = raw
@@ -1909,6 +1920,25 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                     f"/{_parts[1]}")
                     elif _parts and _parts[0].startswith("@"):
                         _special = f"{host}/{_parts[0]}"
+                elif host in ("instagram.com", "x.com",
+                              "github.com", "gitlab.com",
+                              "twitch.tv"):
+                    # RAW judge: the user is the recipient
+                    # judged, not only the host.
+                    _chan = parsed.path.strip("/").split("/")[0]
+                    if _chan:
+                        _special = f"{host}/{_chan}"
+                elif host in ("reddit.com",
+                              "open.spotify.com"):
+                    # RAW judge: r/<sub> and user/<user>
+                    # name the room/person judged.
+                    _parts = [p for p in
+                              parsed.path.strip("/").split("/")
+                              if p]
+                    if len(_parts) > 1 and _parts[0] in (
+                            "r", "user"):
+                        _special = (f"{host}/{_parts[0]}"
+                                    f"/{_parts[1]}")
                 elif host.endswith(".group") and parsed.fragment:
                     # RAW-C: a group invite code rides the
                     # fragment; it is the room judged.

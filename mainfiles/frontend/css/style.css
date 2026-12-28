@@ -708,20 +708,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .chat-history-label:first-child{padding-top:var(--space-2);}
 .chat-history-label i{font-size:var(--text-micro); margin-right:var(--space-2);}
 
-/* Sidebar tools nav — grouped feature entry points */
-.tool-nav-item{
-  display:flex; align-items:center; gap:var(--space-5); width:100%;
-  padding:var(--space-5) var(--space-5); border:none; border-radius:var(--radius-sm);
-  background:transparent; color:var(--text-secondary); font-size:var(--text-body); font-weight:500;
-  cursor:pointer; text-align:left;
-  transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-.tool-nav-item i{font-size:var(--text-body); color:var(--text-tertiary); width:18px; text-align:center; flex:0 0 auto;}
-.tool-nav-item span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1;}
-.tool-nav-item:hover{background:var(--bg-hover); color:var(--text-primary);}
-.tool-nav-item:hover i{color:var(--text-secondary);}
-.tool-nav-item:active{transform:scale(.99);}
-
+/* RAW judge: dead .tool-nav-item in surfaces.css. */
 .chat-item{
   /* P12-UI5: comfortable 36px rows in a long history; off-screen rows
      skip rendering work on weak laptops. */
@@ -2367,10 +2354,7 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .setting-row{display:flex; align-items:center; justify-content:space-between; gap:var(--space-8); padding:var(--space-6) 0; flex-wrap:wrap;}
 .setting-row > *{min-width:0;}
 
-.segmented{display:flex; background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-2);}
-.segmented button{padding:var(--space-3) var(--space-6); border:none; background:transparent; border-radius:var(--radius-xs); font-size:var(--text-meta); color:var(--text-secondary);}
-.segmented button:hover{background:var(--bg-hover);}
-.segmented button.active{background:var(--bg-elevated-2); color:var(--text-primary); font-weight:600;}
+/* RAW judge: dead .segmented base in surfaces.css. */
 
 /* RAW-F: switch CSS in surfaces.css (lazy surfaces only). */
 .btn-sm{padding:var(--space-3) var(--space-6); font-size:var(--text-meta); white-space:nowrap;}
@@ -4239,6 +4223,7 @@ input[type="range"]{accent-color:var(--accent);}
    tint only (~1.1:1) — a sighted keyboard user could lose the row.
    A calm inset pencil line names the current row in every theme. */
 .segmented button.active,.sp-cat.active,.popover-option.selected,
+.auth-lang-option[aria-selected="true"],
 .create-new-menu button.selected,.trigger-menu .slash-item.active,
 .slash-menu .slash-item.active,
 .palette-item.selected,.model-option.selected,

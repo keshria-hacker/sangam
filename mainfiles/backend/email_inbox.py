@@ -1250,7 +1250,7 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # space and a trailing sentence "!" / "?" were
             # stored literally as wrong addresses.
             named = re.fullmatch(
-                r"[^@<>]+?\s+[-\u2014\u2013]\s+(\S+@\S+)",
+                r"[^@<>]+?\s+[-|\u2022\u2014\u2013]\s+(\S+@\S+)",  # RAW judge |/• name sep
                 value)
             if named:
                 value = named.group(1)
@@ -1259,7 +1259,7 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 value)
             if named:
                 value = named.group(1)
-            value = re.sub(r"^[\u2022\-*+]\s*", "",
+            value = re.sub(r"^(?:#\d{1,3}\s+|[\u2022\-*+\u2013\u2014]\s*)", "",  # RAW judge #1/dash bullet
                            value.strip())
             # RAV-E: a numbered list line ("1. a@x"), a
             # pasted "To:" label and a quoted address are

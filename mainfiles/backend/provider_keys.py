@@ -79,7 +79,7 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     "~": "~",  # RAS judge: ~key~ wrapping
                     "»": "«", "›": "‹",  # RAW-B reversed
                     # RAQ-B: CJK corner brackets.
-                    "「": "」", "『": "』", "〈": "〉",
+                    "「": "」", "『": "』", "〈": "〉", "《": "》",
                     # RAQ judge: brace wrapping.
                     "{": "}"}
 # An env/JSON assignment a beginner copies from setup instructions:

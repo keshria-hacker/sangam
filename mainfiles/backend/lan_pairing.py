@@ -230,7 +230,7 @@ def clean_pair_code(presented: str | None) -> str:
                                ("»", "«"), ("›", "‹"),
                                ("‘", '"'), ('"', "‘"),
                                ("“", "'"), ("'", "”"),
-                               ("‚", "‚"), ("„", "„"),
+                               ("‚", "‚"), ("„", "„"), ("《", "》"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) \
