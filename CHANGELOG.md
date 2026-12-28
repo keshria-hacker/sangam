@@ -14,6 +14,22 @@
   change, first-load unchanged 419,958/455,000 B gz.
   Rejects in test docstring. Gate not passed, not
   perfect.
+- Round AZ lane C (2026-12-28, local `raz/c`, base
+  development `560c9320e`; no file/push/merge): fresh
+  benign variants fixed failing-first (test_raz_c 10
+  failed-first then 10 passed isolated, scratch
+  `/dev/shm/sangam-raz-c`; neighbours 101 passed) —
+  preview nested *_path/returnPath landings and fresh
+  user/package hosts named, script/fetch destinations
+  named, fresh lab/financial query values redacted and
+  fill values hidden, robots bracket-escape rules and
+  fresh delay/rate spellings honoured, fix-verify
+  addressed/corrected/improved and PATCHED/RESOLVED
+  annotations honest, fresh tracker hosts blocked,
+  batch bracket-escape/triple-slash spellings dedupe.
+  Backend only, first-load unchanged 419,958/455,000 B
+  gz. Rejects in test docstring. Gate not passed, not
+  perfect; Windows/live/phone/laptop owed.
 - Round AY judge (2026-12-28, local `ray/judge`, seam
   `fb6c1afeb`; no file/push/merge): fresh benign stranger
   variants fixed failing-first (test_ray_judge 10 failed/

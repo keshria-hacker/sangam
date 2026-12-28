@@ -26,6 +26,32 @@ change, first-load unchanged 419,958/455,000 B gz.
 Rejects in test docstring. Gate not passed, not perfect;
 Windows/live/phone/laptop/CI proof still owed.
 
+Updated 2026-12-28 (Round AZ lane C, local `raz/c`,
+base development `560c9320e`; no file/push/merge): fresh
+benign variants fixed failing-first (test_raz_c 10
+failed-first then 10 passed isolated, scratch
+`/dev/shm/sangam-raz-c`; neighbours RAZ/RAY-C/RAY-judge/
+RAX-C/RAX-judge/RAW-C/RAW-judge/RAV-C/RAU-C/RAT-C 101
+passed) — preview nested *_path/returnPath landings named
+(bare source/ref/origin/page/path/route/go/proxy/fallback
+stay unnamed), fresh user/package hosts named (form/poll/
+event capability ids stay unnamed), script/fetch
+destinations named (prose mentions stay ordinary), fresh
+lab/financial query values redacted, fresh lab/financial
+fill values hidden (ordinary fields readable), robots
+bracket/brace/pipe escape rules honoured (%2F/%3F/%23 stay
+encoded data), fresh delay/rate spellings honoured
+(word/sleep/fraction/sum stay refused), fix-verify
+addressed/corrected/improved state, PATCHED/RESOLVED
+labels and <fixed> annotations honest (unchecked/TODO/
+(test)/(v2)/(draft)/(wip) stay different-file), fresh
+tracker hosts blocked (functional hosts/CDN loadable),
+batch bracket-escape and triple-slash spellings dedupe
+(semicolon-query/duplicate-pair/double-slash/tracking/
+duplicate-order/bare-vs-empty stay distinct); backend
+only, first-load unchanged 419,958/455,000 B gz. Rejects
+in test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AY judge, local `ray/judge`,
 seam `fb6c1afeb`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_ray_judge 10
