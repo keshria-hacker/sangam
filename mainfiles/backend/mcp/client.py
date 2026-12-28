@@ -147,7 +147,7 @@ _LABELLED_SECRET_RE = re.compile(
     r"driving licence|driving license|drivers license|"
     r"drivers licence|driver license|driver licence|"
     r"passport no|passport number|bank account|"
-    r"account number|swift code|ifsc|iban|"
+    r"account number|swift code|ifsc account|ifsc|iban|"
     r"wallet address|seed|passphrase|"
     # RAP-A: pin/otp code, gpg/gcp key, identity/insurance
     # number and bare service-account labels rode whole
@@ -201,7 +201,10 @@ _LABELLED_SECRET_RE = re.compile(
     r"ip address|location history|visa status|citizenship|"
     r"criminal history|bankruptcy|member id|employee id|"
     r"patient id)"
-    r"(\s*[:=]\s*|\s+is\s+)"
+    # RAT judge: "ifsc account <number>" (space separator,
+    # like aadhaar/pan labels) ate only "account" and left
+    # the number whole; other labels keep colon/is shape.
+    r"(\s*[:=]\s*|\s+is\s+|(?<=account)\s+)"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
     re.IGNORECASE)
@@ -949,7 +952,12 @@ class MCPClient:
                         # like the token spellings.
                         "passcode", "credentials",
                         "cardnumber", "creditcard",
-                        "authcode"} \
+                        "authcode",
+                        # RAT judge: pan/refresh and the
+                        # joined secret/access-code spellings
+                        # leak like the token spellings.
+                        "pan", "refresh", "secretcode",
+                        "accesscode"} \
                     or any(k != "public_key" and k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",

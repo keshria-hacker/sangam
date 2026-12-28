@@ -211,7 +211,8 @@ LOCAL_PROVIDERS = frozenset({
     # are known-free too. A cloud twin (openwebui-cloud)
     # and bare h2o (also a cloud service) stay unknown.
     "xinference", "fastchat", "openwebui", "open-webui",
-    "anythingllm", "privategpt", "llamafile", "ramalama",
+    "anythingllm", "privategpt", "private-gpt",
+    "llamafile", "ramalama",
     "msty", "librechat", "xinference-local",
     "fastchat-local", "h2ogpt", "h2o-local"})
 

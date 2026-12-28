@@ -172,6 +172,14 @@ def clean_pair_code(presented: str | None) -> str:
     # copy is not part of the code.
     text = re.sub("[\u200b-\u200d\ufeff\u2060\u00ad]", "",
                   text).strip()
+    # RAT judge: TeX ``value'' and low-open/high-close
+    # wraps are the low-9 paste shape too.
+    text = re.sub(r"^``(.+)''$", r"`\1`", text,
+                  flags=re.DOTALL)
+    text = re.sub(r"^\u201e(.+)\u201d$",
+                  "\u201c\\1\u201d", text, flags=re.DOTALL)
+    text = re.sub(r"^\u201a(.+)\u2019$",
+                  "\u2018\\1\u2019", text, flags=re.DOTALL)
     # RAP-B: a markdown table row ("| Code | 123456 |") —
     # the code is the last cell.
     table = re.fullmatch(r"\|(?:[^|]*\|)?\s*([^|]+?)\s*\|", text)

@@ -43,7 +43,7 @@ def _first_load_gz():
 
 def test_first_load_reclaimed_within_budget():
     # Was 454,841 (159 B headroom); reclaim must be real, not a repin.
-    assert _first_load_gz() == 421_463  # RAT seam re-pin B+F merged (budget 455,000, headroom 33,537 B)
+    assert _first_load_gz() == 420_536  # RAT judge re-pin, dropdown/run-log CSS deferred (budget 455,000, headroom 34,464 B)
 
 
 def test_moved_surface_rules_live_in_deferred_sheet():

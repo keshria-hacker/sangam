@@ -108,5 +108,5 @@ def test_first_load_within_budget():
                 for p in files)
     # 452,694 + 421 Back registration (RP-E) + 113 shell title/clip
     # (RP-A) in eager chat/tabs/popovers; budget never raised.
-    assert total == 421_463, total  # RAT seam re-pin B+F merged (budget 455,000, headroom 33,537 B)
+    assert total == 420_536, total  # RAT judge re-pin, dropdown/run-log CSS deferred (budget 455,000, headroom 34,464 B)
     assert total <= 455_000

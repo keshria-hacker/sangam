@@ -67,6 +67,12 @@ def clean_gateway_endpoint(endpoint: str) -> str:
 
     ep = re.sub("[\ufeff\u200b\u200c\u200d\u2060\u00ad]",
                 "", endpoint or "").strip()
+    # RAT judge: TeX/low-open-high-close wraps too.
+    ep = re.sub(r"^``(.+)''$", r"`\1`", ep, flags=re.DOTALL)
+    ep = re.sub(r"^\u201e(.+)\u201d$", "\u201c\\1\u201d",
+                ep, flags=re.DOTALL)
+    ep = re.sub(r"^\u201a(.+)\u2019$", "\u2018\\1\u2019",
+                ep, flags=re.DOTALL)
     # RAP-B: a markdown table row ("| Base URL | http://… |")
     # copied from a note/chat — the address is the last cell;
     # the scheme check below still runs on it.

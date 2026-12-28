@@ -2251,7 +2251,9 @@ def is_secret_file_path(path: str) -> bool:
                  # credential material by exact name; guides
                  # beside them stay readable.
                  ".yarnrc.yml", ".pnpmrc", ".bunfig.toml",
-                 ".mongorc.js", ".psqlrc", ".sqliterc",
+                 ".mongorc.js", ".mongoshrc.js",
+                 "google-services.json",
+                 ".psqlrc", ".sqliterc",
                  ".duckdbrc", "service-account-key.json",
                  "gcp-key.json", "cookie.json", "cookies.json",
                  "passwd.json", "pwd.json", "otp.json",

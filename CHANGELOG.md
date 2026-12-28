@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round AT INDEPENDENT JUDGE (2026-12-28, local
+  `rat/judge`, base merged seam `efcffe4bc`; no
+  file/push/merge): stranger breaks fixed failing-first
+  (test_rat_judge 7 failed-first then 7 passed; RAT A-F
+  + fix28 + RAS judge 77 passed isolated, RAS/RAR/RAQ
+  neighbours 135 passed) — consequential floors/labels/
+  refusal apps, shell spellings, MCP/secret/Auto, PAT
+  security-browser doors, beginner wraps/labels,
+  defensive preview/hiding/trackers, studio download
+  names, life plain spellings born-off IST 9am=03:30
+  UTC never-auto-send, settings guides. First-load
+  421,463 -> 420,536/455,000 B gz (model-dropdown +
+  RunLog CSS deferred, eager hidden guard; under the
+  421,262 RAS cap, budget unchanged). Gate not passed,
+  not perfect.
 - Round AT lane A (2026-12-28, local `rat/a`, base
   RAS seam `557d3361d`; no file/push/merge; owner
   approved reading blocked sangam-ral-a, 9 staged groups

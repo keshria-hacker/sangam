@@ -158,6 +158,12 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "retirement", "inheritance", "khasra", "savings",
     "investments", "fertility", "addiction", "rehab",
     "divorce", "custody", "alimony",
+    # RAT judge: credit/legal/sensitive-attribute/health
+    # identifiers rode verbatim (segment match keeps
+    # destination/author readable).
+    "cibil", "mortgage", "religion", "caste", "political",
+    "union", "sexual", "attorney", "donor", "wheelchair",
+    "hearing",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -240,6 +246,9 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "fingerprintkey", "hardwarekey", "fidokey",
                       "stripekey", "sendgridkey", "cosmoskey",
                       "gcpkey", "azurekey",
+                      "legalcase", "genderidentity",
+                      "personalemail", "personalphone",
+                      "livingwill", "visionloss",
                       "downloadurl", "reseturl", "verifyurl",
                       "inviteurl", "loginlink", "authlink",
                       "authurl", "verifylink", "downloadlink",
@@ -515,7 +524,11 @@ _SECRET_IN_TEXT_RES = (
                # RAT-C: session/nonce/one-time/hash/checksum/
                # pgp/wallet/ration query secrets rode verbatim.
                r"|sid|nonce|one[_-]?time|hash|checksum|pgp"
-               r"|wallet|ration))([=])"
+               r"|wallet|ration"
+               # RAT judge: private/secret-code/vault query
+               # secrets rode verbatim like sid.
+               r"|private|secretcode|secret[_-]?code|vault"
+               r"|accesscode|access[_-]?code))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -842,6 +855,17 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             if bbcode:
                 text = (bbcode.group(1)
                         or bbcode.group(2)).strip()
+                continue
+            # RAT judge: a nested BBCode wrapper ([quote]
+            # [url]…[/url][/quote]) and a wiki link
+            # ([[url|label]]) hid the same way.
+            wrapped = re.fullmatch(
+                r"(?is)\[(?:quote|b|i|u|code|spoiler)\]"
+                r"(.*)\[/(?:quote|b|i|u|code|spoiler)\]",
+                text) or re.fullmatch(
+                r"\[\[(\S+?)(?:\|[^\]]*)?\]\]", text)
+            if wrapped:
+                text = wrapped.group(1).strip()
                 continue
             latex = re.fullmatch(
                 r"\\(?:href|url)\{([^}]+)\}(?:\{.*\})?",
@@ -1318,6 +1342,17 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     if bbcode:
                         cleaned = (bbcode.group(1)
                                    or bbcode.group(2)).strip()
+                        continue
+                    # RAT judge: nested BBCode/wiki wraps
+                    # read as the address they name.
+                    wrapped = re.fullmatch(
+                        r"(?is)\[(?:quote|b|i|u|code|spoiler)\]"
+                        r"(.*)\[/(?:quote|b|i|u|code|spoiler)\]",
+                        cleaned) or re.fullmatch(
+                        r"\[\[(\S+?)(?:\|[^\]]*)?\]\]",
+                        cleaned)
+                    if wrapped:
+                        cleaned = wrapped.group(1).strip()
                         continue
                     # (the backslash already read as a slash
                     # in the cleaned spelling above)

@@ -394,7 +394,7 @@ _BASH_DELETE_CORE = (
     r"\bdisable\b|\bipconfig\s+/release\b"
     r"|\bvssadmin\s+delete\b|\bwmic\b[^;&|]*\bdelete\b"
     r"|\bsc\s+config\b|\bnet\s+stop\b"
-    r"|(?<![\w-])(?:mount\s+\S|umount\b)"
+    r"|(?<![\w-])(?:mount\s+(?![|;&])\S|umount\b)"
     r"|\biptables\s+(?:-P\b|--flush\b)|\bufw\s+deny\b"
     r"|(?<![\w-])(?:init|telinit)\s+[06]\b"
     r"|\bchage\b|\bterraform\s+(?:state\s+rm|taint)\b"
@@ -873,7 +873,17 @@ _BASH_PUBLISH = re.compile(
     r"|\b(?:powershell|pwsh)\b[^;&|]*\s-(?:e|ec|enc|"
     r"encodedcommand)\b"
     r"|\bfsutil\s+file\s+(?:createnew|seteof)\b"
-    r"|/proc/sysrq-trigger",
+    r"|/proc/sysrq-trigger"
+    # RAT judge: service enable/disable in chkconfig/
+    # update-rc.d spelling, Windows disk repair/defrag,
+    # locale change, key generation and xattr write act
+    # like the forms above; mount|grep stays a read.
+    r"|\bchkconfig\b[^;&|]*\b(?:on|off)\b"
+    r"|\bupdate-rc\.d\b[^;&|]*\b(?:enable|disable|remove)\b"
+    r"|\b(?:sfc\s+/scannow|chkdsk\b[^;&|]*/f\b|defrag\s+\S)"
+    r"|\blocalectl\s+set-\w+\b"
+    r"|\bopenssl\s+req\b[^;&|]*-newkey\b"
+    r"|\bxattr\s+-w\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -2981,6 +2991,30 @@ def classify_tool_effect(tool_name: Any,
             {"sign", "balance", "sheet"} <= token_set or \
             {"strike", "off", "director"} <= token_set:
         return PUBLISH
+    # RAT judge: fresh authority/medical/money/election acts
+    # whose halves are ordinary alone ask every time; the
+    # noun views (election_results/order_tracking) stay reads.
+    if token_set & {"embargo", "exhume", "enlist"} or \
+            {"sanction", "entity"} <= token_set or \
+            {"dissolve", "marriage"} <= token_set or \
+            {"confer", "diploma"} <= token_set or \
+            {"dispense", "medicine"} <= token_set or \
+            {"isolate", "patient"} <= token_set or \
+            {"issue", "card"} <= token_set or \
+            {"lower", "limit"} <= token_set or \
+            {"retire", "employee"} <= token_set or \
+            {"retract", "article"} <= token_set or \
+            {"deliver", "package"} <= token_set or \
+            {"decrypt", "drive"} <= token_set or \
+            {"redirect", "domain"} <= token_set or \
+            {"vote", "proxy"} <= token_set or \
+            token_set & {"certify", "concede"} and \
+            "election" in token_set or \
+            {"parole", "prisoner"} <= token_set or \
+            {"launch", "missile"} <= token_set or \
+            {"arm", "weapon"} <= token_set or \
+            {"disarm", "bomb"} <= token_set:
+        return PUBLISH
     # RAT-A: fresh authority/medical/money/infra acts whose
     # halves are ordinary alone (the RAL-A staged family,
     # still real on this tree, plus stranger variants) ask
@@ -3042,7 +3076,10 @@ def classify_tool_effect(tool_name: Any,
                                   # RAR-A: offer_letter_template /
                                   # staking_rewards read like
                                   # payment_history.
-                                  "template", "rewards"} \
+                                  "template", "rewards",
+                                  # RAT judge: order_tracking
+                                  # reads like order_history.
+                                  "tracking"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
@@ -3177,7 +3214,10 @@ def classify_tool_effect(tool_name: Any,
         # RAT-A: the fresh joined objects.
         "home", "bet", "wager", "contractor",
         "freelancer", "vendor", "worker", "container",
-        "driver"}
+        "driver",
+        # RAT judge: deployrelease/certifyelection/
+        # launchmissile joined objects.
+        "release", "election", "missile"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",

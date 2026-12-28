@@ -580,6 +580,14 @@ def clean_username_paste(value: str) -> str:
     text = re.sub("[\u200b-\u200d\ufeff\u2060\u00ad"
                   "\u200e\u200f\u202a-\u202e\u2066-\u2069]",
                   "", text).strip()
+    # RAT judge: TeX ``value'' and low-open/high-close
+    # wraps are the low-9 paste shape too.
+    text = re.sub(r"^``(.+)''$", r"`\1`", text,
+                  flags=re.DOTALL)
+    text = re.sub(r"^\u201e(.+)\u201d$",
+                  "\u201c\\1\u201d", text, flags=re.DOTALL)
+    text = re.sub(r"^\u201a(.+)\u2019$",
+                  "\u2018\\1\u2019", text, flags=re.DOTALL)
     # RAK-B: the label copied with the name from a note
     # ("Username: beginner" / "username=beginner" / "Your
     # username is beginner") refused with a format message.

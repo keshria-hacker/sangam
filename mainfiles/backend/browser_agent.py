@@ -594,6 +594,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "investments", "fertility", "addiction", "rehab",
     "divorce", "custody", "alimony", "dna", "genetic",
     "retina", "pf",
+    # RAT judge: religion/caste fields showed their values.
+    "religion", "caste",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -1002,7 +1004,9 @@ def consequential_action(action: dict) -> dict | None:
                        "report",
                        # RAR-A: Offer letter template /
                        # Staking rewards read.
-                       "template", "rewards"}
+                       "template", "rewards",
+                       # RAT judge: Order tracking reads.
+                       "tracking"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -2220,7 +2224,19 @@ def consequential_action(action: dict) -> dict | None:
                 ({"amend", "return"}, "form"),
                 ({"place", "wager"}, "purchase"),
                 ({"convert", "ira"}, "purchase"),
-                ({"extend", "disk"}, "purchase")):
+                ({"extend", "disk"}, "purchase"),
+                # RAT judge: election/missile/voter/guilty/
+                # enlist/card/retract/livestream/encrypt
+                # labels review like the dynamic floor.
+                ({"certify", "election"}, "form"),
+                ({"launch", "missile"}, "form"),
+                ({"register", "voter"}, "form"),
+                ({"plead", "guilty"}, "form"),
+                ({"enlist", "soldier"}, "form"),
+                ({"cancel", "card"}, "purchase"),
+                ({"retract", "article"}, "form"),
+                ({"livestream", "event"}, "form"),
+                ({"encrypt", "drive"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

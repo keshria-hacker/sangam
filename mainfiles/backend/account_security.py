@@ -262,6 +262,11 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/(delete-account|change-password)$"),
     re.compile(r"^/security/runs/[^/]+/(downloads|screenshots)"
                r"(/|$)"),
+    # RAT judge: the browser spelling of the same screenshots
+    # (plus live/judge/barrier views) was open to every PAT
+    # scope while the paired floor refuses the whole run.
+    re.compile(r"^/security/runs/[^/]+/browser/"
+               r"(screenshots|live|judge|barrier)(/|$)"),
     # RAN-A: the paired-phone floor already refuses these
     # reads — egress/proof ledgers, chat-share privacy and
     # voice egress name hosts a leaked token must not take.
@@ -1146,7 +1151,10 @@ def clean_pasted_code(code: str) -> str:
         r"|security\s+pin|temporary\s+code"
         # RAS judge: one-time/two-factor password labels.
         r"|one[- ]time\s+password|two\s+factor\s+code"
-        r"|six\s+digit\s+code)"
+        r"|six\s+digit\s+code"
+        # RAT judge: bare authenticator / verification-pin
+        # labels copied from a note too.
+        r"|authenticator|verification\s+pin)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",
@@ -1185,6 +1193,11 @@ def clean_pasted_code(code: str) -> str:
                                # RAT-B: low-9 quote wrapping.
                                ("\u201e", "\u201c"),
                                ("\u201a", "\u2018"),
+                               # RAT judge: TeX and
+                               # low-open/high-close wraps.
+                               ("``", "''"),
+                               ("\u201e", "\u201d"),
+                               ("\u201a", "\u2019"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

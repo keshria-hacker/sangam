@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 421_463, source_gz  # RAT seam re-pin B+F merged (budget 455,000, headroom 33,537 B)
+    assert source_gz == 420_536, source_gz  # RAT judge re-pin, dropdown/run-log CSS deferred (budget 455,000, headroom 34,464 B)
     assert source_gz <= 455_000

@@ -483,6 +483,11 @@ const TRACKER_HOST_SUFFIXES = [
   'pushengage.com', 'webpushr.com', 'rudderstack.com',
   'ads.google.com', 'ads.bing.com',
   'events.data.microsoft.com',
+  // RAT judge: measurement/RUM tracker subresource hosts
+  // that still loaded (functional CRM/support widgets stay).
+  'bkrtx.com', 'permutive.com', 'nielsen.com', 'gfk.com',
+  'ipsos.com', 'kantar.com', 'newrelic.com',
+  'datadoghq.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

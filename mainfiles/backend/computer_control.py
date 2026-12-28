@@ -1099,6 +1099,16 @@ _FLOOR_PHRASES = (
     ("publish", "file tax"), ("publish", "amend return"),
     ("spend", "place wager"), ("spend", "convert ira"),
     ("spend", "extend disk"),
+    # RAT judge: the browser/dynamic floor in label spelling.
+    ("publish", "certify election"),
+    ("delete", "launch missile"),
+    ("publish", "register voter"),
+    ("publish", "plead guilty"),
+    ("publish", "enlist soldier"),
+    ("spend", "cancel card"),
+    ("publish", "retract article"),
+    ("publish", "livestream event"),
+    ("publish", "encrypt drive"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -1153,7 +1163,9 @@ def _label_floor(label: Any) -> str | None:
                               "report",
                               # RAR-A: Offer letter template /
                               # Staking rewards read.
-                              "template", "rewards"} \
+                              "template", "rewards",
+                       # RAT judge: Order tracking reads.
+                       "tracking"} \
             and not (_raw[-1] == "book" and len(_raw) < 2) \
             and _raw[0] in {"payment", "order", "book",
                             "booking", "refund", "billing",
@@ -1570,7 +1582,14 @@ _SHELL_APPS = frozenset({
     "netcat", "socat", "ghidra", "idapro", "x64dbg",
     "impacket", "crackmapexec", "netexec", "responder",
     "evilwinrm", "chisel", "ligolo", "ligolong",
-    "frida", "dnspy", "ilspy", "procdump", "psexec"})
+    "frida", "dnspy", "ilspy", "procdump", "psexec",
+    # RAT judge: offensive recon/forensic/root/cheat hosts
+    # open like the above; ordinary file/backup apps stay.
+    "nikto", "maltego", "reconng", "theharvester", "amass",
+    "subfinder", "gobuster", "dirb", "feroxbuster", "nuclei",
+    "parrotos", "autopsy", "volatility", "ftkimager",
+    "encase", "cellebrite", "graykey", "magisk", "kingroot",
+    "artmoney", "gameguardian", "luckypatcher"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.

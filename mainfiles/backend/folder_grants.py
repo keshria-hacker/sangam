@@ -120,6 +120,14 @@ def clean_folder_path_input(raw: Any) -> str:
     # existing folder "not found". ZWJ/ZWNJ stay: they are
     # part of real emoji/script folder names.
     text = re.sub("[\ufeff\u200b\u2060\u00ad]", "", raw).strip()
+    # RAT judge: TeX ``value'' and low-open/high-close
+    # wraps are the low-9 paste shape too.
+    text = re.sub(r"^``(.+)''$", r"`\1`", text,
+                  flags=re.DOTALL)
+    text = re.sub(r"^\u201e(.+)\u201d$",
+                  "\u201c\\1\u201d", text, flags=re.DOTALL)
+    text = re.sub(r"^\u201a(.+)\u2019$",
+                  "\u2018\\1\u2019", text, flags=re.DOTALL)
     # RAN-B: a list line, a sentence ("Your folder is …") and an
     # env line ("FOLDER_PATH=…") copied from a note were "not
     # found" — only when a full path follows, so a relative name
@@ -234,6 +242,8 @@ def clean_folder_path_input(raw: Any) -> str:
         # a full path must still follow.
         r"|project\s+path|documents\s+folder|my\s+documents"
         r"|data\s+folder|local\s+folder|directory\s+path"
+        # RAT judge: "working folder:" label too.
+        r"|working\s+folder"
         r"|folder\s+location)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"

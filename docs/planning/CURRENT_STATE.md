@@ -1,5 +1,39 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AT INDEPENDENT JUDGE, local
+`rat/judge`, base merged seam `efcffe4bc`; no
+file/push/merge): stranger breaks fixed failing-first
+(test_rat_judge 7 failed-first then 7 passed; RAT A-F +
+fix28 + RAS judge 77 passed isolated, RAS/RAR/RAQ
+neighbours 135 passed) — dynamic/joined election/
+missile/embargo/medical/money family asks every time
+(order_tracking reads), shell chkconfig/update-rc.d/
+sfc/chkdsk/defrag/localectl/openssl-newkey/xattr asks
+(mount|grep, local rsync read), browser/computer
+labels + offensive recon/forensic/root/cheat refusal
+apps, MCP pan/refresh/secretcode/accesscode refused,
+IFSC-account display scrub, google-services/
+mongoshrc secret stores, Auto private-gpt known-free,
+PAT security-browser screenshots/live/judge/barrier
+refused like paired (findings/audit reads pinned);
+beginner TeX/low-open-high-close wraps + verification/
+forgot/reset-link, working-folder, authenticator/
+verification-pin labels; preview nested BBCode/wiki,
+private/secretcode/vault query secrets, sensitive-
+attribute hiding + religion/caste fill twins, tracker
+measurement/RUM hosts; studio downloads carry card
+title; life mon-fri/morning/every-week triggers, my/
+today briefing + send-chat/backup/dependency actions,
+meetings/alerts/notifications sections, born off,
+IST 9am=03:30 UTC, email never auto-sent; settings
+horoscope/aarti/bhajan/rar/7z/resign/transfer guides.
+First-load reclaimed: model-dropdown + RunLog CSS
+deferred to surfaces (eager hidden guard kept),
+421,463 -> 420,536/455,000 B gz (927 reclaimed, under
+the 421,262 RAS cap, 34,464 headroom, budget
+unchanged), pins + AGENTS re-pinned truthfully.
+Rejects/residuals in test docstring. Gate not passed,
+not perfect; Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AT lane A, local `rat/a`,
 base RAS seam `557d3361d`; no file/push/merge; owner
 approved reading blocked sangam-ral-a 2026-12-28, its 9

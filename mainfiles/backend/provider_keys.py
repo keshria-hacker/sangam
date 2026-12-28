@@ -126,6 +126,14 @@ def clean_pasted_api_key(raw: Any) -> str:
     wrong. Wrapping alone cleans to "" (refused as blank upstream).
     """
     text = _KEY_INVISIBLE.sub("", str(raw or "")).strip()
+    # RAT judge: TeX ``value'' and low-open/high-close
+    # wraps are the low-9 paste shape too.
+    text = re.sub(r"^``(.+)''$", r"`\1`", text,
+                  flags=re.DOTALL)
+    text = re.sub(r"^\u201e(.+)\u201d$",
+                  "\u201c\\1\u201d", text, flags=re.DOTALL)
+    text = re.sub(r"^\u201a(.+)\u2019$",
+                  "\u2018\\1\u2019", text, flags=re.DOTALL)
     # RAK-B: a YAML list line ("- api_key: …") and a sentence
     # label ("Your API key is …" / "Your secret key is: …")
     # saved the wrapping as part of the key. Only the known
