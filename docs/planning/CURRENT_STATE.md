@@ -13,6 +13,82 @@ Residuals: dynamic-name name-based + per-call approval;
 shell/code unconfined under Always stated; Windows/
 live/phone/laptop/CI owed; gate not passed, not perfect.
 
+Updated 2026-12-28 (Round AW lane A, local `raw/a`,
+base RAV seam `1039259a4`; no file/push/merge): fresh
+stranger variants fixed failing-first (test_raw_a 9
+failed-first then 9 passed; RAW+RAV/RAU/RAT/RAS A +
+RAV/RAU judge neighbours 58 passed isolated; wider
+RAF/RAI/RAJ/RAK A + mcp/auto neighbours 91 passed with
+3 pre-existing base failures: wget publish and
+authorized_keys readable supersede RAG/RAI pins) --
+dynamic/joined excommunicate/defrock/ordain/baptize/
+embalm/autopsy/circumcise/castrate/extubate/inoculate/
+dialyze/catheterize/cauterize/suture/assess-tax/
+subsidize/compensate/indemnify/cosign/pawn/auction/
+capitalize/amortize/excavate/dredge/pave/widen/annex/
+cede/demarcate/denaturalize/stay-execution/hang/flog/
+retrench/downsize/outsource/lockout/rusticate/debar/
+accredit/decommission/energize/isolate-circuit/dam/
+divert/drain/chlorinate/overclock/undervolt/root-phone/
+brick/defragment/deregister/charter/divert-flight/
+ground-fleet/refuel/deice/syndicate/censor/certify-film/
+relocate/rewild/reforest/deforest/fumigate/spray/
+consecrate/sign/draft/bench-player/mobilize/demobilize/
+occupy/liberate/blockade/sanction/boycott/besiege/shell/
+surrender/rescue/ransom/ratify/sign-treaty/enact/repeal/
+amend/dissolve/prorogue/impeach/recall-mayor/censure/
+rehabilitate/reintegrate family asks every time (noun
+views ordinary), shell btrfs-resize/cryptsetup-close/
+exportfs/route-flush/wlan-disconnect/hibernate-off/
+fsutil-set/cacls-grant/xcopy/podman-reset/cache-clean/
+atrm/fuser-kill/bootloader/time-set/filevault-off/
+apfs-delete/detach/sleep-0/trash/bleachbit and code
+rollback/storage-delete/blob-visibility/collection-add/
+firebase-ref/auth-revoke-claims-disable/browser-launch/
+page-type-goto/send-keys/DOM-attr-class/MediaRecorder
+spellings ask, browser/computer labels aligned, refusal
+PNB/Canara/IDBI/IndusInd/Bandhan/Equitas/Ujjivan/
+Fincare/NSE/BSE/CDSL/NSDL/KFintech/Tata-AIA/Niva-Bupa/
+Care-Health/KreditBee/MoneyTap/CASHe/Fibe/Jupiter/Fi/
+Niyo/Instamojo/Worldline/Easebuzz/mAadhaar/Protean/
+UTIITSL/PIA-full/Astrill/Vypr/IVPN/AirVPN/ZeroTier/
+Hamachi/OpenVPN/WireGuard/FreeOTP/andOTP/Raivo/
+Samsung-Pass/Trend-Micro/Carbon-Black/Cylance/FireEye/
+Palo-Alto/BeEF/Gophish/Evilginx/Modlishka/Proxyman apps
++ already-open windows (Tor Browser/Slice/Navi/Digit/
+Jupiter/travel/food ordinary), MCP aadhaar/pan-card/dl/
+vehicle-reg/rc/insurance/claim/loan/deposit/fd/ppf/
+pran/epf/cibil/mother-maiden/patient/lab/tax-return/gst/
+tan/cin/udyam/fssai/khata/mobile/whatsapp/nominee/
+beneficiary-account family/wallet/bitcoin/keystore
+query + RUSTDOCFLAGS/GOSUMDB/GOPRIVATE/LESSCLOSE/
+DOCKER_CONTEXT/TF-cache/OPENAI_API_BASE/HF-endpoint/
+cache/trusted-host/tool-home env refused and rc/claim/
+loan/fd/ppf/pran/pf/cibil/tax/gst/tan/cin/udyam/fssai/
+khata/survey/mobile/whatsapp/beneficiary/bitcoin/
+salary-slip/bank-statement/nominee/emergency-contact
+display scrubbed, paired/PAT settings door refuses
+promptAutocomplete/autoCopyResponse/renderUserMarkdown/
+insertFollowUpToInput flips, restore quarantines
+insert-follow-up + agentMaxSteps above default, secret
+stores (.1password/.keepassxc/Safari-cookies/NuGet/
+linode/supabase-token/turso/airbyte/railway/netlify-
+state/configstore/expo/eas/adbkey/mobileprovision/ssh/
+FileZilla/termius/fish/mongosh-history/viminfo/shada/
+VSCode-state/slack/discord/telegram/signal/element/
+evolution/kmail/akonadi/OBS/spotify/zoom/password-store/
+passage/signify/step) closed and adbkey.pub/terminal/
+editor configs readable, Auto comfy-ui/invoke-ai/sdnext/
+swarmui/kohya/ai-toolkit/onetrainer/parakeet/moonshine/
+kokoro/f5-tts/so-vits/ace-step/musicgen/OCR-doc engines/
+onnx-runtime/ncnn/mnn/tvm/executorch/litert/mlx-vlm
+known-free + html/xml/yaml/log documents, painting
+image, screen-recording vision need (json/markdown/code/
+table/email/note ordinary). No frontend change,
+first-load unchanged 419,865/455,000 B gz (35,135
+headroom, budget unchanged). Honest rejects in test
+docstring. Gate not passed, not perfect; Windows/live/
+phone/laptop owed.
 Updated 2026-12-28 (Round AV judge, local `rav/judge`,
 seam `5d74f910c`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_rav_judge 9
