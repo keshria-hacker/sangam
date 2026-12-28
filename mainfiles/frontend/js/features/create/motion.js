@@ -639,6 +639,10 @@ export async function renderMotionSection(bodyEl) {
     // reply folded edits made while the render started into
     // the rendered scene, so they were never named earlier.
     const submittedScene = sceneSnapshot();
+    // RAQ-D: the job title was read after the POST returned,
+    // so a title typed while it started named the download/
+    // chat for a scene it was not rendered from.
+    const submittedTitle = titleInput.value.trim();
     try {
       const created = await (await apiPost('/media-jobs', {
         kind: 'motion',
@@ -646,9 +650,9 @@ export async function renderMotionSection(bodyEl) {
         steps: validSteps,
         quality: qualitySelect.value,
         engine: 'auto',
-        title: titleInput.value.trim() || undefined,
+        title: submittedTitle || undefined,
       })).json();
-      const job = { id: created.id, status: created.status, title: titleInput.value.trim() };
+      const job = { id: created.id, status: created.status, title: submittedTitle };
       renderedScene = submittedScene;
       renderedJobId = job.id;
       history.unshift(job);

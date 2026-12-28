@@ -828,7 +828,12 @@ export async function renderDiagramsSection(bodyEl) {
         title: `Downloaded ${exportedName}`,
         message: staleParts.join(' ') || undefined });
     } catch (err) {
-      showToast({ type: 'error', title: `Standalone ${kind.toUpperCase()} export failed`, message: err?.message || String(err) });
+      // RAQ-D: name that nothing landed, like the client
+      // PNG/SVG exports beside this one.
+      const reason = err?.message || String(err);
+      showToast({ type: 'error', title: `Standalone ${kind.toUpperCase()} export failed`,
+        message: reason.includes('nothing was downloaded')
+          ? reason : `${reason} Nothing was downloaded.` });
     } finally { setOpBusy(false); }
   }
 

@@ -460,8 +460,14 @@ export async function renderDataSection(container) {
         stopPolling();
         runActive = false;
         syncRunEnabled();
+        // RAQ-D: edits while the run ran were named on
+        // download/insert, but this line said a plain
+        // "finished" over results for the earlier run.
         statusEl.textContent = run.status === 'done'
-          ? 'Analysis finished.' : `Analysis failed: ${run.error || 'Sangam did not say why. Try again.'}`;
+          ? (runStale()
+            ? 'Analysis finished. The results below are for the earlier run — your newer data or operations are not in them. Run the analysis again for the words now on screen.'
+            : 'Analysis finished.')
+          : `Analysis failed: ${run.error || 'Sangam did not say why. Try again.'}`;
       }
     } catch (err) {
       if (thisRun !== runId) return;

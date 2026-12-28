@@ -1052,8 +1052,13 @@ export async function renderResearchWorkspace(body) {
         cardStatus.textContent = 'Web search is not ready yet — check the search setup above, then approve.';
         return;
       }
-      const tooLong = rows.findIndex(({ text, comment }) =>
-        text.value.length > 500 || comment.value.length > 500);
+      // RAQ-D: rejecting was refused over a too-long edit,
+      // with words telling the person to shorten then approve.
+      // Only approving needs the length check.
+      const tooLong = decision === 'approve'
+        ? rows.findIndex(({ text, comment }) =>
+          text.value.length > 500 || comment.value.length > 500)
+        : -1;
       if (tooLong >= 0) {
         const row = rows[tooLong];
         cardStatus.textContent = `Search ${tooLong + 1} is too long — each search and note can be up to 500 characters. Shorten it, then approve. Nothing was searched yet.`;
