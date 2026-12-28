@@ -21,10 +21,23 @@ table spells paths.
 from __future__ import annotations
 
 import posixpath
+import re
 
 
 def normalize_http_path(path: str | None) -> str:
     raw = path or "/"
+    # RAV-A: unreserved percent-escapes (%2D hyphen, %5F
+    # underscore, %2E dot, alphanumerics) are the same
+    # character to a resolving router/proxy, so a guard
+    # reading them literally got the other spelling's
+    # decision. Reserved escapes (%2F) stay literal: they
+    # are one segment, not a separator.
+    raw = re.sub(
+        r"%([0-9A-Fa-f]{2})",
+        lambda m: chr(int(m.group(1), 16))
+        if chr(int(m.group(1), 16)).isalnum()
+        or chr(int(m.group(1), 16)) in "-._~"
+        else m.group(0), raw)
     if not raw.startswith("/"):
         raw = "/" + raw
     # posixpath.normpath resolves "." / ".." and collapses "//"

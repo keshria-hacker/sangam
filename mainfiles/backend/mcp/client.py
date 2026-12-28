@@ -204,7 +204,12 @@ _LABELLED_SECRET_RE = re.compile(
     # income labels rode whole beside upi id/routing
     # number/vehicle number/salary; guides stay readable.
     r"patient id|upi|routing|vehicle registration|"
-    r"income)"
+    # RAV-A: policy/demat/client-code/cif/folio/account-no/
+    # mpin/pnr/cheque/utr/abha/uan/ctc/emi/credit-limit
+    # labels rode whole; guides stay readable.
+    r"policy no|demat|client code|cif|folio|account no|"
+    r"mpin|pnr|cheque no|utr|abha|uan|ctc|emi|"
+    r"credit limit|income)"
     # RAT judge: "ifsc account <number>" (space separator,
     # like aadhaar/pan labels) ate only "account" and left
     # the number whole; other labels keep colon/is shape.
@@ -700,12 +705,19 @@ class MCPClient:
                         # package-index redirection plant code
                         # like GIT_CONFIG/PIP_INDEX_URL.
                         "GIT_DIR", "GIT_WORK_TREE",
-                        "UV_INDEX_URL", "UV_DEFAULT_INDEX"}
+                        "UV_INDEX_URL", "UV_DEFAULT_INDEX",
+                        # RAV-A: compiler/flags/terminal
+                        # pointers plant code like CC hijacks.
+                        "CC", "CXX", "LDFLAGS", "CPPFLAGS",
+                        "MAKEFLAGS", "TERMINAL"}
                     or k.upper().startswith("DYLD_")
                     or k.upper().startswith("LD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
-                    or k.upper().startswith("GIT_CONFIG"))
+                    or k.upper().startswith("GIT_CONFIG")
+                    # RAV-A: TF_VAR_* carries terraform
+                    # variables (often secrets) into the server.
+                    or k.upper().startswith("TF_VAR_"))
                     for k in env)
                 or not all(isinstance(k, str) and k
                            and "=" not in k
@@ -982,7 +994,18 @@ class MCPClient:
                         "aadhar", "pan_card", "set_cookie",
                         "hmac", "ifsc", "upi", "cc_number",
                         "visa_no", "licence_number",
-                        "birthdate", "wallet_address"} \
+                        "birthdate", "wallet_address",
+                        # RAV-A: identity/financial/travel
+                        # keys in their short spellings leak
+                        # like the long forms above.
+                        "epic_no", "dl_number", "vehicle_no",
+                        "policy_no", "customer_id", "cif_no",
+                        "folio_no", "pan_no", "gstin",
+                        "iban_no", "acct_no", "card_no",
+                        "cvv_no", "mpin", "pnr_no", "utr_no",
+                        "abha_no", "uan_no", "salary_account",
+                        "ctc_amount", "emi_amount",
+                        "credit_limit"} \
                     or any(k != "public_key" and k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",

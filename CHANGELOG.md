@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Round AV lane A (2026-12-28, local `rav/a`, base RAU
+  seam `48a5ad9d4`; no file/push/merge): fresh
+  controller/agent/browser/MCP/model/file stranger
+  variants fixed failing-first (test_rav_a 9 failed-first
+  then 9 passed; neighbours 40 + 48 passed isolated) --
+  dynamic/joined authority/medical/money/infra verbs ask
+  every time with browser/computer labels aligned, shell/
+  code delete/send/spend spellings ask, HDFC/BHIM/Keycloak/
+  VPN/proxy/scanner refusal apps + already-open ExpressVPN,
+  MCP identity/financial query + compiler/TF_VAR_ env
+  refused and display scrubbed, %2D-encoded paired/PAT
+  doors refused, restore clears engine base URLs, secret
+  stores closed / public keys readable, Auto TEI/infinity-
+  local/alpaca-cpp known-free + archive/database/folder
+  documents need. No frontend change, first-load unchanged
+  420,989/455,000 B gz. Gate not passed, not perfect.
+
 - Round AU seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + judge merged serially;
   owner target file at 5,100 commits, no package before):
