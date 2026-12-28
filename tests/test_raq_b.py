@@ -229,12 +229,12 @@ def test_settings_search_fresh_beginner_words():
 
 
 def test_caps_lock_hint_on_settings_password_boxes():
-    # Shared helper (2FA, notification secrets, email, …) and
-    # the profile change/delete boxes both say it plainly.
+    # Shared helper (2FA, notification secrets, email, …) says
+    # it plainly; RAT-B: the profile change/delete boxes use
+    # that same helper instead of a private copy.
     assert "Caps Lock is on" in TOGGLE_JS
     assert "getModifierState" in TOGGLE_JS
-    assert "Caps Lock is on" in PROFILE_JS
-    assert "getModifierState" in PROFILE_JS
+    assert "addPasswordShowHide" in PROFILE_JS
 
 
 def test_pending_draft_cap_keeps_newest():

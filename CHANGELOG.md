@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round AT lane B (2026-12-28, local `rat/b`, base RAS seam
+  `557d3361d`; no file/push/merge; formerly blocked
+  ral-b/rar-b beginner scope integrated fresh, owner
+  approved): low-9 quote wrapping + plain labels across
+  login/forgot/reset/setup/provider/gateway/folder/one-time/
+  pair surfaces with page mirrors (refusals still run on
+  cleaned values, relative folder never widened),
+  singleton-workspace draft cap keeps the newest typed draft,
+  settings eyesight/color blind/hinglish/male-female voice/
+  listen/talk plain words, change/delete password boxes on
+  the shared Show/Hide + Caps Lock helper, server username
+  refusal names 3-64 with clean-before-cap both ends.
+  test_rat_b 7 failed-first then passed; Chromium
+  desktop+390px PASS; first-load 421,262 -> 421,657/455,000
+  B gz (33,343 headroom). Gate not passed, not perfect.
 - Round AS seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + independent judge
   merged serially; evidence RAS A-F+judge+docs-drift

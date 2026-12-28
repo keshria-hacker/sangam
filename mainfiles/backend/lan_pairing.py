@@ -189,7 +189,8 @@ def clean_pair_code(presented: str | None) -> str:
     text = text.strip()
     # RAQ-B: "(123456)." / "[123456]," sentence wrapping.
     # RAS-B: wrapped-plus-sentence ('"123456".', "**123456**.").
-    text = re.sub(r"([\"\'`*)\]}〉】»›])[.,;]+$", r"\1", text)
+    text = re.sub(r"([\"\'`*)\]}〉】»›\u201c\u2018])[.,;]+$",
+                  r"\1", text)
     changed = True
     while changed and len(text) >= 2:
         changed = False
@@ -206,6 +207,9 @@ def clean_pair_code(presented: str | None) -> str:
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"),
                                ("\u2018", "\u2019"),
+                               # RAT-B: low-9 quote wrapping.
+                               ("\u201e", "\u201c"),
+                               ("\u201a", "\u2018"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) \
@@ -235,6 +239,10 @@ def clean_pair_code(presented: str | None) -> str:
         # RAS judge: connect/link phone labels.
         r"|connect\s+phone|link\s+phone"
         r"|mobile\s+pairing\s+code"
+        # RAT-B: pairing/phone pin, link/mobile/connect-phone
+        # code labels copied from a note too.
+        r"|pairing\s+pin|phone\s+pin|link\s+code"
+        r"|mobile\s+code|connect\s+phone\s+code"
         # RAQ judge: sms/email/login/sign-in code labels.
         r"|sms\s+code|email\s+code|login\s+code"
         r"|sign-?in\s+code"

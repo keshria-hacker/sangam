@@ -13,6 +13,7 @@ import { getChats, getModels } from '../../core/state.js';
 import { getProviderInfo } from '../models/models.js';
 import { getApiBaseUrl } from '../../shared/http.js';
 import { hasSavedDraftsForLogout } from '../chat/draft_recovery.js';
+import { addPasswordShowHide } from '../../shared/password_toggle.js';
 
 
 function markInvalid(field) {
@@ -101,45 +102,12 @@ export async function renderProfileSection(container, preserved = null) {
     <p class="settings-note" data-delete-account-status role="status"></p>
     <div class="sp-form-actions"><button type="button" class="btn-danger" data-delete-account disabled>Delete my account permanently</button></div>
 `;
-  // RAD-B: Show/Hide on every password box here too (sign-in got
-  // it in RAC-B; changing/deleting stayed blind typing, twice).
-  container.querySelectorAll('input[type="password"]').forEach((input) => {
-    const wrap = document.createElement('span');
-    wrap.className = 'auth-pw-wrap';
-    input.replaceWith(wrap);
-    wrap.append(input);
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'auth-pw-toggle';
-    btn.textContent = 'Show';
-    btn.setAttribute('aria-label', 'Show password');
-    btn.setAttribute('aria-pressed', 'false');
-    btn.addEventListener('click', () => {
-      const show = input.type === 'password';
-      input.type = show ? 'text' : 'password';
-      btn.textContent = show ? 'Hide' : 'Show';
-      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
-      btn.setAttribute('aria-pressed', String(show));
-      input.focus({ preventScroll: true });
-    });
-    wrap.append(btn);
-    // RAQ-B: Caps Lock hint here too (sign-in got it in
-    // RAF-B) — changing/deleting typed capitals silently.
-    const capsNote = document.createElement('p');
-    capsNote.className = 'auth-note hidden';
-    capsNote.setAttribute('role', 'status');
-    capsNote.textContent = 'Caps Lock is on — letters you type '
-      + 'will be capitals, so the password may not match.';
-    wrap.after(capsNote);
-    const paintCaps = (event) => {
-      const on = Boolean(event.getModifierState?.('CapsLock'));
-      capsNote.classList.toggle('hidden', !on);
-    };
-    input.addEventListener('keydown', paintCaps);
-    input.addEventListener('keyup', paintCaps);
-    input.addEventListener('blur',
-      () => capsNote.classList.add('hidden'));
-  });
+  // RAD-B/RAQ-B: Show/Hide + Caps Lock on every password box
+  // here too (sign-in got it first; changing/deleting stayed
+  // blind typing). RAT-B: the shared helper, not a private
+  // copy that can drift from every other secret box.
+  container.querySelectorAll('input[type="password"]')
+    .forEach((input) => addPasswordShowHide(input));
   // Avatar upload/remove re-renders this section; carry unsaved
   // name/avatar/bio edits across so they are not silently lost.
   const preserveProfileEdits = () => ({

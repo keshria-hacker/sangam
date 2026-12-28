@@ -601,6 +601,8 @@ def clean_username_paste(value: str) -> str:
     if len(text) >= 2 and (text[0], text[-1]) in (
             ("(", ")"), ("[", "]"), ("{", "}"), ("<", ">"),
             ("«", "»"), ("‹", "›"), ("\u201c", "\u201d"),
+            # RAT-B: low-9 quotes from a European document.
+            ("\u201e", "\u201c"), ("\u201a", "\u2018"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
     text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
@@ -615,7 +617,9 @@ def clean_username_paste(value: str) -> str:
     text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                   r"\1 ", text, flags=re.DOTALL)
     # RAP-B: "Sign in as beginner" from a note is a label too.
-    text = re.sub(r"^(?:sign(?:ed)?\s+in|log(?:ged)?\s+in|login)"
+    text = re.sub(r"^(?:sign(?:ed)?\s+in|log(?:ged)?\s+in|login"
+                  # RAT-B: "registered as …" is the same label.
+                  r"|registered)"
                   r"\s+as\s+", "",
                   text, flags=re.IGNORECASE)
     text = re.sub(
@@ -629,6 +633,8 @@ def clean_username_paste(value: str) -> str:
         # RAS-B: "email/username:" / "email or username:" too.
         r"|email\s*/\s*username|username\s*/\s*email"
         r"|email\s+or\s+username"
+        # RAT-B: "screen name:" / "display name:" labels too.
+        r"|screen\s+name|display\s+name"
         r"|name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
@@ -649,6 +655,8 @@ def clean_username_paste(value: str) -> str:
              "(": ")", "[": "]", "{": "}", "<": ">",
              # RAO-B: guillemet / CJK bracket wrapping.
              "«": "»", "【": "】", "‹": "›",  # RAS-B
+             # RAT-B: low-9 quote wrapping.
+             "\u201e": "\u201c", "\u201a": "\u2018",
              # RAR judge: ~name~ wrapping (tilde is not a
              # username character; _name_ stays a real name).
              "~": "~",
@@ -692,7 +700,10 @@ class AuthCredentialsIn(BaseModel):
     # RAP-B: the raw cap must leave room for the paste label
     # ("| Username | … |") — the validator below still holds
     # the cleaned name to 64; a raw 64 refused it first.
-    username: str = Field(min_length=3, max_length=256)
+    # RAT-B: no raw min_length — it refused "ab" in validation
+    # words before the plain 3-64 message below could run
+    # (clean-before-cap, both ends).
+    username: str = Field(max_length=256)
 
     @field_validator("username")
     @classmethod
@@ -704,9 +715,12 @@ class AuthCredentialsIn(BaseModel):
         if not 3 <= len(value) <= 64 or not all(
                 c.isascii() and (c.isalnum() or c in "_.-")
                 for c in value):
+            # RAT-B: name the length too — the page says 3-64,
+            # the server refusal read as a charset problem.
             raise ValueError(
-                "Username can use only letters, numbers, dots, "
-                "hyphens and underscores. No spaces or @ signs.")
+                "Username needs 3-64 characters: letters, "
+                "numbers, dots, hyphens and underscores only. "
+                "No spaces or @ signs.")
         return value
     password: str = Field(min_length=10, max_length=256)
     # P7-2: authenticator (TOTP) or recovery code, required at login

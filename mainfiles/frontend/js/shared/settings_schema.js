@@ -662,7 +662,9 @@ const SEARCH_SYNONYMS = {
   bigger: ['font', 'size', 'scale'], smaller: ['font', 'size', 'scale'],
   wifi: ['lan', 'wi-fi'], phone: ['pairing', 'lan'],
   sound: ['notification'], speak: ['voice', 'speak'],
-  colour: ['color', 'accent', 'theme'], color: ['accent', 'theme'],
+  colour: ['color', 'accent', 'theme'],
+  // RAT-B: American "color blind" dead-ended (colour worked).
+  color: ['colour', 'accent', 'theme'],
   picture: ['background', 'artwork', 'avatar'],
   photo: ['avatar', 'background'], name: ['display', 'profile'],
   speed: ['voice', 'latency'], cost: ['budget', 'usage'],
@@ -736,6 +738,14 @@ const SEARCH_SYNONYMS = {
   // RAS-B: "chain of thought"/"thoughts" dead-ended beside
   // Show thinking (reasoning already landed there).
   thought: ['thinking'], chain: ['thinking'],
+  // RAT-B: plain words measured dead beside existing rows —
+  // eyesight is font size/accessibility, hinglish is the
+  // language rows, male/female voice is the Voice picker,
+  // listen/talk are the voice rows.
+  eyesight: ['font', 'size', 'accessibility'],
+  hinglish: ['language'],
+  male: ['voice'], female: ['voice'],
+  listen: ['voice', 'aloud'], talk: ['voice', 'dictated'],
 };
 
 export function searchSettings(query) {

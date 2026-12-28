@@ -1117,7 +1117,8 @@ def clean_pasted_code(code: str) -> str:
         # sentence comma glued on are paste shape too.
         # RAP-B: "Enter (this) code …", semicolon/arrow
         # labels and pair-grouped digits ("12 34 56").
-        r"\s*(?:(?:your|my|enter(?:\s+this)?)\s+)?"
+        # RAT-B: "enter the code:" likewise.
+        r"\s*(?:(?:your|my|enter(?:\s+(?:this|the))?)\s+)?"
         r"(?:verification\s+code|code|otp"
         # RAQ-B: "verification:"/"security code:"/"totp:"/
         # "2fa code:" labels copied from a note too.
@@ -1129,6 +1130,10 @@ def clean_pasted_code(code: str) -> str:
         # RAS-B: authenticator/confirmation/app code labels.
         r"|authenticator\s+code|confirmation\s+code"
         r"|verify\s+code|app\s+code|6\s+digit\s+code"
+        # RAT-B: google-authenticator/auth-app/security-pin/
+        # temporary labels copied from a note too.
+        r"|google\s+authenticator\s+code|auth\s+app\s+code"
+        r"|security\s+pin|temporary\s+code"
         # RAS judge: one-time/two-factor password labels.
         r"|one[- ]time\s+password|two\s+factor\s+code"
         r"|six\s+digit\s+code)"
@@ -1150,7 +1155,8 @@ def clean_pasted_code(code: str) -> str:
     text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
     # RAQ-B: "(123456)." / "[123456]," sentence wrapping.
     # RAS-B: wrapped-plus-sentence ('"123456".', "**123456**.").
-    text = re.sub(r"([\"\'`*)\]}〉】»›])[.,;]+$", r"\1", text)
+    text = re.sub(r"([\"\'`*)\]}〉】»›\u201c\u2018])[.,;]+$",
+                  r"\1", text)
     changed = True
     while changed and len(text) >= 2:
         changed = False
@@ -1166,6 +1172,9 @@ def clean_pasted_code(code: str) -> str:
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"),
                                ("\u2018", "\u2019"),
+                               # RAT-B: low-9 quote wrapping.
+                               ("\u201e", "\u201c"),
+                               ("\u201a", "\u2018"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

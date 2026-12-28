@@ -72,6 +72,8 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     "(": ")", "[": "]", "*": "*",
                     # RAO-B: guillemet / CJK bracket wrapping.
                     "«": "»", "【": "】", "‹": "›",  # RAS-B
+                    # RAT-B: low-9 quote wrapping.
+                    "\u201e": "\u201c", "\u201a": "\u2018",
                     "~": "~",  # RAS judge: ~key~ wrapping
                     # RAQ-B: CJK corner brackets.
                     "「": "」", "『": "』", "〈": "〉",
@@ -153,8 +155,10 @@ def clean_pasted_api_key(raw: Any) -> str:
         # are the same known label shapes; arbitrary sentences
         # are still never mined.
         # RAP-B: "Paste/Use this key: …", semicolon/arrow labels.
-        r"^(?:(?:your|my)\s+|(?:paste|use)\s+this\s+)?"
-        r"(?:api\s+key|secret\s+key|access\s+key"
+        # RAT-B: "paste your api key:" / "api secret:" too.
+        r"^(?:(?:your|my)\s+|(?:paste|use)\s+this\s+"
+        r"|(?:paste|enter)\s+your\s+)?"
+        r"(?:api\s+key|api\s+secret|secret\s+key|access\s+key"
         # RAQ-B: "OpenAI key:"/"provider key:"/"auth token is"
         # labels copied from a note are the same shape.
         r"|access\s+token|auth\s+token|api\s+token|[a-z]+\s+api\s+key"
