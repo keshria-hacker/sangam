@@ -40,8 +40,10 @@ def test_motion_video_downloads_guarded():
     assert ".mp4" in result
     assert "wireGuardedDownloadLinks(container" in result
     assert "Download failed" in result
-    # The scene title reaches the filename.
-    assert "renderResult(resultBox, result, job.title" in motion
+    # The scene title reaches the filename (RAT-D: captured at
+    # pick time as pickedTitle, before the fetch).
+    assert "const pickedTitle = job.title" in motion
+    assert "renderResult(resultBox, result, pickedTitle" in motion
 
 
 def test_writing_polish_words_ask_before_leaving_not_stored():

@@ -362,7 +362,10 @@ def test_shell_code_fresh_spellings_ask():
             "navigator.usb.requestDevice(opts)",
             "navigator.serial.requestPort()",
             "navigator.hid.requestDevice(opts)",
-            "document.execCommand('paste')"):
+            "document.execCommand('paste')",
+            # RAT-A re-pin: RAS judge made urlopen ask
+            # (egress); the read pin below was stale.
+            "urllib.request.urlopen(req)"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) in (
                 "send", "publish", "delete"), code
@@ -377,8 +380,7 @@ def test_shell_code_fresh_spellings_ask():
                  "postMessage(data, '*')", "caches.op" + "en('v1')",
                  "document.requestFullscreen()",
                  "navigator.vibrate(200)", "window.print()",
-                 "httpx.get(url)", "json.load(op" + "en(p))",
-                 "urllib.request.urlopen(req)"):
+                 "httpx.get(url)", "json.load(op" + "en(p))"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) is None, code
 

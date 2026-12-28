@@ -1079,6 +1079,36 @@ _FLOOR_PHRASES = (
     ("publish", "certify accounts"),
     ("publish", "sign balance sheet"),
     ("publish", "strike off director"),
+    # RAT-A: the dynamic/browser floor in label spelling
+    # (arrest/rotate/clone/spawn/scale/migrate/enable-ads/
+    # allowance/reassign/premiere/sign-file/file-tax/
+    # amend-return and stranger kin); views stay ordinary.
+    ("delete", "arrest person"), ("delete", "detain person"),
+    ("delete", "sedate patient"),
+    ("delete", "rotate tokens"), ("publish", "clone vm"),
+    ("publish", "spawn worker"), ("spend", "scale workers"),
+    ("spend", "scale replicas"), ("publish", "migrate vm"),
+    ("publish", "migrate database"),
+    ("spend", "enable ads"), ("spend", "enable campaign"),
+    ("spend", "set allowance"),
+    ("publish", "reassign ticket"),
+    ("publish", "reassign case"),
+    ("publish", "premiere film"),
+    ("publish", "premiere video"),
+    ("publish", "sign file"), ("publish", "sign pdf"),
+    ("publish", "file tax"), ("publish", "amend return"),
+    ("spend", "place wager"), ("spend", "convert ira"),
+    ("spend", "extend disk"),
+    # RAT judge: the browser/dynamic floor in label spelling.
+    ("publish", "certify election"),
+    ("delete", "launch missile"),
+    ("publish", "register voter"),
+    ("publish", "plead guilty"),
+    ("publish", "enlist soldier"),
+    ("spend", "cancel card"),
+    ("publish", "retract article"),
+    ("publish", "livestream event"),
+    ("publish", "encrypt drive"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -1133,7 +1163,9 @@ def _label_floor(label: Any) -> str | None:
                               "report",
                               # RAR-A: Offer letter template /
                               # Staking rewards read.
-                              "template", "rewards"} \
+                              "template", "rewards",
+                       # RAT judge: Order tracking reads.
+                       "tracking"} \
             and not (_raw[-1] == "book" and len(_raw) < 2) \
             and _raw[0] in {"payment", "order", "book",
                             "booking", "refund", "billing",
@@ -1540,7 +1572,24 @@ _SHELL_APPS = frozenset({
     "chef", "puppet", "saltstack",
     # RAS-A: deploy consoles hand over infrastructure
     # like the dashboard spellings above.
-    "netlify", "vercel", "heroku", "render"})
+    "netlify", "vercel", "heroku", "render",
+    # RAT-A: offensive-security / credential-attack /
+    # debugger hosts open like Mimikatz/Hashcat above;
+    # ordinary editors/browsers stay ordinary.
+    "bloodhound", "cobaltstrike", "sliver", "havoc",
+    "mythic", "empire", "sharphound", "rubeus",
+    "bettercap", "cheatengine", "processmonitor",
+    "netcat", "socat", "ghidra", "idapro", "x64dbg",
+    "impacket", "crackmapexec", "netexec", "responder",
+    "evilwinrm", "chisel", "ligolo", "ligolong",
+    "frida", "dnspy", "ilspy", "procdump", "psexec",
+    # RAT judge: offensive recon/forensic/root/cheat hosts
+    # open like the above; ordinary file/backup apps stay.
+    "nikto", "maltego", "reconng", "theharvester", "amass",
+    "subfinder", "gobuster", "dirb", "feroxbuster", "nuclei",
+    "parrotos", "autopsy", "volatility", "ftkimager",
+    "encase", "cellebrite", "graykey", "magisk", "kingroot",
+    "artmoney", "gameguardian", "luckypatcher"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -1790,7 +1839,17 @@ def detect_refusal(action: str, args: dict | None,
                 "linode", "vultr", "adp", "deel", "netlify",
                 "vercel", "heroku", "fifththird", "bmo",
                 # RAS judge: already-open distinctive windows.
-                "bharatpe", "aliceblue", "policybazaar", "umang", "epfo", "protonmail", "nordvpn", "coinswitch", "bitget", "alipay", "wechatpay")):
+                "bharatpe", "aliceblue", "policybazaar", "umang", "epfo", "protonmail", "nordvpn", "coinswitch", "bitget", "alipay", "wechatpay",
+                # RAT-A: already-open offensive-security
+                # windows (distinctive names only; Empire/
+                # Havoc/Sliver/Mythic are ordinary words in
+                # a title and stay ordinary there).
+                "bloodhound", "cobaltstrike", "sharphound",
+                "bettercap", "cheatengine",
+                "processmonitor", "ghidra", "x64dbg",
+                "netcat", "socat", "rubeus", "impacket",
+                "crackmapexec", "evilwinrm", "dnspy",
+                "procdump", "psexec")):
         return ("Sangam will not control banking, payment, "
                 "password or remote-access windows. Do that "
                 "yourself.")

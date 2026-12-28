@@ -586,6 +586,16 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # RAS judge: medication/pregnancy/bankruptcy fields
     # showed their values.
     "medication", "pregnancy", "bankruptcy",
+    # RAT-C: financial/health/legal/family fields showed
+    # their values (segment match keeps destination/coupon/
+    # phone-number readable).
+    "ctc", "emi", "itr", "esic", "gratuity", "pension",
+    "retirement", "inheritance", "khasra", "gps", "savings",
+    "investments", "fertility", "addiction", "rehab",
+    "divorce", "custody", "alimony", "dna", "genetic",
+    "retina", "pf",
+    # RAT judge: religion/caste fields showed their values.
+    "religion", "caste",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -616,6 +626,9 @@ def _is_credential_field(*labels: str) -> bool:
         # RAS-C: a postal pin-code/pincode is not a PIN.
         if segments in (["pin", "code"], ["pincode"]):
             continue
+        # RAT-C: form16 loses its digits to the strip above.
+        if re.sub(r"[^a-z0-9]", "", label.lower()) == "form16":
+            return True
         if any(segment in _CREDENTIAL_SEGMENTS
                for segment in segments):
             return True
@@ -805,12 +818,39 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"criminal", "history"} <= set(segments)
                 or {"member", "id"} <= set(segments)
                 or {"employee", "id"} <= set(segments)
-                or {"patient", "id"} <= set(segments)):
+                or {"patient", "id"} <= set(segments)
+                # RAT-C: pair-shaped family/financial/legal
+                # fields whose halves are ordinary alone.
+                or {"property", "deed"} <= set(segments)
+                or {"land", "record"} <= set(segments)
+                or {"guardian", "name"} <= set(segments)
+                or {"child", "name"} <= set(segments)
+                or {"school", "name"} <= set(segments)
+                or {"roll", "number"} <= set(segments)
+                or {"admission", "number"} <= set(segments)
+                or {"badge", "number"} <= set(segments)
+                or {"home", "location"} <= set(segments)
+                or {"work", "location"} <= set(segments)
+                or {"mutual", "funds"} <= set(segments)
+                or {"crypto", "wallet"} <= set(segments)
+                or {"therapy", "notes"} <= set(segments)
+                or {"sexual", "health"} <= set(segments)
+                or {"child", "support"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
             return True
     return False
+
+
+_CLICK_LABEL_FIELDS = (
+    "name", "text", "aria-label", "aria_label", "ariaLabel",
+    "label", "title", "alt", "value",
+    # RAT-C: the same label in its other spellings.
+    "data-label", "data_label", "placeholder", "innerText",
+    "inner_text", "textContent", "text_content", "content",
+    "caption", "tooltip", "description", "accessibleName",
+    "accessible_name")
 
 
 def consequential_action(action: dict) -> dict | None:
@@ -849,9 +889,10 @@ def consequential_action(action: dict) -> dict | None:
         # ("Delete account" beside #x7) is judged by that
         # label too, like the a11y name below. RAS-C: the
         # aria-label/label/title/alt/value spellings too.
-        for label_field in ("name", "text", "aria-label",
-                            "aria_label", "label", "title",
-                            "alt", "value"):
+        # RAT-C: ariaLabel/data-label/placeholder/innerText/
+        # textContent/content/caption/tooltip/description/
+        # accessibleName spellings label the click too.
+        for label_field in _CLICK_LABEL_FIELDS:
             label_value = str(action.get(label_field) or "")
             if label_value:
                 lowered_label = label_value.lower()
@@ -885,9 +926,11 @@ def consequential_action(action: dict) -> dict | None:
         label = unicodedata.normalize(
             "NFKC", selector + " " + str(
                 (a11y or {}).get("name") or "") + " " + " ".join(
-                str(action.get(field) or "") for field in (
-                    "name", "text", "aria-label", "aria_label",
-                    "label", "title", "alt", "value")))
+                str(action.get(field) or "")
+                for field in _CLICK_LABEL_FIELDS)
+                # RAT-C: an href naming the effect
+                # (/delete-account) is judged by its tokens.
+                + " " + str(action.get("href") or ""))
         label = re.sub(r"[\u200b-\u200d\ufeff\u00ad]", "", label)
         spaced = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", label)
         raw_tokens = [t for t in re.split(
@@ -961,7 +1004,9 @@ def consequential_action(action: dict) -> dict | None:
                        "report",
                        # RAR-A: Offer letter template /
                        # Staking rewards read.
-                       "template", "rewards"}
+                       "template", "rewards",
+                       # RAT judge: Order tracking reads.
+                       "tracking"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -2151,7 +2196,47 @@ def consequential_action(action: dict) -> dict | None:
                 ({"certify", "accounts"}, "form"),
                 ({"sign", "balance", "sheet"}, "form"),
                 ({"strike", "off", "director"}, "form"),
-                ({"issue", "fitness", "certificate"}, "form")):
+                ({"issue", "fitness", "certificate"}, "form"),
+                # RAT-A: the dynamic floor in button spelling
+                # (arrest/rotate/clone/spawn/scale/migrate/
+                # enable-ads/allowance/reassign/premiere/
+                # sign-file/amend-return and stranger kin);
+                # noun views above stay ordinary.
+                ({"arrest", "person"}, "form"),
+                ({"detain", "person"}, "form"),
+                ({"sedate", "patient"}, "form"),
+                ({"rotate", "tokens"}, "form"),
+                ({"clone", "vm"}, "form"),
+                ({"spawn", "worker"}, "form"),
+                ({"scale", "workers"}, "purchase"),
+                ({"scale", "replicas"}, "purchase"),
+                ({"migrate", "vm"}, "form"),
+                ({"migrate", "database"}, "form"),
+                ({"enable", "ads"}, "purchase"),
+                ({"enable", "campaign"}, "purchase"),
+                ({"set", "allowance"}, "purchase"),
+                ({"reassign", "ticket"}, "form"),
+                ({"reassign", "case"}, "form"),
+                ({"premiere", "film"}, "form"),
+                ({"premiere", "video"}, "form"),
+                ({"sign", "file"}, "form"),
+                ({"sign", "pdf"}, "form"),
+                ({"amend", "return"}, "form"),
+                ({"place", "wager"}, "purchase"),
+                ({"convert", "ira"}, "purchase"),
+                ({"extend", "disk"}, "purchase"),
+                # RAT judge: election/missile/voter/guilty/
+                # enlist/card/retract/livestream/encrypt
+                # labels review like the dynamic floor.
+                ({"certify", "election"}, "form"),
+                ({"launch", "missile"}, "form"),
+                ({"register", "voter"}, "form"),
+                ({"plead", "guilty"}, "form"),
+                ({"enlist", "soldier"}, "form"),
+                ({"cancel", "card"}, "purchase"),
+                ({"retract", "article"}, "form"),
+                ({"livestream", "event"}, "form"),
+                ({"encrypt", "drive"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,
@@ -2243,9 +2328,12 @@ def build_fill_plan(actions: list[dict]) -> dict:
                 action.get("a11y"), dict) else {}
             # RAR-C: the action's own name is a field label
             # too ("Password" beside an opaque selector).
+            # RAT-C: label/placeholder/ariaLabel/title name
+            # the field like name/a11y do.
             redacted = _is_credential_field(
                 selector, str(a11y.get("name") or ""),
-                str(action.get("name") or ""))
+                *(str(action.get(field) or "")
+                  for field in _CLICK_LABEL_FIELDS))
             secret = action.get("secret")
             fill: dict = {"selector": selector or None,
                           "value": None if redacted else action.get("text"),

@@ -479,6 +479,18 @@ export async function renderStudioSection(container) {
         // reader. Show the result like the main gallery does.
         const r = j.result || {};
         const name = escapeHtml(j.title || kindLabel(j.kind));
+        // RAT judge: downloads carried no filename and landed
+        // under the server path name (media gallery RAT-D twin);
+        // carry the card's own title, own letters kept.
+        const downloadName = (url, suffix = '') => {
+          const base = String(j.title || kindLabel(j.kind)).trim()
+            .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+            .replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '')
+            || 'media-result';
+          const ext = String(url || '').split(/[?#]/)[0]
+            .match(/\.([A-Za-z0-9]{2,5})$/)?.[1];
+          return `${base}${suffix}${ext ? `.${ext}` : ''}`;
+        };
         let resultHtml = '';
         if (j.status === 'succeeded' && r.text) {
           // RAE-D: a long result showed only its first part
@@ -497,12 +509,12 @@ export async function renderStudioSection(container) {
             : mime.startsWith('image/')
               ? `<img src="${escapeHtml(r.url)}" alt="Picture result: ${name}" class="media-result-img">`
               : `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}" aria-label="Sound result: ${name}"></audio>`;
-          resultHtml += `<br><a class="media-download-link" href="${escapeHtml(r.url)}" download aria-label="Download result: ${name}">Download result</a>`;
+          resultHtml += `<br><a class="media-download-link" href="${escapeHtml(r.url)}" download="${escapeHtml(downloadName(r.url))}" aria-label="Download result: ${name}">Download result</a>`;
         }
         if (j.status === 'succeeded' && !r.url && Array.isArray(r.images)) {
           resultHtml += r.images.map((im, index) => im?.url
             ? `<img src="${escapeHtml(im.url)}" alt="Generated picture ${index + 1}: ${name}" class="media-result-img">`
-              + `<br><a class="media-download-link" href="${escapeHtml(im.url)}" download aria-label="Download picture ${index + 1}: ${name}">Download picture</a>`
+              + `<br><a class="media-download-link" href="${escapeHtml(im.url)}" download="${escapeHtml(downloadName(im.url, `-${index + 1}`))}" aria-label="Download picture ${index + 1}: ${name}">Download picture</a>`
             : '<p class="settings-hint">One picture could not be shown — it has no file here. Try again.</p>').join('');
         }
         if (j.status === 'succeeded' && !resultHtml) {

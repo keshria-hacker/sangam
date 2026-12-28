@@ -1,5 +1,124 @@
 # Sangam changelog
 
+- Round AT seam (2026-12-28, local only, no
+  file/push/merge): lanes A-F + judge merged serially,
+  owner-approved blocked scopes integrated fresh,
+  fix28 PAT pin truthful, browser-caught model-dropdown
+  mobile overflow fixed (100vw-32px). Evidence: RAT
+  A-F+judge+fix28+docs-drift+fix17 77 passed isolated,
+  browser release EXIT 0 562 PASS, PoC PASS no new HIGH
+  (75 files, 1 baseline), secret grep 0, first-load
+  420,573/455,000 B gz (34,427 headroom). Gate not
+  passed, not perfect.
+- Round AT INDEPENDENT JUDGE (2026-12-28, local
+  `rat/judge`, base merged seam `efcffe4bc`; no
+  file/push/merge): stranger breaks fixed failing-first
+  (test_rat_judge 7 failed-first then 7 passed; RAT A-F
+  + fix28 + RAS judge 77 passed isolated, RAS/RAR/RAQ
+  neighbours 135 passed) — consequential floors/labels/
+  refusal apps, shell spellings, MCP/secret/Auto, PAT
+  security-browser doors, beginner wraps/labels,
+  defensive preview/hiding/trackers, studio download
+  names, life plain spellings born-off IST 9am=03:30
+  UTC never-auto-send, settings guides. First-load
+  421,463 -> 420,536/455,000 B gz (model-dropdown +
+  RunLog CSS deferred, eager hidden guard; under the
+  421,262 RAS cap, budget unchanged). Gate not passed,
+  not perfect.
+- Round AT lane A (2026-12-28, local `rat/a`, base
+  RAS seam `557d3361d`; no file/push/merge; owner
+  approved reading blocked sangam-ral-a, 9 staged groups
+  re-probed, still-real subset + fresh variants fixed
+  failing-first, test_rat_a 9 failed-first then 9
+  passed; RAS A/judge + RAR A neighbours 34 passed
+  incl. rat isolated): dynamic/joined consequential
+  family, shell/code spellings, browser/computer
+  labels, refusal apps/windows, MCP junk/env/scrub
+  (public_key allowed again), paired/PAT doors, secret
+  stores, Auto local engines/needs; test_fix28 PAT
+  same-value browserVoiceOutput pin fixed truthfully
+  (change either way still 403); RAR urlopen re-pinned.
+  No frontend change. Gate not passed, not perfect.
+- Round AT lane B (2026-12-28, local `rat/b`, base RAS seam
+  `557d3361d`; no file/push/merge; formerly blocked
+  ral-b/rar-b beginner scope integrated fresh, owner
+  approved): low-9 quote wrapping + plain labels across
+  login/forgot/reset/setup/provider/gateway/folder/one-time/
+  pair surfaces with page mirrors (refusals still run on
+  cleaned values, relative folder never widened),
+  singleton-workspace draft cap keeps the newest typed draft,
+  settings eyesight/color blind/hinglish/male-female voice/
+  listen/talk plain words, change/delete password boxes on
+  the shared Show/Hide + Caps Lock helper, server username
+  refusal names 3-64 with clean-before-cap both ends.
+  test_rat_b 7 failed-first then passed; Chromium
+  desktop+390px PASS; first-load 421,262 -> 421,657/455,000
+  B gz (33,343 headroom). Gate not passed, not perfect.
+- Round AT lane C (2026-12-28, local `rat/c`, base RAS
+  seam `557d3361d`; no file/push/merge; formerly blocked
+  raj-c/ram-c defensive scopes integrated fresh, owner
+  approved; defensive only): fresh stranger variants fixed
+  failing-first (test_rat_c 10 failed-first then 12 passed;
+  + RAS-C/RAR-C/RAQ-C/RAP-C/RAS-judge neighbours 69 passed
+  isolated; 2 stale RAQ-C device_id/#ip-address readable
+  pins retired truthfully) — preview wraps/HTML-attr/
+  BBCode/LaTeX/RST/UNC/urn recipients and query secrets,
+  financial/health/legal/family hiding (fill twins,
+  phone/email/coupon readable), robots group-token/comment
+  delays, fix-verify editor/placeholder honesty, paired
+  status-probe doors, tracker hosts, browser-review label/
+  href bound+consumed once; batch/SSRF pinned. First-load
+  unchanged 421,262/455,000 B gz. Gate not passed, not
+  perfect.
+- Round AT lane D (2026-12-28, local `rat/d`, base RAS seam
+  `557d3361d`; no file/push/merge; blocked RAI-D/RAR-D create
+  scopes integrated fresh on owner approval): fresh variants
+  fixed failing-first (test_rat_d 15 failed-first then passed;
+  RAT-D + RAS-RAG D + RAS judge 104 passed isolated) — writing
+  empty results refused plainly, data-insert/poster-first-save/
+  research-saved-document one idempotency intent, motion
+  history title at pick time, diagram chooser/copy keep newer
+  words/search/pick, poster confirms guarded before opening,
+  research refresh keeps newer pick, media downloads carry the
+  card title, podcast snapshot-before-confirm + named render
+  download, slides delete confirms guarded, document source
+  export and sheet local import refuse empty. First-load
+  unchanged by this lane (421,263 local gzip on base and lane
+  vs 421,262 pin; budget 455,000). Gate not passed, not perfect.
+- Round AT lane E (2026-12-28, local `rat/e`, base RAS
+  seam `557d3361d`; no file/push/merge; formerly blocked
+  rar-e life scope integrated fresh, owner approved):
+  fresh plain spellings fixed failing-first (test_rat_e 5
+  failed-first then 5 passed) — automation dot/seconds/
+  spaced-@/noon/each/time-first triggers, plain briefing/
+  chat/backup/dependency actions and schedule/inbox/tasks/
+  attention sections born off, IST exact, undo restores
+  OFF; calendar word-number/ordinal/each/alternate
+  repeats, every/per freq, plural/abbrev repeat days;
+  goal/task plain status/priority words; life money-out/
+  in, shopping-list, earnings kinds, Indian-rupees and
+  grouped/rupee amounts; email mailto:/parenthetical/
+  two-in-one recipients stored plainly, data-URI
+  attachments, charset types, never auto-sent. Misspelt/
+  unknown/repeated keys refuse, exact totals hold, honest
+  rejects in the test docstring; one stale RAQ-E pin
+  re-pinned. First-load unchanged (no frontend change).
+  Gate not passed, not perfect.
+
+- Round AT lane F (2026-12-28, local `rat/f`, base RAS
+  seam `557d3361d`; no file/push/merge): coarse 44px
+  checkbox label rows outside tool body (share-review,
+  archived filter, home kn-toggle, popover-check,
+  source-picker), diff-delete 75% mix AA both themes +
+  colour-vision palettes, lib-risk/poster-selected
+  border cues, settings guides (kundli/panchang/mantra/
+  puja, watermark, zip/unzip/torrent, driving licence/
+  leave application), voice caption CSS deferred;
+  2 stale neighbour pins fixed truthfully. test_rat_f
+  6 failed-first then passed; RAT-F + RAS/RAR/RAQ-F +
+  RAS judge 35 passed isolated. First-load 421,262 ->
+  421,069/455,000 B gz (33,931 headroom), pins
+  re-pinned truthfully. Gate not passed, not perfect.
 - Round AS seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + independent judge
   merged serially; evidence RAS A-F+judge+docs-drift

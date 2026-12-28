@@ -1633,9 +1633,14 @@ export async function renderPosterSection(bodyEl) {
         if (data?.version == null) throw new Error('The save did not return a version, so Sangam cannot mark this poster saved. Your page here is untouched — try Save again.');
         version = data.version;
       } else {
+        // RAT-D: the first save had no intent key, so a lost
+        // response retried into a second copy of the poster.
+        saveIntentKey = saveIntentKey || globalThis.crypto?.randomUUID?.() || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
         const data = await (await apiPost('/artifacts', {
           title: snapshotTitle.trim() || 'Untitled poster', type: 'poster', content,
+          idempotency_key: saveIntentKey,
         })).json();
+        saveIntentKey = null;
         if (!data?.id) throw new Error('The save did not return a poster id, so Sangam cannot mark this poster saved. Check the Open list before saving again, so you do not make a copy.');
         artifactId = data.id;
         version = data.version;
@@ -1670,8 +1675,13 @@ export async function renderPosterSection(bodyEl) {
     // while deciding get the discard choice below too.
     const beforeJson = designJson();
     const beforeTitle = title;
-    if (!(await confirmDiscard('open another poster'))) return;
+    // RAT-D: guard before the confirm — a double-click opened
+    // two confirms (media/document delete twin).
     setOpBusy(true);
+    if (!(await confirmDiscard('open another poster'))) {
+      setOpBusy(false);
+      return;
+    }
     try {
       const data = await (await apiFetch(`/artifacts/${encodeURIComponent(id)}`)).json();
       if (!data?.id) throw new Error('That saved poster did not come back properly. Your page here is untouched.');
@@ -1722,8 +1732,13 @@ export async function renderPosterSection(bodyEl) {
     // were discarded with the page it named.
     const beforeJson = designJson();
     const beforeTitle = title;
-    if (!(await confirmDiscard('start a new poster'))) return;
+    setOpBusy(true); // RAT-D: guard before the confirm, as Open.
+    if (!(await confirmDiscard('start a new poster'))) {
+      setOpBusy(false);
+      return;
+    }
     if (designJson() !== beforeJson || title !== beforeTitle) {
+      setOpBusy(false);
       showToast({ type: 'info',
         title: 'Your poster changed while you were deciding, so it was kept.' });
       return;
@@ -1741,6 +1756,7 @@ export async function renderPosterSection(bodyEl) {
     future = [];
     syncCustomSizeFields();
     renderAll();
+    setOpBusy(false);
     announce('New poster started.');
   });
 
@@ -1754,13 +1770,13 @@ export async function renderPosterSection(bodyEl) {
     const deletedVersion = version;
     const deletedJson = designJson();
     const deletedTitle = title;
+    setOpBusy(true); // RAT-D: guard before the confirm, as Open.
     const approved = await showConfirmDialog({
       title: `Delete "${deletedTitle}" and all its versions?`,
       message: 'You can undo this straight after deleting — the saved poster and its versions come back. The page on screen stays until you leave.',
       confirmLabel: 'Delete',
     });
-    if (!approved) return;
-    setOpBusy(true);
+    if (!approved) { setOpBusy(false); return; }
     try {
       const deleted = await (await apiDelete(
         `/artifacts/${deletedId}`)).json().catch(() => ({}));

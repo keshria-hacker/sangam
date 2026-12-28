@@ -85,7 +85,21 @@ BRIEFING_SECTION_ALIASES = {
     "unread mail": "email", "pending tasks": "tasks",
     "due tasks": "tasks", "task list": "tasks",
     "needs my attention": "telling",
-    "what needs my attention": "telling"}
+    "what needs my attention": "telling",
+    # RAT-E: my schedule/inbox, open tasks, needs attention,
+    # today's agenda, todo list, waiting on me are those
+    # sections ("new mail"/"documents" stay unknown — new is
+    # not unread, documents narrower than files).
+    "my schedule": "calendar", "today's agenda": "calendar",
+    "todays agenda": "calendar", "my inbox": "email",
+    "open tasks": "tasks", "todo list": "tasks",
+    "to do list": "tasks", "needs attention": "telling",
+    "waiting on me": "telling",
+    # RAT judge: meetings/alerts/notifications are the
+    # calendar/telling sections in plain words.
+    "meetings": "calendar", "my meetings": "calendar",
+    "alerts": "telling", "notifications": "telling",
+    "my alerts": "telling"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -149,13 +163,13 @@ _NATURAL_TIME_FIRST_RE = re.compile(
     + r"\s+(daily|every day|each day|weekdays|every weekday|"
     r"weekends|every weekend|nightly)$")
 _NATURAL_WEEKDAY_RE = re.compile(
-    r"^(?:every\s+|weekly\s+(?:on\s+)?)?([a-z\u0900-\u097f]+?)s?"
+    r"^(?:every\s+|each\s+|weekly\s+(?:on\s+)?)?([a-z\u0900-\u097f]+?)s?"
     r"(?:\s+at)?\s+" + _TIME_WORD + r"$")
 # SWARM-E: "every Monday and Friday at 9" / "every Mon, Wed, Fri
 # at 9am" / "every Saturday and Sunday at 10am" were refused —
 # the wall-clock shape already carries several weekdays.
 _NATURAL_WEEKDAYS_RE = re.compile(
-    r"^(?:every\s+|weekly\s+(?:on\s+)?)?"
+    r"^(?:every\s+|each\s+|weekly\s+(?:on\s+)?)?"
     r"([a-z\u0900-\u097f]+(?:\s*(?:,|and|&)\s*"
     r"[a-z\u0900-\u097f]+)+?)s?(?:\s+at)?\s+"
     + _TIME_WORD + r"$")
@@ -204,20 +218,56 @@ _BARE_TRIGGER_SYNONYMS = {"every day": "daily",
 def _canonical_trigger(trigger: Any) -> Any:
     if isinstance(trigger, str):
         text = trigger.strip()
+        # RAT-E: "daily @ 9am" / "every day @ 9am" (spaced @)
+        # and the every/each strip below must run before the
+        # dot-time/seconds rewrites, so "every monday@9.30am"
+        # and "every day@09:00:00" read like their twins.
+        text = re.sub(r"\s*@\s*", "@", text)
+        # RAT judge: "mon-fri at 9am" / "monday to friday at
+        # 9am", "daily at 9 in the morning", "monday morning
+        # at 9" and "every week monday 9am" are the stated
+        # weekdays/daily/weekday schedules in plain words.
+        text = re.sub(
+            r"^mon(?:day)?\s*(?:-|to)\s*fri(?:day)?"
+            r"(?:\s+at\s+|@|\s+)(.+)$", r"weekdays@\1",
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"\s+in the (morning|evening|afternoon|night)$",
+            lambda m: "am" if m.group(1).lower() == "morning"
+            else "pm", text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(monday|tuesday|wednesday|thursday|friday|"
+            r"saturday|sunday|mon|tue|tues|wed|thu|thur|"
+            r"thurs|fri|sat|sun)\s+"
+            r"(morning|evening|afternoon|night)"
+            r"\s+at\s+(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?$",
+            lambda m: (f"{m.group(1)} at {m.group(3)}"
+                       + (m.group(4) or (
+                           "am" if m.group(2).lower()
+                           == "morning" else "pm"))),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^every week\s+([a-z]+)\s+(.+)$",
+            r"every \1 at \2", text, flags=re.IGNORECASE)
+        text = re.sub(r"^(?:every|each)\s+(?=[a-z]+@)", "",
+                      text, flags=re.IGNORECASE)
         # RAR judge: "daily@9.30" / "daily 9.30" dot time is
         # the same stated schedule a beginner writes.
         text = re.sub(
             r"^(daily|weekdays?|weekends?|monthly|"
-            r"monday|tuesday|wednesday|thursday|friday|"
-            r"saturday|sunday|mon|tue|tues|wed|thu|thur|"
-            r"thurs|fri|sat|sun)(@|\s+at\s+|\s+)"
+            r"mondays?|tuesdays?|wednesdays?|thursdays?|"
+            r"fridays?|saturdays?|sundays?|mon|tue|tues|wed|"
+            r"thu|thur|thurs|fri|sat|sun)(@|\s+at\s+|\s+)"
             r"(\d{1,2})\.(\d{2})\s*(am|pm)?$",
             r"\1\2\3:\4\5", text, flags=re.IGNORECASE)
         # RAP judge: "daily@09:00:00" (seconds spelled out)
         # and "mon-fri@09:00" are the daily/weekdays schedule
         # in plain spelling, like "daily 9am" already was.
         text = re.sub(
-            r"^(daily|weekdays|weekends)@([01]?\d|2[0-3])"
+            r"^(daily|day|weekdays?|weekends?|monday|tuesday|"
+            r"wednesday|thursday|friday|saturday|sunday|mon|"
+            r"tue|tues|wed|thu|thur|thurs|fri|sat|sun)"
+            r"@([01]?\d|2[0-3])"
             r":([0-5]\d):00$", r"\1@\2:\3", text,
             flags=re.IGNORECASE)
         text = re.sub(r"^mon(?:day)?\s*-\s*fri(?:day)?@",
@@ -297,8 +347,10 @@ def _canonical_trigger(trigger: Any) -> Any:
         # "monthly 1st@9am"/"daily@noon" refused while
         # "daily@9am" worked — same stated schedule.
         noon = re.fullmatch(
-            r"(daily|weekdays?|weekends?|[a-z]+)@"
-            r"(noon|midnight)", text, re.IGNORECASE)
+            r"(?:every\s+|each\s+)?"
+            r"(daily|day|weekdays?|weekends?|[a-z]+)"
+            r"(?:@|\s+(?:at\s+)?)(noon|midnight)",
+            text, re.IGNORECASE)
         if noon:
             clock = (12, 0) if noon.group(2).lower() == "noon" \
                 else (0, 0)
@@ -311,7 +363,7 @@ def _canonical_trigger(trigger: Any) -> Any:
                        "Sunday")[_WEEKDAY_WORDS[kind]]
                 return (f"every {day} at "
                         f"{clock[0]:02d}:{clock[1]:02d}")
-            kind = {"weekday": "weekdays",
+            kind = {"day": "daily", "weekday": "weekdays",
                     "weekend": "weekends"}.get(kind, kind)
             if kind in ("daily", "weekdays", "weekends"):
                 return f"{kind}@{clock[0]:02d}:{clock[1]:02d}"
@@ -365,6 +417,24 @@ def _canonical_trigger(trigger: Any) -> Any:
             day_num = int(monthly_day.group(1))
             if clock is not None and 1 <= day_num <= 31:
                 return (f"monthly {day_num}st "
+                        f"{clock[0]:02d}:{clock[1]:02d}")
+        # RAT-E: "9am every monday" / "at 9am on mondays" —
+        # the stated weekday schedule, time first.
+        time_first = re.fullmatch(
+            r"(?:at\s+)?(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?"
+            r"\s+(?:every|each|on)\s+([a-z]+?)s?",
+            text, re.IGNORECASE)
+        if time_first:
+            word = time_first.group(4).lower()
+            clock = _clock(
+                time_first.group(1), time_first.group(2),
+                time_first.group(3).lower()
+                if time_first.group(3) else None)
+            if clock is not None and word in _WEEKDAY_WORDS:
+                day = ("Monday", "Tuesday", "Wednesday",
+                       "Thursday", "Friday", "Saturday",
+                       "Sunday")[_WEEKDAY_WORDS[word]]
+                return (f"every {day} at "
                         f"{clock[0]:02d}:{clock[1]:02d}")
         return _BARE_TRIGGER_SYNONYMS.get(
             " ".join(text.lower().split()), text)
@@ -427,6 +497,25 @@ def canonical_automation_action(action: Any) -> Any:
             "daily brief": "briefing",
             "send briefing": "briefing",
             "text me": "chat", "notify me": "chat",
+            # RAT-E: plain spellings beside the above
+            # ("check for updates" stays ambiguous).
+            "give me my briefing": "briefing",
+            "prepare my briefing": "briefing",
+            "send me a chat message": "chat",
+            "create a backup": "backup",
+            "take a backup": "backup",
+            "check dependencies for me": "dependency-brief",
+            # RAT judge: my/today briefing, send chat,
+            # backup now/run/take and dependency-updates
+            # are the same choices (send email/remind stay
+            # refused: email never auto-sends).
+            "my briefing": "briefing",
+            "today briefing": "briefing",
+            "send chat": "chat",
+            "backup now": "backup", "run backup": "backup",
+            "take backup": "backup",
+            "check for dependency updates":
+                "dependency-brief",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",

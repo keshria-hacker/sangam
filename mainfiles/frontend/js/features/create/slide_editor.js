@@ -332,6 +332,7 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
   // P35-UI28: one async picture at a time, and Present never stacks.
   let pictureBusy = false;
   let presenting = false;
+  let deleteConfirmOpen = false; // RAT-D one delete confirm at a time
 
   container.innerHTML = `
     <div class="slide-editor">
@@ -830,11 +831,16 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         // `current` after it deleted a different slide when
         // the slide changed while deciding (block delete, RAP-D).
         const doomedSlide = slide();
+        // RAT-D: guard before the confirm — a double-click
+        // opened two confirms for one delete.
+        if (deleteConfirmOpen) return;
+        deleteConfirmOpen = true;
         const approved = await showConfirmDialog({
           title: `Delete slide ${current + 1}?`,
           message: 'This slide, its blocks and its speaker notes will be removed. You can undo straight after deleting.',
           confirmLabel: 'Delete slide',
         });
+        deleteConfirmOpen = false;
         if (!approved || destroyed
             || !deck.slides.includes(doomedSlide)
             || deck.slides.length === 1) return;
@@ -1072,11 +1078,14 @@ export function mountSlideEditor(container, { content = '', readOnly = false, on
         // slide change meanwhile deleted nothing yet said
         // "Block deleted", and Undo copied it elsewhere.
         const ownerSlide = slide();
+        if (deleteConfirmOpen) return; // RAT-D, as delete-slide.
+        deleteConfirmOpen = true;
         const approved = await showConfirmDialog({
           title: 'Delete this block?',
           message: 'This block will be removed from the slide. You can undo straight after deleting.',
           confirmLabel: 'Delete block',
         });
+        deleteConfirmOpen = false;
         if (!approved || destroyed
             || !ownerSlide.blocks.includes(block)) return;
         const removedAt = ownerSlide.blocks.indexOf(block);

@@ -262,6 +262,11 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/(delete-account|change-password)$"),
     re.compile(r"^/security/runs/[^/]+/(downloads|screenshots)"
                r"(/|$)"),
+    # RAT judge: the browser spelling of the same screenshots
+    # (plus live/judge/barrier views) was open to every PAT
+    # scope while the paired floor refuses the whole run.
+    re.compile(r"^/security/runs/[^/]+/browser/"
+               r"(screenshots|live|judge|barrier)(/|$)"),
     # RAN-A: the paired-phone floor already refuses these
     # reads — egress/proof ledgers, chat-share privacy and
     # voice egress name hosts a leaked token must not take.
@@ -878,6 +883,16 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     # RAN judge: deleting an eval case removes attestation
     # material like deleting the suite; creating/reading stay.
     re.compile(r"^/eval-suites/[^/]+/cases/[^/]+$"),
+    # RAT-A: the paired-phone floor already refuses these
+    # classes — creating an eval dataset from feedback,
+    # opening a code-agent browser pane, planting an SSH
+    # machine (host+key path), mining improvement proposals
+    # and clearing inaccessible-model flags. Reads, dry-run
+    # plans and ordinary admin-lite writes unchanged.
+    re.compile(r"^/distribution/eval-loop/datasets$"),
+    re.compile(r"^/code-agent/depth/(panes|machines)$"),
+    re.compile(r"^/ledgers/improvement/mine$"),
+    re.compile(r"^/models/inaccessible/clear$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -1117,7 +1132,8 @@ def clean_pasted_code(code: str) -> str:
         # sentence comma glued on are paste shape too.
         # RAP-B: "Enter (this) code …", semicolon/arrow
         # labels and pair-grouped digits ("12 34 56").
-        r"\s*(?:(?:your|my|enter(?:\s+this)?)\s+)?"
+        # RAT-B: "enter the code:" likewise.
+        r"\s*(?:(?:your|my|enter(?:\s+(?:this|the))?)\s+)?"
         r"(?:verification\s+code|code|otp"
         # RAQ-B: "verification:"/"security code:"/"totp:"/
         # "2fa code:" labels copied from a note too.
@@ -1129,9 +1145,16 @@ def clean_pasted_code(code: str) -> str:
         # RAS-B: authenticator/confirmation/app code labels.
         r"|authenticator\s+code|confirmation\s+code"
         r"|verify\s+code|app\s+code|6\s+digit\s+code"
+        # RAT-B: google-authenticator/auth-app/security-pin/
+        # temporary labels copied from a note too.
+        r"|google\s+authenticator\s+code|auth\s+app\s+code"
+        r"|security\s+pin|temporary\s+code"
         # RAS judge: one-time/two-factor password labels.
         r"|one[- ]time\s+password|two\s+factor\s+code"
-        r"|six\s+digit\s+code)"
+        r"|six\s+digit\s+code"
+        # RAT judge: bare authenticator / verification-pin
+        # labels copied from a note too.
+        r"|authenticator|verification\s+pin)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",
@@ -1150,7 +1173,8 @@ def clean_pasted_code(code: str) -> str:
     text = re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", code or "")
     # RAQ-B: "(123456)." / "[123456]," sentence wrapping.
     # RAS-B: wrapped-plus-sentence ('"123456".', "**123456**.").
-    text = re.sub(r"([\"\'`*)\]}〉】»›])[.,;]+$", r"\1", text)
+    text = re.sub(r"([\"\'`*)\]}〉】»›\u201c\u2018])[.,;]+$",
+                  r"\1", text)
     changed = True
     while changed and len(text) >= 2:
         changed = False
@@ -1166,6 +1190,14 @@ def clean_pasted_code(code: str) -> str:
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"),
                                ("\u2018", "\u2019"),
+                               # RAT-B: low-9 quote wrapping.
+                               ("\u201e", "\u201c"),
+                               ("\u201a", "\u2018"),
+                               # RAT judge: TeX and
+                               # low-open/high-close wraps.
+                               ("``", "''"),
+                               ("\u201e", "\u201d"),
+                               ("\u201a", "\u2019"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

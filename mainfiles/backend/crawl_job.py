@@ -398,13 +398,16 @@ def _parse_robots_groups(
                 # RAK-C: a comma list ("Sangam, Other") and a
                 # quoted name ('"Sangam"') name the same group;
                 # the comma/quote glued to the token missed it.
+                # RAT-C: a wrapped token ((Sangam)/[Sangam]/
+                # Sangam.) names the same group.
                 # RAQ-C: a list spelled with ; or |
                 # ("Sangam; Other") named the same group;
                 # only the comma spelling was split.
                 for part in re.split(r"[,;|&+]", value):
                     token = re.split(
-                        r"[/\s(]", part.strip().strip("\"'").lower(),
-                        maxsplit=1)[0].strip("\"'")
+                        r"[/\s(]",
+                        part.strip().strip("\"'()[]").lower(),
+                        maxsplit=1)[0].strip("\"'()[]").rstrip(".")
                     if token:
                         current_agents.append(token)
         elif key in ("allow", "disallow"):
@@ -453,7 +456,7 @@ def _parse_robots_groups(
                         rf"(?:/|per)\s*\+?{number}"
                         # RAS-C: "// comment" / "/* comment */"
                         # state the same rate.
-                        rf"\s*{unit}\.?(?:\s*(?:;|//|/\*).*)?"
+                        rf"\s*{unit}\.?(?:\s*(?:;|//|/\*|--|[|]).*)?"
                         rf"[\"']?$",
                         rate.strip())
                     if match:
@@ -471,7 +474,7 @@ def _parse_robots_groups(
                 # "5 /* comment */" likewise.
                 match = re.match(
                     rf"[\"']?\+?{number}\s*{unit}\.?"
-                    rf"(?:\s*(?:;|,|\(|\[|//|/\*).*)?[\"']?$",
+                    rf"(?:\s*(?:;|,|\(|\[|//|/\*|--|[|]).*)?[\"']?$",
                     value.strip().lower())
                 if match:
                     delay = float(

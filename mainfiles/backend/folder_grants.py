@@ -95,7 +95,9 @@ def _is_within(target: Path, root: Path) -> bool:
         return False
 
 
-_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`"}
+_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
+                # RAT-B: low-9 quote wrapping.
+                "\u201e": "\u201c", "\u201a": "\u2018"}
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -118,6 +120,14 @@ def clean_folder_path_input(raw: Any) -> str:
     # existing folder "not found". ZWJ/ZWNJ stay: they are
     # part of real emoji/script folder names.
     text = re.sub("[\ufeff\u200b\u2060\u00ad]", "", raw).strip()
+    # RAT judge: TeX ``value'' and low-open/high-close
+    # wraps are the low-9 paste shape too.
+    text = re.sub(r"^``(.+)''$", r"`\1`", text,
+                  flags=re.DOTALL)
+    text = re.sub(r"^\u201e(.+)\u201d$",
+                  "\u201c\\1\u201d", text, flags=re.DOTALL)
+    text = re.sub(r"^\u201a(.+)\u2019$",
+                  "\u2018\\1\u2019", text, flags=re.DOTALL)
     # RAN-B: a list line, a sentence ("Your folder is …") and an
     # env line ("FOLDER_PATH=…") copied from a note were "not
     # found" — only when a full path follows, so a relative name
@@ -160,6 +170,16 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|documents|home\s+folder|docs\s+folder"
                    r"|my\s+docs)"
                    r"\s*[:=：;|]?\s*(.+)›$",
+                   # RAT-B: "„Folder: /path“" likewise.
+                   r"^\u201e(?:folder(?:\s+path)?|path|directory"
+                   r"|dir|location|workspace|project\s+folder"
+                   r"|chosen\s+folder|folder\s+location"
+                   r"|documents|home\s+folder|docs\s+folder"
+                   r"|my\s+docs|project\s+path"
+                   r"|documents\s+folder|my\s+documents"
+                   r"|data\s+folder|local\s+folder"
+                   r"|directory\s+path)"
+                   r"\s*[:=：;|]?\s*(.+)\u201c$",
                    r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
@@ -218,6 +238,12 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|documents|home\s+folder|docs\s+folder|my\s+docs"
         # RAS judge: work/my/shared folder labels.
         r"|work\s+folder|my\s+folder|shared\s+folder"
+        # RAT-B: project/documents/data/local/directory labels;
+        # a full path must still follow.
+        r"|project\s+path|documents\s+folder|my\s+documents"
+        r"|data\s+folder|local\s+folder|directory\s+path"
+        # RAT judge: "working folder:" label too.
+        r"|working\s+folder"
         r"|folder\s+location)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
@@ -247,7 +273,8 @@ def clean_folder_path_input(raw: Any) -> str:
     # bare trailing mark stays (legal in a folder name).
     # RAS-B: wrapped-plus-sentence ('"/path".', "**/path**.");
     # a bare trailing mark stays (legal in a folder name).
-    text = re.sub(r"([\"\'`*)\]}〉】»›])[.,;]+$", r"\1", text)
+    text = re.sub(r"([\"\'`*)\]}〉】»›\u201c\u2018])[.,;]+$",
+                  r"\1", text)
     for _round in range(6):
         before = text
         while len(text) >= 2 and \
@@ -283,7 +310,9 @@ def clean_folder_path_input(raw: Any) -> str:
                                      ("【", "】"), ("~~", "~~"),
                                      ("||", "||"), ("==", "=="),
                                      ("「", "」"), ("『", "』"),
-                                     ("〈", "〉"), ("‹", "›")):
+                                     ("〈", "〉"), ("‹", "›"),
+                                     ("\u201e", "\u201c"),
+                                     ("\u201a", "\u2018")):
                         if len(stripped) > len(op2) + len(cl2) \
                                 and stripped.startswith(op2) \
                                 and stripped.endswith(cl2):

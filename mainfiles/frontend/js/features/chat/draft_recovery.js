@@ -295,7 +295,8 @@ export function getDraftRecoveryPreference() {
   return { available: Boolean(storageKey), enabled };
 }
 
-function writeSnapshot(saved) {
+function writeSnapshot(saved, protectScope = null,
+  protectKeys = null) {
   const { drafts, workspaces, interrupted, pending,
     draftVersions, draftTombstones } = saved;
   const build = () => {
@@ -328,9 +329,35 @@ function writeSnapshot(saved) {
         fronts.push([scope, entry.drafts[0]]);
       }
     }
-    // Only each kind's newest entry left: refuse honestly
-    // rather than silently dropping the words being saved.
-    if (!fronts.length) return false;
+    if (!fronts.length) {
+      // RAT-B: ten workspace scopes with ONE large draft each
+      // blocked the newest typed draft — only multi-entry
+      // kinds could evict, so the newest words were lost.
+      // Evict the oldest single-draft scope (main or a
+      // workspace), never the scope/keys being saved now and
+      // never a pending/interrupted newest; if only the
+      // protected draft remains, refuse honestly.
+      const singles = [];
+      const age = (scope, id) => metaFor(
+        draftVersions, scope).get(idKey(id))?.t || 0;
+      if (drafts.length === 1 && !(protectScope === 'main'
+          && protectKeys?.has(idKey(drafts[0][0])))) {
+        singles.push(['main', age('main', drafts[0][0])]);
+      }
+      for (const [scope, entry] of workspaces) {
+        if (entry.drafts.length === 1
+            && !(protectScope === scope && protectKeys?.has(
+              idKey(entry.drafts[0][0])))) {
+          singles.push([scope, age(scope, entry.drafts[0][0])]);
+        }
+      }
+      if (!singles.length) return false;
+      singles.sort((a, b) => a[1] - b[1]);
+      if (singles[0][0] === 'main') drafts.shift();
+      else workspaces.delete(singles[0][0]);
+      snapshot = build();
+      continue;
+    }
     fronts.sort((a, b) => JSON.stringify(b[1]).length
       - JSON.stringify(a[1]).length);
     const [kind] = fronts[0];
@@ -612,7 +639,8 @@ export function saveRecoverableDrafts(drafts, workspace = null) {
   // Drop the longest older entries until it fits; entries this tab
   // just wrote are dropped last.
   apply(list);
-  while (!writeSnapshot(saved) && list.length > 1) {
+  while (!writeSnapshot(saved, scope, incomingKeys)
+      && list.length > 1) {
     let longest = -1;
     for (const [index, entry] of list.entries()) {
       if (incomingKeys.has(idKey(entry[0]))) continue;
@@ -625,7 +653,7 @@ export function saveRecoverableDrafts(drafts, workspace = null) {
     list = list.filter((_, index) => index !== longest);
     apply(list);
   }
-  if (!writeSnapshot(saved)) return false;
+  if (!writeSnapshot(saved, scope, incomingKeys)) return false;
   rememberBaseline(scope, list, saved.draftVersions);
   for (const [key, conflict] of conflicts) {
     const base = baselines.get(scope)?.get(key);

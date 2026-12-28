@@ -685,6 +685,18 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
         ? rawTitle.replaceAll('_', ' ') : rawTitle;
       let resultHtml = title
         ? `<p class="settings-hint">${escapeHtml(title)}</p>` : '';
+      // RAT-D: downloads carried no filename and landed under
+      // the server path name; carry the card's own title, like
+      // motion/poster/research downloads (own letters kept).
+      const downloadName = (url, suffix = '') => {
+        const base = String(title || kindLabel(j.kind)).trim()
+          .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+          .replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '')
+          || 'media-result';
+        const ext = String(url || '').split(/[?#]/)[0]
+          .match(/\.([A-Za-z0-9]{2,5})$/)?.[1];
+        return `${base}${suffix}${ext ? `.${ext}` : ''}`;
+      };
       if (j.status === 'awaiting_approval') {
         resultHtml += '<p class="settings-hint">This job is paused. Approve it to let it continue, or cancel it.</p>';
       }
@@ -716,12 +728,12 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
         else resultHtml += `<audio class="media-result-audio" controls src="${escapeHtml(r.url)}" aria-label="Sound result: ${resultName}"></audio>`;
         if (r.operation_label) resultHtml += `<br>${escapeHtml(r.operation_label)} — done on this computer.`;
         if (r.note) resultHtml += `<br>${escapeHtml(r.note)}`;
-        resultHtml += `<br><a class="media-download-link" href="${escapeHtml(r.url)}" download aria-label="Download result: ${escapeHtml(title || kindLabel(j.kind))}">Download result</a>`;
+        resultHtml += `<br><a class="media-download-link" href="${escapeHtml(r.url)}" download="${escapeHtml(downloadName(r.url))}" aria-label="Download result: ${escapeHtml(title || kindLabel(j.kind))}">Download result</a>`;
       }
       if (j.status === 'succeeded' && !r.url && Array.isArray(r.images)) {
         resultHtml += r.images.map((im, index) => im?.url
           ? `<img src="${escapeHtml(im.url)}" alt="Generated picture ${index + 1}: ${escapeHtml(title || kindLabel(j.kind))}" class="media-result-img">`
-            + `<br><a class="media-download-link" href="${escapeHtml(im.url)}" download aria-label="Download picture ${index + 1}: ${escapeHtml(title || kindLabel(j.kind))}">Download picture</a>`
+            + `<br><a class="media-download-link" href="${escapeHtml(im.url)}" download="${escapeHtml(downloadName(im.url, `-${index + 1}`))}" aria-label="Download picture ${index + 1}: ${escapeHtml(title || kindLabel(j.kind))}">Download picture</a>`
           : '<p class="settings-hint">One picture could not be shown — it has no file here. Try again.</p>').join('');
       }
       if (j.status === 'failed' && j.error) {

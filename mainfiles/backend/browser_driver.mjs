@@ -476,6 +476,18 @@ const TRACKER_HOST_SUFFIXES = [
   'gumgum.com', 'integralads.com', 'doubleverify.com',
   'comscore.com', 'similarweb.com', 'clearbit.com',
   'zoominfo.com', 'apollo.io', 'lusha.com',
+  // RAT-C: more well-known tracker/analytics/ad
+  // subresource hosts that still loaded.
+  'nitropay.com', 'adpushup.com', 'setupad.com',
+  'disqus.com', 'addthis.com', 'sharethis.com',
+  'pushengage.com', 'webpushr.com', 'rudderstack.com',
+  'ads.google.com', 'ads.bing.com',
+  'events.data.microsoft.com',
+  // RAT judge: measurement/RUM tracker subresource hosts
+  // that still loaded (functional CRM/support widgets stay).
+  'bkrtx.com', 'permutive.com', 'nielsen.com', 'gfk.com',
+  'ipsos.com', 'kantar.com', 'newrelic.com',
+  'datadoghq.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

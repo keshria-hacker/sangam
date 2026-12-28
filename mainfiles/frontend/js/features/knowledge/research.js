@@ -511,6 +511,7 @@ export async function renderResearchWorkspace(body) {
       // Create -> Documents. Remember the one saved copy for
       // this report and reuse it; only recreate if it is gone.
       let savedArtifactId = '';
+      let pendingSaveKey = null; // RAT-D saved-document intent
       const setExporting = (busy) => {
         exporting = busy;
         buttons.forEach((btn) => { btn.disabled = busy; });
@@ -567,9 +568,16 @@ export async function renderResearchWorkspace(body) {
                 return null;
               }) : null;
             if (!res) {
+              // RAT-D: one intent for the saved copy — a lost
+              // response retried into a duplicate document.
+              pendingSaveKey = pendingSaveKey
+                || globalThis.crypto?.randomUUID?.()
+                || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
               const artifact = await (await apiPost('/artifacts', {
                 title: savedTitle, type: 'document', content: markdown,
+                idempotency_key: pendingSaveKey,
               })).json();
+              pendingSaveKey = null;
               if (!artifact?.id) {
                 throw new Error('The report could not be saved as a document. Try again.');
               }
@@ -741,6 +749,9 @@ export async function renderResearchWorkspace(body) {
       if (needle) params.set('q', needle);
       const data = await (await apiGet(`/research/jobs?${params}`)).json();
       if (!body.isConnected || owner !== revision || mine !== jobsRevision) return;
+      // RAT-D: read the pick after the fetch — refreshing reset
+      // it to "Choose a job", losing a pick made meanwhile.
+      const chosenBefore = jobs.value;
       jobsRetry.hidden = true;
       const seen = new Set(append ? [...jobs.options].map((o) => o.value) : []);
       const items = (data.jobs || []).filter((job) => !seen.has(job.id));
@@ -757,6 +768,10 @@ export async function renderResearchWorkspace(body) {
       jobsStatus.textContent = data.total
         ? `Showing ${jobsOffset} of ${data.total}.` : '';
       if (selected) jobs.value = selected;
+      else if (chosenBefore
+          && [...jobs.options].some((o) => o.value === chosenBefore)) {
+        jobs.value = chosenBefore;
+      }
       jobsDelete.disabled = !jobs.value;
     } catch {
       if (body.isConnected && owner === revision && mine === jobsRevision) {

@@ -328,7 +328,10 @@ def fix_verification_record(*, before_validated: int,
         for left, right in (("«", "»"), ("“", "”"),
                             ("‘", "’"), ("||", "||"),
                             ("==", "=="), ("【", "】"),
-                            ("〈", "〉"), ("‹", "›")):
+                            ("〈", "〉"), ("‹", "›"),
+                            # RAT-C: 《》/〚〛/〘〙/『』 wraps.
+                            ("《", "》"), ("〚", "〛"),
+                            ("〘", "〙"), ("『", "』")):
             if len(text) > len(left) + len(right) \
                     and text.startswith(left) \
                     and text.endswith(right):
@@ -359,6 +362,10 @@ def fix_verification_record(*, before_validated: int,
         elif text.lower().startswith("file:"):
             # RAS-C: file:src/app.py is the same spelling.
             text = text[len("file:"):].lstrip("/")
+        elif re.match(r"(?i)(?:vscode|cursor)://file/", text):
+            # RAT-C: an editor link names the same file.
+            text = re.sub(r"(?i)^(?:vscode|cursor)://file/",
+                          "", text).lstrip("/")
         # RAK-C: an editor-link fragment (src/app.py#L42) is
         # where, not which — like the :42 suffix.
         # RAL-C: a ?plain=1 query and percent-encoding
@@ -372,7 +379,8 @@ def fix_verification_record(*, before_validated: int,
         # where, not which, like "(line 10)".
         text = re.sub(
             # RAS-C: "src/app.py at line 10" likewise.
-            r"\s*[\(\[]?\s*,?\s*(?:at\s+)?lines?\s*:?\s*\d+"
+            r"\s*(?:[-–—]\s*)?[\(\[]?\s*,?\s*(?:at\s+)?"
+            r"lines?\s*:?\s*\d+"
             r"(?:\s*(?:-|–|—|,|to)\s*\d+)?[\)\]]?$",
             "", text, flags=re.IGNORECASE)
         # RAQ judge: "lines 10-20 in src/app.py" and the
@@ -408,22 +416,29 @@ def fix_verification_record(*, before_validated: int,
         checked_file, str) else ""
     # RAR-C: a placeholder filename ("unknown"/"paste"/"-")
     # names no file — unnamed honesty, not a different file.
-    if checked in ("unknown", "paste", "-", "n/a", "none",
-                   "untitled",
-                   # RAS-C: the same placeholder in words.
-                   "unknown file", "not named", "null",
-                   "undefined", "tbd", "--", "the file",
-                   "same file", "checked file",
-                   # RAS judge: the same placeholder in
-                   # other plain words.
-                   "na", "not applicable", "not specified",
-                   "unspecified", "missing", "blank",
-                   "empty", "placeholder"):
+    placeholders = (
+        "unknown", "paste", "-", "n/a", "none", "untitled",
+        # RAS-C: the same placeholder in words.
+        "unknown file", "not named", "null", "undefined",
+        "tbd", "--", "the file", "same file", "checked file",
+        # RAS judge: the same placeholder in other words.
+        "na", "not applicable", "not specified",
+        "unspecified", "missing", "blank", "empty",
+        "placeholder",
+        # RAT-C: the same placeholder in still other words.
+        "nil", "not provided", "not available",
+        "the checked file", "that file", "this file", "same",
+        "above file", "previous file", "todo", "fixme",
+        "pending", "xxx")
+    if checked in placeholders:
         checked = ""
     known_files = {_norm(f) for f in baseline_files
                    if isinstance(f, str) and f.strip()} \
         if isinstance(baseline_files, (list, tuple, set)) else set()
     known_files.discard("")
+    # RAT-C: a placeholder baseline file names no file —
+    # unknown-baseline honesty, not a known different file.
+    known_files.difference_update(placeholders)
     # RAD-C: re-checking one of several baseline files clean
     # claimed "verified-fixed" for all of them — the other
     # files' confirmed problems were never re-checked.

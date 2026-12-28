@@ -10,6 +10,7 @@ Sangam-native code, credit in THIRD_PARTY_NOTICES.
 from __future__ import annotations
 
 import math
+import re
 
 import uuid
 from datetime import UTC, datetime
@@ -78,7 +79,15 @@ def validate_entry(kind: object, title: object, amount: object,
               "shopping item": "shopping",
               "a health note": "health",
               "health note": "health", "a place": "place",
-              "a reminder": "reminder"}.get(kind_s, kind_s)
+              "a reminder": "reminder",
+              # RAT-E: money out/in, shopping list, to buy,
+              # saved place, reminders, earnings are those
+              # kinds ("payment" could be in or out).
+              "money out": "expense", "money in": "income",
+              "earnings": "income",
+              "shopping list": "shopping", "to buy": "shopping",
+              "saved place": "place", "places": "place",
+              "reminders": "reminder"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
@@ -97,7 +106,9 @@ def validate_entry(kind: object, title: object, amount: object,
     # RAS-E: the home currency written "rs"/"Rs."/"rupees"
     # refused while "INR" worked (other currencies keep
     # their short code — "dollars" stays refused).
-    if currency_s in ("RS", "RS.", "RUPEE", "RUPEES"):
+    if currency_s in ("RS", "RS.", "RUPEE", "RUPEES",
+                      # RAT-E: "INR." / "Indian rupees".
+                      "INR.", "INDIAN RUPEE", "INDIAN RUPEES"):
         currency_s = "INR"
     if len(currency_s) > 8:
         raise ValueError(
@@ -131,6 +142,35 @@ def validate_entry(kind: object, title: object, amount: object,
     if kind_s in MONEY_KINDS:
         if isinstance(amount, bool):
             raise ValueError("Add an amount for this money entry.")
+        if isinstance(amount, str):
+            # RAT-E: an amount written "1,000" / "1,00,000"
+            # (grouped, western or Indian) or "₹500" / "Rs 500"
+            # refused while "1000" worked. Junk grouping
+            # ("1,0,0") and a rupee amount beside another
+            # currency still refuse — never a silent cut.
+            text = amount.strip()
+            rupee = False
+            for prefix in ("₹", "Rs.", "Rs", "rs.", "rs"):
+                if text.startswith(prefix):
+                    rupee = True
+                    text = text[len(prefix):].strip()
+                    break
+            if rupee and currency_s not in ("", "INR", "₹"):
+                raise ValueError(
+                    "That amount is written in rupees but the "
+                    "currency says something else — make them "
+                    "agree, so nothing was saved.")
+            if "," in text:
+                if not re.fullmatch(
+                        r"-?\d{1,3}(,\d{3})+(\.\d+)?|"
+                        r"-?\d{1,2}(,\d{2})*,\d{3}(\.\d+)?",
+                        text):
+                    raise ValueError(
+                        "Add an amount for this money entry.")
+                text = text.replace(",", "")
+            amount = text
+            if rupee:
+                currency_s = "INR"
         try:
             amount_f = round(float(amount), 2)  # type: ignore[arg-type]
         except (TypeError, ValueError) as exc:

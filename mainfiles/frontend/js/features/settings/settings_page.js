@@ -770,6 +770,17 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'emergency police ambulance'],
     ['Camera, printer, TV & fridge', 'There is no camera, printer, TV or fridge switch in Sangam — those are your device settings, and ask in chat for help fixing or choosing one. This guide is in Data overview.',
       '[data-camera-guide]', 'camera printer tv fridge'],
+    // RAT-F: everyday words that dead-ended; honest guides
+    // naming the real chat/app/device home, no fake switch
+    // and no promise of prediction, filing or downloading.
+    ['Kundli, panchang, mantra & puja', 'There is no kundli, panchang, mantra or puja switch in Sangam — ask in chat for a mantra, prayer or explanation, and treat any kundli or panchang answer as entertainment, not a prediction. The welcome shloka and devotional artwork are in Appearance; this guide is in Data overview.',
+      '[data-camera-guide]', 'kundli panchang mantra puja horoscope aarti bhajan'],
+    ['Watermark & remove background', 'There is no watermark or remove-background switch in Sangam — ask in chat to draft or describe the edit, and making or removing a watermark itself stays in your image app. This guide is in Data overview.',
+      '[data-camera-guide]', 'watermark remove background'],
+    ['Zip, unzip, archive & torrent', 'There is no zip, unzip, archive or torrent switch in Sangam — opening or making archives and any downloading itself stay in your device file app or browser, and folders you choose to share with Sangam are in Agents & safety. This guide is in Data overview.',
+      '[data-camera-guide]', 'zip unzip archive torrent rar 7z'],
+    ['Driving licence & leave application', 'There is no driving-licence or leave-application switch in Sangam — ask in chat to draft a leave application or explain a licence step, and applying itself stays on the official service. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'driving licence leave application resign transfer application'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],

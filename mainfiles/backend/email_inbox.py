@@ -201,7 +201,9 @@ _CONTENT_TYPE_RE = re.compile(
 
 
 def _clean_content_type(value: Any) -> str:
-    text = str(value or "").strip().lower()
+    # RAT-E: "text/plain; charset=utf-8" is that type; the
+    # charset detail is not part of the stored type.
+    text = str(value or "").strip().lower().split(";")[0].strip()
     return text if _CONTENT_TYPE_RE.match(text) \
         else "application/octet-stream"
 
@@ -1155,6 +1157,23 @@ def _check_recipients(values: Any, label: str) -> list[str]:
     # used to ride the draft as-is, so one confirmed send
     # delivered two copies to that person. Keep the first
     # spelling, drop the repeats.
+    # RAT-E: one list item carrying two pasted display
+    # recipients ("Third <t@x>, Fourth <f@x>") is those two
+    # recipients, like the comma-separated string form.
+    expanded: list[Any] = []
+    for value in values:
+        if isinstance(value, str) and "<" in value \
+                and "," in value:
+            parts = re.findall(r"[^<>]*<[^<>]+>", value)
+            rest = re.sub(r"[^<>]*<[^<>]+>", "", value)
+            if len(parts) > 1 and not rest.strip(" ,"):
+                expanded.extend(p.strip() for p in parts)
+                continue
+        expanded.append(value)
+    values = expanded
+    if len(values) > MAX_RECIPIENTS:
+        raise EmailError(f"{label} must be a list of at most "
+                         f"{MAX_RECIPIENTS} addresses")
     out: list[str] = []
     seen: set[str] = set()
     for value in values:
@@ -1167,6 +1186,16 @@ def _check_recipients(values: Any, label: str) -> list[str]:
                 r"[^<>]*<([^<>]+)>", value.strip())
             if shown:
                 value = shown.group(1).strip()
+            # RAT-E: a pasted "mailto:friend@example.com" was
+            # stored literally as that wrong address, and
+            # "friend@example.com (Friend)" refused — store
+            # the plain address shown to the owner (junk
+            # after mailto: still refuses below).
+            if value.lower().startswith("mailto:"):
+                value = value[len("mailto:"):].strip()
+            paren = re.fullmatch(r"(\S+)\s*\([^()]*\)", value)
+            if paren and "@" in paren.group(1):
+                value = paren.group(1)
         address = _check_address(value, label)
         if address.lower() not in seen:
             seen.add(address.lower())
@@ -1205,8 +1234,17 @@ def _decoded_attachment(item: Any) -> bytes:
     try:
         # RAS-E: mail carries base64 line-wrapped; the wraps
         # are not part of the file. Other junk still refuses.
-        content = base64.b64decode(
-            "".join(raw.split()), validate=True)
+        # RAT-E: a pasted data URI ("data:text/plain;base64,
+        # ...") is that file; stored re-encoded plainly.
+        body = "".join(raw.split())
+        if body.lower().startswith("data:"):
+            uri = re.fullmatch(
+                r"data:[^,]*;base64,(.*)", body,
+                re.IGNORECASE | re.DOTALL)
+            if uri is None:
+                raise ValueError("not a base64 data URI")
+            body = uri.group(1)
+        content = base64.b64decode(body, validate=True)
     except Exception:  # noqa: BLE001
         raise EmailError(
             f"The attachment \u201c{name}\u201d could not be read "
@@ -1307,7 +1345,9 @@ def _check_draft_attachments(values: Any) -> list[dict]:
                 or len(content_type) > 100
                 # RAF-E: a bogus/empty type silently became
                 # application/octet-stream.
-                or not _CONTENT_TYPE_RE.match(
+                or not re.fullmatch(
+                    _CONTENT_TYPE_RE.pattern[1:-1]
+                    + r"(?:\s*;\s*charset=[A-Za-z0-9._-]+)?",
                     content_type.strip().lower())):
             raise EmailError(
                 "That attachment type could not be read — attach "

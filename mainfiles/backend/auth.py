@@ -230,6 +230,14 @@ def _clean_reset_code(raw: str) -> str:
     # off; the code alphabet has no dot, so a trailing sentence
     # mark is wrapping too. A wrong code still refuses.
     text = (raw or "").strip()
+    # RAT judge: TeX ``value'' and low-open/high-close
+    # wraps are the low-9 paste shape too.
+    text = re.sub(r"^``(.+)''$", r"`\1`", text,
+                  flags=re.DOTALL)
+    text = re.sub(r"^\u201e(.+)\u201d$",
+                  "\u201c\\1\u201d", text, flags=re.DOTALL)
+    text = re.sub(r"^\u201a(.+)\u2019$",
+                  "\u2018\\1\u2019", text, flags=re.DOTALL)
     for _ in range(6):
         before = text
         # RAN-B: list lines, a bold chat label and a dash label
@@ -259,6 +267,9 @@ def _clean_reset_code(raw: str) -> str:
             # RAS-B: "recovery:"/"reset:"/"forgot password
             # code:" labels copied from a note too.
             r"|forgot[\s-]+password\s+code"
+            # RAT-B: forgotten/account/new-password code labels.
+            r"|forgotten\s+password\s+code"
+            r"|account\s+reset\s+code|new\s+password\s+code"
             r"|reset\s+password\s+code|recovery\s+token"
             r"|recovery|reset"
             # RAS judge: account-recovery/security-token/
@@ -266,6 +277,10 @@ def _clean_reset_code(raw: str) -> str:
             r"|account\s+recovery|security\s+token"
             r"|verification\s+token|one[- ]time\s+code"
             r"|login\s+code"
+            # RAT judge: verification/forgot/reset-link code
+            # labels copied from a note too.
+            r"|verification\s+code|forgot\s+code"
+            r"|reset\s+link\s+code"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -288,6 +303,9 @@ def _clean_reset_code(raw: str) -> str:
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"),
                                ("\u2018", "\u2019"),
+                               # RAT-B: low-9 quote wrapping.
+                               ("\u201e", "\u201c"),
+                               ("\u201a", "\u2018"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

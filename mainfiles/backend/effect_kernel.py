@@ -394,7 +394,7 @@ _BASH_DELETE_CORE = (
     r"\bdisable\b|\bipconfig\s+/release\b"
     r"|\bvssadmin\s+delete\b|\bwmic\b[^;&|]*\bdelete\b"
     r"|\bsc\s+config\b|\bnet\s+stop\b"
-    r"|(?<![\w-])(?:mount\s+\S|umount\b)"
+    r"|(?<![\w-])(?:mount\s+(?![|;&])\S|umount\b)"
     r"|\biptables\s+(?:-P\b|--flush\b)|\bufw\s+deny\b"
     r"|(?<![\w-])(?:init|telinit)\s+[06]\b"
     r"|\bchage\b|\bterraform\s+(?:state\s+rm|taint)\b"
@@ -862,7 +862,28 @@ _BASH_PUBLISH = re.compile(
     r"|\biptables\b[^;&|]*\s-F\b"
     r"|\bip\s+link\s+set\b[^;&|]*\bup\b"
     r"|\bredis-cli\s+--rdb\b|\bkeytool\s+-importcert\b"
-    r"|\bdefaults\s+delete\b|\bxattr\s+-cr\b",
+    r"|\bdefaults\s+delete\b|\bxattr\s+-cr\b"
+    # RAT-A: service unmask/reload/try-restart, encoded
+    # PowerShell, fsutil file create/seteof and writing
+    # /proc/sysrq-trigger act like stop/mask above; status/
+    # is-active/plain -Command/diskfree stay ordinary.
+    r"|\bsystemctl\s+(?:unmask|reload|try-restart|"
+    r"reload-or-restart)\b"
+    r"|\bservice\s+\S+\s+(?:reload|restart)\b"
+    r"|\b(?:powershell|pwsh)\b[^;&|]*\s-(?:e|ec|enc|"
+    r"encodedcommand)\b"
+    r"|\bfsutil\s+file\s+(?:createnew|seteof)\b"
+    r"|/proc/sysrq-trigger"
+    # RAT judge: service enable/disable in chkconfig/
+    # update-rc.d spelling, Windows disk repair/defrag,
+    # locale change, key generation and xattr write act
+    # like the forms above; mount|grep stays a read.
+    r"|\bchkconfig\b[^;&|]*\b(?:on|off)\b"
+    r"|\bupdate-rc\.d\b[^;&|]*\b(?:enable|disable|remove)\b"
+    r"|\b(?:sfc\s+/scannow|chkdsk\b[^;&|]*/f\b|defrag\s+\S)"
+    r"|\blocalectl\s+set-\w+\b"
+    r"|\bopenssl\s+req\b[^;&|]*-newkey\b"
+    r"|\bxattr\s+-w\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -1354,7 +1375,16 @@ _CODE_SEND = re.compile(
     r"|\bpywinauto\.Application\b[^\n]*\.start\s*\("
     r"|\buiautomation\.\w+Control\b[^\n]*\.Click\s*\("
     r"|\bwin32gui\.SetForegroundWindow\s*\("
-    r"|\bwin32process\.CreateProcess\s*\(",
+    r"|\bwin32process\.CreateProcess\s*\("
+    # RAT-A: payment-provider creates (charges/refunds/
+    # subscriptions/payment_intents/payouts) spend like
+    # stripe capture; retrieves stay ordinary.
+    r"|\b(?:stripe|paypal|razorpay)\w*\."
+    r"(?:charges|refunds|subscriptions|payment_intents|"
+    r"payouts|payments|customers)\.create\s*\("
+    # RAT-A: a bare client/cache flush wipes like
+    # redis.flushall; gets stay ordinary.
+    r"|\.(?:flushall|flushdb)\s*\(",
     re.IGNORECASE)
 
 
@@ -2961,6 +2991,60 @@ def classify_tool_effect(tool_name: Any,
             {"sign", "balance", "sheet"} <= token_set or \
             {"strike", "off", "director"} <= token_set:
         return PUBLISH
+    # RAT judge: fresh authority/medical/money/election acts
+    # whose halves are ordinary alone ask every time; the
+    # noun views (election_results/order_tracking) stay reads.
+    if token_set & {"embargo", "exhume", "enlist"} or \
+            {"sanction", "entity"} <= token_set or \
+            {"dissolve", "marriage"} <= token_set or \
+            {"confer", "diploma"} <= token_set or \
+            {"dispense", "medicine"} <= token_set or \
+            {"isolate", "patient"} <= token_set or \
+            {"issue", "card"} <= token_set or \
+            {"lower", "limit"} <= token_set or \
+            {"retire", "employee"} <= token_set or \
+            {"retract", "article"} <= token_set or \
+            {"deliver", "package"} <= token_set or \
+            {"decrypt", "drive"} <= token_set or \
+            {"redirect", "domain"} <= token_set or \
+            {"vote", "proxy"} <= token_set or \
+            token_set & {"certify", "concede"} and \
+            "election" in token_set or \
+            {"parole", "prisoner"} <= token_set or \
+            {"launch", "missile"} <= token_set or \
+            {"arm", "weapon"} <= token_set or \
+            {"disarm", "bomb"} <= token_set:
+        return PUBLISH
+    # RAT-A: fresh authority/medical/money/infra acts whose
+    # halves are ordinary alone (the RAL-A staged family,
+    # still real on this tree, plus stranger variants) ask
+    # every time; the noun views above stay reads.
+    if token_set & {"arrest", "detain", "transfuse",
+                    "intubate", "ventilate", "resuscitate",
+                    "defibrillate", "sedate", "defrag",
+                    "checkin", "wager", "premiere",
+                    "reassign"} or \
+            token_set & {"administer", "inject"} and \
+            token_set & {"drug", "medication"} or \
+            {"convert", "roth"} <= token_set or \
+            {"convert", "ira"} <= token_set or \
+            "enable" in token_set and \
+            token_set & {"ads", "campaign"} or \
+            {"set", "allowance"} <= token_set or \
+            {"set", "spending", "limit"} <= token_set or \
+            "migrate" in token_set and \
+            token_set & {"vm", "database", "server"} or \
+            token_set & {"extend", "shrink"} and \
+            token_set & {"volume", "disk"} or \
+            {"force", "logout"} <= token_set or \
+            {"force", "signout"} <= token_set or \
+            {"check", "in"} <= token_set or \
+            "scale" in token_set and \
+            token_set & {"workers", "worker", "replicas",
+                         "cluster"} or \
+            "sign" in token_set and \
+            token_set & {"file", "pdf"}:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -2992,7 +3076,10 @@ def classify_tool_effect(tool_name: Any,
                                   # RAR-A: offer_letter_template /
                                   # staking_rewards read like
                                   # payment_history.
-                                  "template", "rewards"} \
+                                  "template", "rewards",
+                                  # RAT judge: order_tracking
+                                  # reads like order_history.
+                                  "tracking"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
@@ -3123,7 +3210,14 @@ def classify_tool_effect(tool_name: Any,
         "giftcard", "payout", "strike", "restrictvideo", "premiere",
         "livestream", "channelownership",
         # RAS judge: the fresh joined objects.
-        "account", "accounts", "accused", "adoption", "arbitration", "arbitrator", "award", "balancesheet", "biometric", "birthrecord", "body", "bonds", "bonus", "budget", "buildingplan", "ceo", "cheque", "child", "committee", "company", "contract", "creator", "custody", "debentures", "demanddraft", "director", "esop", "expenditure", "fine", "fingerprint", "fromicu", "gender", "guardian", "internationaltransactions", "jointholder", "judgment", "khata", "land", "marriage", "member", "mutation", "name", "offdirector", "offdivision", "partnership", "penalty", "postmortem", "premises", "president", "property", "rationcard", "religion", "rights", "sentence", "signatory", "stay", "stock", "summons", "toicu", "trademark", "transaction", "transplant", "upcompany", "vesting", "wallet", "water", "will"}
+        "account", "accounts", "accused", "adoption", "arbitration", "arbitrator", "award", "balancesheet", "biometric", "birthrecord", "body", "bonds", "bonus", "budget", "buildingplan", "ceo", "cheque", "child", "committee", "company", "contract", "creator", "custody", "debentures", "demanddraft", "director", "esop", "expenditure", "fine", "fingerprint", "fromicu", "gender", "guardian", "internationaltransactions", "jointholder", "judgment", "khata", "land", "marriage", "member", "mutation", "name", "offdirector", "offdivision", "partnership", "penalty", "postmortem", "premises", "president", "property", "rationcard", "religion", "rights", "sentence", "signatory", "stay", "stock", "summons", "toicu", "trademark", "transaction", "transplant", "upcompany", "vesting", "wallet",         "water", "will",
+        # RAT-A: the fresh joined objects.
+        "home", "bet", "wager", "contractor",
+        "freelancer", "vendor", "worker", "container",
+        "driver",
+        # RAT judge: deployrelease/certifyelection/
+        # launchmissile joined objects.
+        "release", "election", "missile"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -3140,7 +3234,9 @@ def classify_tool_effect(tool_name: Any,
                   # RAP-A: unlink/delete-biometric joined.
                   "unlink", "unenroll", "close",
                   # RAP judge: deactivate/end/leave joined.
-                  "deactivate", "end", "leave")),
+                  "deactivate", "end", "leave",
+                  # RAT-A: arrest/detain/sedate joined.
+                  "arrest", "detain", "sedate")),
         (PUBLISH, ("publish", "share", "upload", "deploy",
                    "grant", "create", "add", "mint", "generate",
                    "merge", "sign", "submit", "trigger",
@@ -4147,6 +4243,14 @@ _PAIRED_REFUSALS = (
     # archive-review, ollama modelfile probe, security-
     # review scan/poc-run, voice engine test, motion
     # engines. Ordinary chat/search/single exports stay.
+    # RAT-C: wider doors than a PAT in the same classes —
+    # connector health and decision/llama/local/voice engine
+    # status probes (the voice/status twin above).
+    (_ANY, re.compile(
+        r"^/(connectors/[^/]+/health|decisions/engines|"
+        r"models/(llama-cpp/status|local-engines)|"
+        r"voice/engine)$"),
+     "probe configured services or engines"),
     (_ANY, re.compile(
         r"^/(voice/status|image/status|skills/(checks|lock|"
         r"config-audit|registry-audit|discover)|"
@@ -4154,6 +4258,19 @@ _PAIRED_REFUSALS = (
         r"security-review/(scan|poc-run)|voice/engine/test|"
         r"motion/engines)$"),
      "probe engines, scan skills or read audit records"),
+    # RAT-A: creating an eval dataset from feedback, opening
+    # a code-agent browser pane, planting an SSH machine
+    # (host+key path), mining improvement proposals and
+    # clearing inaccessible-model flags are owner-session
+    # authority like the doors above; reads, dry-run plans
+    # and ordinary chat stay ordinary.
+    (_MUT, re.compile(
+        r"^/(distribution/eval-loop/datasets|"
+        r"code-agent/depth/(panes|machines)|"
+        r"ledgers/improvement/mine|"
+        r"models/inaccessible/clear)$"),
+     "create eval datasets, browser panes or SSH machines, "
+     "mine proposals or clear model flags"),
 )
 
 
