@@ -1,5 +1,23 @@
 # Sangam — current state (single source of truth)
 
+Round AP judge (2026-12-28, local `rap/judge`, base merged
+seam c0f7d357e lanes A-F; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+untouched): fresh stranger variants fixed failing-first
+across dynamic/shell/code floors, labels, refusal apps +
+already-open windows, MCP, PAT eval export, secret stores,
+Auto local/needs, beginner bracket/bullet/arrow paste,
+approval preview destinations + health/financial redaction,
+fill-plan selectors, tracker hosts, SSRF agreement,
+automation daily@09:00:00/mon-fri/morning-briefing plain
+spellings born off at 09:00 IST, calendar/email unknown
+keys + never-auto-send, settings device-word guides;
+ordinary reads pinned, rejects reasoned in test_rap_judge
+docstring. Judge + RAP A-F + RAO judge 58 passed, docs/pin
+neighbours 21 passed isolated. First-load re-pinned
+422,433/455,000 B gz (32,567 headroom). Details in
+CHANGELOG. Gate not passed, not perfect.
+
 Round AP lane A (2026-12-28, local `rap/a`, base RAO seam
 35ad17781; no file/push/merge; blocked rai-d/raj-c/ral-a/
 ral-b/ram-c untouched): controller/agent/browser/MCP/

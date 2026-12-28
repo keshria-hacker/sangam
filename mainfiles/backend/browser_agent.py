@@ -560,6 +560,11 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # RAP-C: tin/gstin/esn/iccid/vpa fields showed values
     # (segment match keeps destination/tint readable).
     "tin", "gstin", "esn", "iccid", "vpa",
+    # RAP judge: recovery/biometric/health/financial fields
+    # showed their values (segment match keeps destination/
+    # tint/coupon readable).
+    "recovery", "biometric", "diagnosis", "prescription",
+    "imei", "salary",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -656,7 +661,16 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"drivers", "license"} <= set(segments)
                 or {"driver", "license"} <= set(segments)
                 or {"2fa", "code"} <= set(segments)
-                or {"birth", "date"} <= set(segments)):
+                or {"birth", "date"} <= set(segments)
+                # RAP judge: pair-shaped health/identity/
+                # financial fields whose halves are ordinary.
+                or {"medical", "record"} <= set(segments)
+                or {"blood", "type"} <= set(segments)
+                or {"voter", "id"} <= set(segments)
+                or {"bank", "balance"} <= set(segments)
+                or {"credit", "score"} <= set(segments)
+                or {"home", "address"} <= set(segments)
+                or {"precise", "location"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -1449,7 +1463,33 @@ def consequential_action(action: dict) -> dict | None:
                 ({"export", "chat"}, "form"),
                 ({"tip"}, "purchase"),
                 ({"backup", "now"}, "form"),
-                ({"restore", "defaults"}, "form")):
+                ({"restore", "defaults"}, "form"),
+                # RAP judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"enroll", "now"}, "form"),
+                ({"lock", "screen"}, "form"),
+                ({"airplane", "mode"}, "form"),
+                ({"enable", "bluetooth"}, "form"),
+                ({"forget", "network"}, "form"),
+                ({"join", "network"}, "form"),
+                ({"connect", "vpn"}, "form"),
+                ({"disconnect", "vpn"}, "form"),
+                ({"allow", "camera"}, "form"),
+                ({"add", "participant"}, "form"),
+                ({"end", "call"}, "form"),
+                ({"add", "baggage"}, "purchase"),
+                ({"add", "driver"}, "form"),
+                ({"register", "vote"}, "form"),
+                ({"open", "demat"}, "form"),
+                ({"apply", "ipo"}, "purchase"),
+                ({"switch", "fund"}, "purchase"),
+                ({"apply", "now"}, "form"),
+                ({"call"}, "form"), ({"video", "call"}, "form"),
+                ({"accept", "call"}, "form"),
+                ({"close", "issue"}, "form"),
+                ({"generate", "token"}, "form"),
+                ({"branch", "protection"}, "form"),
+                ({"revert", "commit"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

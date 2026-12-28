@@ -2255,7 +2255,24 @@ def is_secret_file_path(path: str) -> bool:
                  "account.json", "signing.json",
                  "encryption.json", "master.json", "root.json",
                  "admin.json", "aws-key.json",
-                 "azure-key.json") or \
+                 "azure-key.json",
+                 # RAP judge: signing/master/verification/
+                 # biometric/health/identity/financial stores
+                 # and database/dump/people files are sensitive
+                 # material by exact name; export.csv and the
+                 # guides beside them stay readable.
+                 "signing-key.json", "master-key.json",
+                 "verification-code.txt", "biometric.json",
+                 "fingerprint.json", "diagnosis.json",
+                 "blood-type.json", "tax-id.json", "imei.json",
+                 "mother-maiden.json", "security-answer.json",
+                 "date-of-birth.json", "salary.json",
+                 "bank-balance.json", "credit-score.json",
+                 "home-address.json", "location.json",
+                 "database.sqlite3", "app.db", "dump.sql",
+                 "backup.sql", "users.csv", "customers.json",
+                 "employees.json", "payroll.xlsx",
+                 "salary.xlsx") or \
         (name.startswith("pulumi.") and
          name.endswith((".yaml", ".yml")) and
          name not in ("pulumi.yaml", "pulumi.yml")) or \
@@ -2280,7 +2297,9 @@ def is_secret_file_path(path: str) -> bool:
             "voter_id", "ration-card", "ration_card",
             "birth-certificate", "birth_certificate",
             "marriage-certificate", "marriage_certificate",
-            "marksheet"))
+            "marksheet",
+            # RAP judge: pan/medical-report documents by name.
+            "pan.", "medical-report", "medical_report"))
 
 
 def is_git_config_path(path: str) -> bool:

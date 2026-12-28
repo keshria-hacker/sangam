@@ -152,7 +152,16 @@ _LABELLED_SECRET_RE = re.compile(
     # beside totp code/ssn; guides stay readable.
     r"pin code|otp code|gpg key|gcp key|ssn number|"
     r"license number|national insurance|nhs number|"
-    r"insurance number|policy number|service account)"
+    r"insurance number|policy number|service account|"
+    # RAP judge: mnemonic/recovery/one-time/auth/jwt/hash/
+    # biometric/health/identity/financial labels rode whole
+    # beside seed/ssn; guides stay readable.
+    r"mnemonic phrase|recovery key|one-time code|auth code|"
+    r"jwt|password hash|biometric template|"
+    r"fingerprint template|medical record|diagnosis|"
+    r"prescription|blood type|aadhaar number|imei|salary|"
+    r"bank balance|credit score|home address|"
+    r"precise location)"
     r"(\s*[:=]\s*|\s+is\s+)"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
@@ -527,7 +536,30 @@ class MCPClient:
                         "BUN_INSTALL", "DENO_DIR", "ICEAUTHORITY",
                         "KUBERNETES_SERVICE_HOST",
                         "ANSIBLE_PRIVATE_KEY_FILE",
-                        "VAGRANT_HOME", "ETCDCTL_ENDPOINTS"}
+                        "VAGRANT_HOME", "ETCDCTL_ENDPOINTS",
+                        # RAP judge: cache/package/conda/aws-
+                        # profile/askpass/kerberos/session/
+                        # shell/browser/pager/audio/toolkit/
+                        # language/data homes and vault tokens
+                        # redirect code/credentials the same.
+                        "GOCACHE", "NUGET_PACKAGES", "BUNDLE_PATH",
+                        "CONDA_PREFIX", "AWS_PROFILE",
+                        "GIT_ASKPASS", "KRB5CCNAME",
+                        "DBUS_SESSION_BUS_ADDRESS",
+                        "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR",
+                        "SHELL", "BROWSER", "LESSOPEN",
+                        "MANPAGER", "PULSE_SERVER", "GTK_MODULES",
+                        "QT_PLUGIN_PATH", "LUA_PATH",
+                        "ANDROID_NDK_HOME", "FLUTTER_ROOT",
+                        "PUB_CACHE", "HEX_HOME", "MIX_HOME",
+                        "JULIA_DEPOT_PATH", "R_LIBS", "R_HOME",
+                        "SPARK_HOME", "HADOOP_HOME", "KAFKA_HOME",
+                        "ELASTICSEARCH_HOME", "CASSANDRA_HOME",
+                        "POSTGRES_HOME", "MYSQL_HOME",
+                        "ORACLE_HOME", "JETTY_HOME",
+                        "GLASSFISH_HOME", "WEBLOGIC_HOME",
+                        "PACKER_CACHE_DIR", "CONSUL_TOKEN",
+                        "NOMAD_TOKEN", "VAULT_TOKEN"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -698,7 +730,28 @@ class MCPClient:
                         "license_number", "driver_license",
                         "national_insurance", "nhs_number",
                         "health_id", "insurance_number",
-                        "policy_number", "claim_number"} \
+                        "policy_number", "claim_number",
+                        # RAP judge: hash/template/health/
+                        # identity/financial/location keys leak
+                        # like the rest.
+                        "password_hash", "pin_hash",
+                        "biometric_template",
+                        "fingerprint_template", "medical_record",
+                        "diagnosis", "prescription", "blood_type",
+                        "aadhaar_number", "imei", "imsi",
+                        "advertising_id", "precise_location",
+                        "home_address", "mother_maiden_name",
+                        "salary", "income", "bank_balance",
+                        "credit_score", "loan_amount",
+                        "criminal_record", "immigration_status",
+                        "visa_number", "green_card", "itin",
+                        "driving_licence", "vehicle_registration",
+                        "chassis_number", "engine_number",
+                        "health_record", "lab_result",
+                        "mental_health", "disability", "religion",
+                        "political_affiliation",
+                        "sexual_orientation", "union_membership",
+                        "child_name", "school_record"} \
                     or any(k.endswith((
                         "_secret", "_password", "_passwd",
                         "_code", "_key", "_token", "_pin",

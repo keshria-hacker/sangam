@@ -555,6 +555,13 @@ def clean_username_paste(value: str) -> str:
     table = re.fullmatch(r"\|(?:[^|]*\|)?\s*([^|]+?)\s*\|", text)
     if table:
         text = table.group(1).strip()
+    # RAP judge: "(Username: beginner)" / "[Username] beginner"
+    # — a bracketed label is the same paste shape.
+    if len(text) >= 2 and text[0] == "(" and text[-1] == ")":
+        text = text[1:-1].strip()
+    text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
+                  r"|login|account|handle|id)\]\s*", "",
+                  text, flags=re.IGNORECASE)
     text = re.sub(r"^(?:#{1,6}|[-*+]\s+\[[ xX]\]"
                   r"|[-*+•·→➜>]|\d+[.)]"
                   r"|[\U0001f300-\U0001faff☀-➿]\ufe0f?)\s+",
@@ -571,7 +578,10 @@ def clean_username_paste(value: str) -> str:
         r"|login|account|handle|id)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
-        r"(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*|\s+[-–—]\s+|\t\s*)",
+        # RAP judge: label|value, label>value and unicode
+        # arrows are the same label shape.
+        r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*"
+        r"|\s+[-–—]\s+|\t\s*)",
         "", text, flags=re.IGNORECASE)
     # RAP-B: a list comma glued after a quoted name
     # ("'beginner',") kept the quotes on.

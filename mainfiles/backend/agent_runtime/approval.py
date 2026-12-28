@@ -129,6 +129,9 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # identifiers rode verbatim (segment match keeps
     # destination/tint readable).
     "tin", "upi", "vpa", "esn", "iccid",
+    # RAP judge: health/financial identifiers rode verbatim
+    # (segment match keeps destination/tint readable).
+    "medical", "diagnosis", "prescription", "salary",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -155,6 +158,10 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "creditcard", "debitcard", "bankaccount",
                       "passportnumber", "pannumber",
                       "securityanswer", "socialsecurity", "maidenname",
+                      # RAP judge: health/financial compounds.
+                      "medicalrecord", "bloodtype", "bankbalance",
+                      "creditscore", "homeaddress",
+                      "preciselocation",
                       # FIX28-SEC: key/code/phrase compounds whose
                       # text labels FIX27/FIX28 scrub — the tray
                       # key list had not learned them (access_key,
@@ -731,8 +738,13 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # A data: value carries commas itself — judge it whole
         # before any joined-address split.
         if re.fullmatch(
-                r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source):\S+",
+                r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source"
+                r"|tg|upi|bitcoin|ethereum):\S+",
                 text):
+            return True
+        # RAP judge: a bare international phone number is a
+        # recipient destination like tel:+91… .
+        if re.fullmatch(r"\+\d[\d\s-]{6,}\d", text):
             return True
         tokens = [t for t in re.split(r"[\s,;|]+", text) if t]
         if len(tokens) > 1:
@@ -745,7 +757,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # and a bare IPv4 quad are exact destinations too; a
         # three-part version (1.2.3) stays ordinary.
         if re.fullmatch(
-                r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source):\S+",
+                r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source"
+                r"|tg|upi|bitcoin|ethereum):\S+",
                 text) or re.fullmatch(
                 r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?", text):
             return True
@@ -774,8 +787,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # one and hid every host after the first.
         # RAK judge: semicolon-joined addresses likewise.
         tokens = [t for t in re.split(r"[\s,;|]+", value.strip()) if t]
+        # RAP judge: a ;/, recipient list of bare emails is
+        # several destinations — _address_shaped never knew
+        # an email, so only the last domain was named.
         if len(tokens) > 1 and all(
-                _address_shaped(t) for t in tokens):
+                _address_shaped(t) or _exact_address(t)
+                for t in tokens):
             for token in tokens:
                 _note(token)
             return
@@ -1031,7 +1048,33 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     except Exception:  # noqa: BLE001 — keep raw
                         pass
                 scheme = (parsed.scheme or "").lower()
-                if host:
+                # RAP judge: wa.me/<number>, tg://resolve?
+                # domain=x and upi://pay?pa=x@bank name no
+                # recipient in the generic host branch — the
+                # number/user/payee IS the destination judged.
+                _special = None
+                if host in ("wa.me", "api.whatsapp.com"):
+                    _num = re.search(r"\d{7,}", parsed.path)
+                    if _num:
+                        _special = f"{host}/{_num.group(0)}"
+                elif scheme == "tg":
+                    _dom = re.search(r"domain=([^&]+)",
+                                     parsed.query)
+                    _special = (f"tg:{_dom.group(1)}" if _dom
+                                else "tg:" + parsed.path.strip("/"))
+                elif scheme == "upi":
+                    _pa = re.search(r"pa=([^&]+)", parsed.query)
+                    _special = (f"upi:{_pa.group(1)}" if _pa
+                                else "upi: (no payee named)")
+                elif scheme in ("bitcoin", "ethereum") \
+                        and parsed.path:
+                    _special = f"{scheme}:{parsed.path}"
+                elif re.fullmatch(r"\+\d[\d\s-]{6,}\d",
+                                  cleaned):
+                    _special = cleaned
+                if _special is not None:
+                    host = _special
+                elif host:
                     invalid_port = ""
                     try:
                         port = parsed.port
@@ -1066,6 +1109,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                         .rstrip(".")
                     host = (f"mailto:{domain}" if scheme
                             else domain)
+                elif re.fullmatch(r"\+\d[\d\s-]{6,}\d",
+                                  cleaned):
+                    host = cleaned
                 elif scheme in ("tel", "sms", "whatsapp") \
                         and parsed.path:
                     # RAP-C: tel:/sms: named no destination —
@@ -1096,7 +1142,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             except ValueError:
                 host = ""
         if index < 50:
-            hosts.append(_scrub_preview_text(host)[:253]
+            # RAP judge: a UPI payee is the destination
+            # judged — the generic scrub redacts "upi:…"
+            # as a labelled secret and hides it again.
+            hosts.append(host[:253] if host.startswith("upi:")
+                         and "@" in host else
+                         _scrub_preview_text(host)[:253]
                          if host else "(address unreadable)")
     # RAC judge: the 500-char cap hid the last hosts of a full
     # 8-page batch with long names — the blind approval this

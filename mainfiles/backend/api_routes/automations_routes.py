@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..auth import get_current_user
 from ..automations import (
+    canonical_automation_action,
     canonical_automation_timezone,
     compute_next_run,
     config_timezone,
@@ -75,7 +76,9 @@ def _validate(payload: AutomationIn) -> datetime | None:
     # choice; store both plainly so the card and the runner
     # see one spelling.
     if isinstance(payload.action, str):
-        payload.action = payload.action.strip().lower()
+        # RAP judge: "morning/daily briefing" stored plainly.
+        payload.action = canonical_automation_action(
+            payload.action)
     if isinstance(payload.trigger, str):
         payload.trigger = payload.trigger.strip()
     if not payload.name.strip():

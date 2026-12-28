@@ -521,7 +521,18 @@ _BASH_DELETE_CORE = (
     r"|\bbtrfs\s+subvolume\s+delete\b"
     r"|\bmdadm\s+--stop\b|\broute\s+delete\b"
     r"|\bifconfig\s+\S+\s+down\b"
-    r"|(?<![\w-])(?:Clear-Disk|Uninstall-Package)\b")
+    r"|(?<![\w-])(?:Clear-Disk|Uninstall-Package)\b"
+    # RAP judge: fly/wrangler/dokku destroys, tmutil/wbadmin
+    # backup deletes, oci/openstack bucket/stack deletes and
+    # nix/emerge/xbps/pkg removes destroy like rm.
+    r"|\bflyctl\s+destroy\b|\bwrangler\s+delete\b"
+    r"|\bdokku\s+apps:destroy\b"
+    r"|\btmutil\s+delete\b|\bwbadmin\s+delete\b"
+    r"|\boci\b[^;&|]*\bbucket\s+delete\b"
+    r"|\bopenstack\s+stack\s+delete\b"
+    r"|\bnix-collect-garbage\b[^;&|]*\s-d\b"
+    r"|\bemerge\s+--unmerge\b|\bxbps-remove\b"
+    r"|\bpkg\s+delete\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -709,7 +720,20 @@ _BASH_PUBLISH = re.compile(
     r"|\bmix\s+hex\.publish\b|\bpub\s+publish\b"
     r"|\bswift\s+package\s+publish\b"
     r"|\bcocoapods\s+trunk\s+push\b"
-    r"|(?<![\w-])aria2c\b",
+    r"|(?<![\w-])aria2c\b"
+    # RAP judge: cap/kamal deploys, make/cmake/ninja/meson
+    # install, task-runner deploy, bazel/buck run, shell
+    # eval/exec and curl/wget/axel/yt-dlp/gallery-dl
+    # downloads publish/run/write like aria2c / cdk deploy.
+    r"|\bcap\b[^;&|]*\bdeploy\b|\bkamal\s+deploy\b"
+    r"|\b(?:make|ninja|meson)\s+install\b"
+    r"|\bcmake\s+--install\b"
+    r"|\b(?:just|task|make|yarn|pnpm)\s+deploy\b"
+    r"|\b(?:npm|bun|deno)\s+(?:run|task)\s+deploy\b"
+    r"|\b(?:bazel|buck2)\s+run\b"
+    r"|(?<![\w-])(?:eval|exec)\s+\S"
+    r"|\bcurl\b[^;&|]*(?:\s-o\s|\s-O\b|--output\b)"
+    r"|(?<![\w-])(?:wget|axel|yt-dlp|gallery-dl)\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -957,7 +981,35 @@ _CODE_DELETE = re.compile(
     r"|\bgzip\.open\s*\([^)]*,\s*['\"][wa]"
     r"|\bshutil\.copy\w*\s*\(|\bos\.(?:link|mkdir|"
     r"makedirs)\s*\("
-    r"|\bPath\s*\([^)]*\)\s*\.\s*(?:mkdir|touch)\s*\()",
+    r"|\bPath\s*\([^)]*\)\s*\.\s*(?:mkdir|touch)\s*\("
+    # RAP judge: __import__, redis/elastic writes, session
+    # flush, queryset/bulk writes, dump-family, task-family,
+    # clipboard, playwright page acts, findByIdAndDelete,
+    # db/fs/local-storage/caches/location/element-click/
+    # share/ldap writes write/run like write_text.
+    r"|__import__\s*\("
+    r"|\bredis\w*\s*\([^)]*\)\s*\.\s*"
+    r"(?:set|delete|flushall|flushdb)\s*\("
+    r"|\belasticsearch\w*\s*\([^)]*\)\s*\.\s*"
+    r"(?:index|delete|update)\s*\("
+    r"|\bsession\.flush\s*\(|\bqueryset\.update\s*\("
+    r"|\.(?:bulk_create|update_or_create|to_json|savetxt|"
+    r"imwrite|writestr|extractall|findByIdAndDelete)\s*\("
+    r"|\bsoundfile\.write\s*\(|\btarfile\.open\s*\([^)]*\)"
+    r"\s*\.\s*(?:extractall|add)\s*\("
+    r"|\b(?:pickle|json|yaml|marshal)\.dump\s*\("
+    r"|\basyncio\.(?:create_task|ensure_future)\s*\("
+    r"|\.(?:submit|apply_async)\s*\("
+    r"|\bpyperclip\.copy\s*\("
+    r"|\bpage\.(?:click|fill|press)\s*\("
+    r"|\bdb\.(?:insert|delete)\s*\("
+    r"|\bfs\.(?:mkdir|copyFile|createWriteStream)(?:Sync)?\s*\("
+    r"|\b(?:localStorage|sessionStorage)\."
+    r"(?:setItem|removeItem)\s*\("
+    r"|\bcaches\.delete\s*\("
+    r"|\blocation\.(?:assign|replace)\s*\("
+    r"|\belement\.click\s*\(|\bnavigator\.share\s*\("
+    r"|\bldap\w*\.(?:modify|delete|add)\s*\()",
 
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
@@ -1061,7 +1113,11 @@ _CODE_SEND = re.compile(
     r"|\bsendgrid\w*\.send\s*\("
     r"|\bXMLHttpRequest\s*\(\s*\)\s*\.send\s*\("
     r"|\bsocket\.send\s*\("
-    r"|\bkafka\w*\.send\s*\(",
+    r"|\bkafka\w*\.send\s*\("
+    # RAP judge: websocket send, twilio calls.create and
+    # kafka produce send like messages.create.
+    r"|\bwebsocket\.send\s*\(|\.calls\.create\s*\("
+    r"|\bkafka\w*\.produce\s*\(",
     re.IGNORECASE)
 
 
@@ -1354,7 +1410,12 @@ def classify_tool_effect(tool_name: Any,
                                   "confirm", "change", "set",
                                   # RAO-A: enable_location_
                                   # history acts, not views.
-                                  "update", "reset", "enable"}:
+                                  "update", "reset", "enable"} \
+            and tokens not in (["renew", "policy"],
+                               ["topup", "balance"]):
+        # RAP judge: renew_policy / topup_balance are the
+        # act itself, not a policy/balance view (a longer
+        # renew_*_status name still reads, above).
         return None
     # RAN judge: fresh acts whose halves are ordinary alone —
     # evacuation/demolition/repossession/impound/layoff destroy
@@ -2154,6 +2215,50 @@ def classify_tool_effect(tool_name: Any,
                          "decrypt"} and \
             "database" in token_set:
         return PUBLISH
+    # RAP judge: fresh two-token effects whose halves are
+    # ordinary alone — vaccination/company/salary/policy/
+    # virtual-card/SIM/roaming/topup/recharge/surrender/
+    # check-in/baggage/wheelchair/stay/tip/cab/car/engine/
+    # bridge/queue/demat/fund/IPO/vote/participant/mic/
+    # network/camera/bluetooth/wifi/airplane/shutdown/
+    # restart/backup acts all ask every time.
+    if {"schedule", "vaccination"} <= token_set or \
+            {"incorporate", "company"} <= token_set or \
+            {"set", "salary"} <= token_set or \
+            {"renew", "policy"} <= token_set or \
+            {"issue", "virtual", "card"} <= token_set or \
+            {"swap", "sim"} <= token_set or \
+            {"enable", "roaming"} <= token_set or \
+            token_set & {"topup", "recharge"} and \
+            token_set & {"balance", "mobile"} or \
+            {"surrender", "license"} <= token_set or \
+            {"checkin", "flight"} <= token_set or \
+            {"add", "baggage"} <= token_set or \
+            {"request", "wheelchair"} <= token_set or \
+            {"extend", "stay"} <= token_set or \
+            {"tip", "driver"} <= token_set or \
+            {"hail", "cab"} <= token_set or \
+            {"unlock", "car"} <= token_set or \
+            {"start", "engine"} <= token_set or \
+            {"bridge", "assets"} <= token_set or \
+            {"queue", "transaction"} <= token_set or \
+            {"open", "demat"} <= token_set or \
+            {"switch", "fund"} <= token_set or \
+            {"apply", "ipo"} <= token_set or \
+            {"register", "vote"} <= token_set or \
+            {"admit", "participant"} <= token_set or \
+            {"mute", "microphone"} <= token_set or \
+            token_set & {"forget", "join"} and \
+            "network" in token_set or \
+            {"allow", "camera"} <= token_set or \
+            {"enable", "bluetooth"} <= token_set or \
+            {"turn", "off", "wifi"} <= token_set or \
+            {"airplane", "mode"} <= token_set or \
+            token_set & {"shutdown", "restart"} and \
+            "computer" in token_set or \
+            {"shut", "down", "computer"} <= token_set or \
+            {"create", "backup"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -2244,7 +2349,12 @@ def classify_tool_effect(tool_name: Any,
         "creditlimit", "rewards", "accounts", "identity",
         "kyc", "passport", "aadhaar", "biometric", "pin",
         "passkey", "alldevices", "workspace", "quarantine",
-        "port", "dnsrecord"}
+        "port", "dnsrecord",
+        # RAP judge: the fresh joined objects.
+        "cash", "bankaccount", "tax", "hotel", "reservation",
+        "team", "secret", "prescription", "screen", "live",
+        "network",
+        "camera", "bluetooth"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -2259,7 +2369,9 @@ def classify_tool_effect(tool_name: Any,
                   "fire", "suspend", "drop", "disable",
                   "impersonate", "expel", "restart", "record",
                   # RAP-A: unlink/delete-biometric joined.
-                  "unlink", "unenroll", "close")),
+                  "unlink", "unenroll", "close",
+                  # RAP judge: deactivate/end/leave joined.
+                  "deactivate", "end", "leave")),
         (PUBLISH, ("publish", "share", "upload", "deploy",
                    "grant", "create", "add", "mint", "generate",
                    "merge", "sign", "submit", "trigger",
@@ -2290,7 +2402,11 @@ def classify_tool_effect(tool_name: Any,
                    "enrol", "add", "remove", "signout",
                    "archive", "restore", "locate", "ring",
                    "allow", "quarantine", "release", "open",
-                   "forward")),
+                   "forward",
+                   # RAP judge: rotate/stake/refill/go/pair/
+                   # connect joined verbs.
+                   "rotate", "stake", "refill", "go", "pair",
+                   "connect")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
@@ -2306,7 +2422,9 @@ def classify_tool_effect(tool_name: Any,
                  "charge", "report", "void", "release",
                  "block",
                  # RAN-A: upgrade/order joined verbs.
-                 "upgrade", "order")),
+                 "upgrade", "order",
+                 # RAP judge: downgrade joined verb.
+                 "downgrade")),
     )
     if not (token_set & _READ_TOKENS):
         for token in tokens:

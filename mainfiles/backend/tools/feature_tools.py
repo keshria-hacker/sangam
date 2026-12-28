@@ -520,7 +520,10 @@ async def create_automation_handler(name: str, trigger: str, task: str,
                for v in (name, trigger, task, action)):
         return {"error": "name, trigger, task and action must be text"}
     name, trigger, task = name.strip(), trigger.strip(), task.strip()
-    action = action.strip().lower()  # RAP-E: plain spelling
+    from ..automations import canonical_automation_action
+
+    # RAP-E/judge: plain spelling stored plainly.
+    action = canonical_automation_action(action)
     # RAF-E: a long name was silently cut to 200, and there
     # was no timezone at all — "daily 9am" fired at 9am UTC,
     # 2:30pm in India. Refuse the cut; take the timezone the

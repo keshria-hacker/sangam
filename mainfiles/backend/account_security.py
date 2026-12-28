@@ -276,6 +276,11 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/config-audit$"),
     re.compile(r"^/privacy/archive-review$"),
     re.compile(r"^/ledgers/(abstention|improvement)(/|$)"),
+    # RAP judge: exporting a whole eval suite/run (prompts +
+    # expected answers) is the whole-store export twin above;
+    # the paired floor already refuses it (RAP-C), a read PAT
+    # must not be the wider door. Single reads stay ordinary.
+    re.compile(r"^/eval-suites/[^/]+/(export|runs/[^/]+/export)$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -1102,14 +1107,18 @@ def clean_pasted_code(code: str) -> str:
         r"\s*(?:(?:your|enter(?:\s+this)?)\s+)?"
         r"(?:verification\s+code|code|otp"
         r"|one[- ]time code|pin|passcode)"
-        r"\s*(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*"
-        r"|\s+[-–—]\s+)?((?:\d[-. ]?){5}\d)"
+        r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
+        r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:[.!?…]+,?)?\s*",
         normalised, re.IGNORECASE)
     if labelled:
         return re.sub(r"\D", "", labelled.group(1))
     bare = re.fullmatch(
-        r"\s*((?:\d[-. ]?){5}\d)(?:[.!?…]+,?)?\s*", normalised)
+        # RAP judge: underscore grouping and "123456 is your
+        # code" are the same paste shape.
+        r"\s*((?:\d[-._ ]?){5}\d)"
+        r"(?:\s+is\s+(?:your\s+)?(?:code|otp))?"
+        r"(?:[.!?…]+,?)?\s*", normalised)
     if bare:
         return re.sub(r"\D", "", bare.group(1))
     # RAH judge: invisible characters and (code)/[code] wrapping.

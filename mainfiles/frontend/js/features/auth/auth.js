@@ -191,6 +191,9 @@ function cleanUsernamePaste(value) {
     // RAP-B: a markdown table row ("| Username | beginner |")
     // mirrors the server — the name is the last cell.
     .replace(/^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$/, '$1')
+    // RAP judge: "(Username: …)" / "[Username] …" mirror.
+    .replace(/^\((.+)\)$/, '$1')
+    .replace(/^\[(?:username|user\s+name|user|login\s+id|login|account|handle|id)\]\s*/i, '')
     // RAO-B: heading/checkbox/emoji-bullet lines, an
     // italic/underscore-bold label, a fullwidth colon or
     // en/em dash label, guillemet/CJK wrapping and a trailing
@@ -199,7 +202,7 @@ function cleanUsernamePaste(value) {
     .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
     // RAP-B: "Sign in as …", semicolon/arrow/tab labels mirror.
     .replace(/^(?:sign\s+in|log\s+in|login)\s+as\s+/i, '')
-    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*|\s+[-–—]\s+|\t\s*)/i, '')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
     .trim().replace(/[,;]+$/, '')
     .trim().replace(/^(\*\*|__|~~|==|["'`\u201c\u2018(\[{<«【])+|(\*\*|__|~~|==|["'`\u201d\u2019)\]}>»】])+$/g, '').trim()
     .replace(/^@(?=[^@]+$)/, '')
@@ -220,8 +223,8 @@ function cleanResetCode(raw) {
       .replace(/^\|(?:[^|]*\|)?\s*([^|]+?)\s*\|$/, '$1')
       .replace(/^(?:#{1,6}|[-*+]\s+\[[ xX]\]|[-*+•·→➜>]|\d+[.)]|[\u{1f300}-\u{1faff}\u2600-\u27ff]\ufe0f?)\s+/u, '')
       .replace(/^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*/s, '$1 ')
-      .replace(/^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*|\s+[-–—]\s+)/i, '')
-      .replace(/^(?:your\s+)?code\s*(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*|\s+[-–—]\s+)/i, '')
+      .replace(/^(?:(?:your|my)\s+)?(?:password\s+)?reset[\s-]+code\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
+      .replace(/^(?:your\s+)?code\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
       .trim();
     if (text === before) break;
   }

@@ -121,7 +121,21 @@ LOCAL_PROVIDERS = frozenset({
     "localai-local", "mlx-local", "onnx-local",
     "piper-local", "coqui-local", "comfyui-local",
     "automatic1111-local", "invokeai-local",
-    "fooocus-local"})
+    "fooocus-local",
+    # RAP judge: the same local engines/models in their
+    # -local/on-device/web spellings are known-free too.
+    # Edge/device/embedded/wasm-ai could be a cloud edge
+    # and stay unknown; a cloud twin is not known-free.
+    "lmstudio-local", "llamacpp-local", "llama-cpp-local",
+    "textgen-local", "koboldcpp-local", "gpt4all-ai",
+    "local-llm", "offline-llm", "on-device", "webllm",
+    "mlc-llm", "transformers-js", "onnxruntime-web",
+    "tensorflow-js", "mediapipe-local", "apple-intelligence",
+    "phi-local", "gemma-local", "llama-local",
+    "mistral-local", "qwen-local", "deepseek-local",
+    "smollm-local", "controlnet-local", "whisperx",
+    "vosk-local", "bark-local", "xtts-local",
+    "musicgen-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1075,7 +1089,14 @@ def _needs_from_request(
                                          # input too.
                                          "scan", "handwriting",
                                          "chart", "diagram",
-                                         "signature")
+                                         "signature",
+                                         # RAP judge: picture/
+                                         # camera/screen/webcam/
+                                         # graph parts need
+                                         # image input too.
+                                         "picture", "camera",
+                                         "screen", "webcam",
+                                         "graph")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)
@@ -1089,7 +1110,12 @@ def _needs_from_request(
                                          # parts need audio
                                          # input too.
                                          "podcast", "audiobook",
-                                         "song", "music")
+                                         "song", "music",
+                                         # RAP judge: recording/
+                                         # microphone parts need
+                                         # audio input too.
+                                         "recording",
+                                         "microphone")
                    for p in parts):
                 needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
@@ -1107,7 +1133,10 @@ def _needs_from_request(
                                          # RAP-A: movie/
                                          # animation parts
                                          # need vision too.
-                                         "movie", "animation")
+                                         "movie", "animation",
+                                         # RAP judge: clip
+                                         # parts need vision.
+                                         "clip")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

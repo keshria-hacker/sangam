@@ -215,14 +215,18 @@ def clean_pair_code(presented: str | None) -> str:
         r"(?:(?:your|enter(?:\s+this)?)\s+)?"
         r"(?:pair(?:ing)?\s+code"
         r"|verification\s+code|code|otp|pin|passcode)\s*"
-        r"(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*"
-        r"|\s+[-–—]\s+)?((?:\d[-. ]?){5}\d)"
+        r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
+        r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:[.!?…]+,?)?",
         text, re.IGNORECASE)
     if labelled:
         return re.sub(r"\D", "", labelled.group(1))
     bare = re.fullmatch(
-        r"((?:\d[-. ]?){5}\d)(?:[.!?…]+,?)?", text)
+        # RAP judge: underscore grouping and "123456 is your
+        # code" are the same paste shape.
+        r"((?:\d[-._ ]?){5}\d)"
+        r"(?:\s+is\s+(?:your\s+)?(?:code|otp))?"
+        r"(?:[.!?…]+,?)?", text, re.IGNORECASE)
     return re.sub(r"\D", "", bare.group(1)) if bare else text
 
 

@@ -589,6 +589,24 @@ _FLOOR_PHRASES = (
     ("publish", "enable location"),
     ("publish", "allow notifications"),
     ("delete", "discard draft"), ("publish", "export chat"),
+    # RAP judge: fresh authority phrases in label spelling
+    # (the dynamic/browser floor).
+    ("publish", "enroll now"), ("delete", "lock screen"),
+    ("publish", "airplane mode"),
+    ("publish", "enable bluetooth"),
+    ("delete", "forget network"), ("publish", "join network"),
+    ("publish", "connect vpn"), ("delete", "disconnect vpn"),
+    ("publish", "allow camera"),
+    ("publish", "add participant"), ("delete", "end call"),
+    ("spend", "add baggage"), ("publish", "add driver"),
+    ("publish", "register to vote"),
+    ("publish", "open demat account"), ("spend", "apply for ipo"),
+    ("spend", "switch fund"), ("publish", "apply now"),
+    ("send", "call"), ("send", "video call"),
+    ("send", "accept call"), ("delete", "close issue"),
+    ("publish", "generate token"),
+    ("publish", "enable branch protection"),
+    ("delete", "revert commit"),
     ("delete", "backup now"), ("delete", "restore defaults"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
@@ -862,7 +880,11 @@ _PASSWORD_MANAGERS = frozenset({
     "infisical",
     # RAO judge: keychain/authenticator/hardware-key vaults.
     "applekeychain", "keychain", "duomobile", "duo",
-    "yubikeymanager", "yubikey"})
+    "yubikeymanager", "yubikey",
+    # RAP judge: vault/authenticator hosts like the above.
+    "passbolt", "vaultwarden", "aegisauthenticator", "2fas", "aegis",
+    "2fas", "rsasecurid", "securid", "yubicoauthenticator",
+    "clerkdashboard", "microsoftentra", "entra"})
 _SHELL_APPS = frozenset({
     "cmd", "powershell", "pwsh", "terminal", "bash", "wsl",
     "regedit", "rundll32", "mshta", "wscript", "cscript",
@@ -978,7 +1000,31 @@ _SHELL_APPS = frozenset({
     "hetznercloud", "cloudflaredashboard", "route53",
     "namecheap", "godaddy", "porkbun", "okta", "onelogin",
     "pingidentity", "auth0", "defender", "filevault",
-    "timemachine", "iterm", "iterm2", "zsh"})
+    "timemachine", "iterm", "iterm2", "zsh",
+    # RAP judge: RMM/MDM/cloud-console/hosting-panel/db-admin/
+    # security-console hosts hand over the machine or its
+    # infrastructure like the hosts above. Monitoring/CRM
+    # tools (Datadog/Salesforce) stay ordinary.
+    "pdqdeploy", "ivanti", "microsoftintune", "intune",
+    "jamfpro", "jamf", "kandji", "workspaceone", "proxmox",
+    "rancher", "portainer", "argocd", "jenkins",
+    "octopusdeploy", "terraformcloud", "ansibletower", "awx",
+    "chefautomate", "puppetenterprise", "consul", "nomad",
+    "teleport", "tailscale", "zscaler", "netskope",
+    "paloaltoglobalprotect", "globalprotect", "forticlient",
+    "ciscoanyconnect", "anyconnect", "pulsesecure",
+    "googleworkspaceadmin", "microsoft365admin",
+    "twilioconsole", "sendgrid", "mailgun", "cpanel", "plesk",
+    "directadmin", "webmin", "cockpit", "datagrip",
+    "tableplus", "owaspzap", "nessus", "crowdstrike",
+    "sentinelone", "sophos", "eset", "kaspersky", "norton",
+    "bitdefender", "malwarebytes", "littlesnitch", "glasswire",
+    "pfsense", "opnsense", "fortigate", "sonicwall",
+    "watchguard", "proofpoint", "mimecast", "darktrace",
+    "wazuh", "graylog", "securityonion", "hostinger",
+    "bluehost", "siteground", "wpengine", "kinsta",
+    "cloudways", "ovhcloud", "scaleway", "upcloud",
+    "appwrite", "pocketbase", "convex", "charlesproxy"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -1008,7 +1054,18 @@ _PAYMENT_APPS = frozenset({
     "webull", "etoro", "thinkorswim", "metatrader",
     "ctrader", "ninjatrader", "quickbooks", "xero",
     "freshbooks", "zohobooks", "tally", "gusto", "adp",
-    "paychex"})
+    "paychex",
+    # RAP judge: crypto/payment/accounting/payroll/HR apps
+    # are banking windows like the apps above.
+    "rabby", "argent", "safewallet", "fireblocks", "bitgo",
+    "bybit", "okx", "kucoin", "bitstamp", "gemini",
+    "bitfinex", "htx", "mexc", "gateio", "nexo", "wise",
+    "applepay", "bhimupi", "amazonpay", "mobikwik",
+    "razorpay", "stripedashboard", "squaredashboard",
+    "adyen", "payu", "cashfree", "waveaccounting", "sage",
+    "netsuite", "sap", "microsoftdynamics", "busyaccounting",
+    "vyapar", "cleartax", "keka", "darwinbox", "greythr",
+    "bamboohr", "workday", "rippling", "deel"})
 
 
 def detect_refusal(action: str, args: dict | None,
@@ -1074,7 +1131,59 @@ def detect_refusal(action: str, args: dict | None,
                 "awsmanagementconsole", "awsconsole",
                 "azureportal", "googlecloudconsole",
                 "cloudflare", "godaddy", "namecheap",
-                "registryeditor")):
+                "registryeditor",
+                # RAP judge: already-open windows for the
+                # fresh refusal families above.
+                "pdqdeploy", "ivanti", "microsoftintune",
+                "jamfpro", "kandji", "workspaceone", "proxmox",
+                "rancher", "portainer", "argocd", "jenkins",
+                "octopusdeploy", "terraformcloud",
+                "ansibletower", "awx", "chefautomate",
+                "puppetenterprise", "teleport", "tailscale",
+                "zscaler", "netskope", "globalprotect",
+                "forticlient", "anyconnect", "pulsesecure",
+                "passbolt", "vaultwarden", "aegisauthenticator", "2fas",
+                "rsasecurid", "yubicoauthenticator", "rabby",
+                "argent", "safewallet", "fireblocks", "bitgo",
+                "bybit", "kucoin", "bitstamp", "gemini",
+                "bitfinex", "nexo", "amazonpay", "mobikwik",
+                "razorpay", "stripedashboard",
+                "squaredashboard", "adyen", "cashfree",
+                "waveaccounting", "netsuite",
+                "microsoftdynamics", "busyaccounting", "vyapar",
+                "cleartax", "keka", "darwinbox", "greythr",
+                "bamboohr", "workday", "rippling",
+                "clerkdashboard", "microsoftentra",
+                "googleworkspaceadmin", "microsoft365admin",
+                "microsofte6sadmin",
+                "twilioconsole", "sendgrid", "mailgun",
+                "cpanel", "plesk", "directadmin", "webmin",
+                "cockpit", "datagrip", "tableplus", "owaspzap",
+                "nessus", "crowdstrike", "sentinelone",
+                "sophos", "eset", "kaspersky", "norton",
+                "bitdefender", "malwarebytes", "littlesnitch",
+                "glasswire", "pfsense", "opnsense", "fortigate",
+                "sonicwall", "watchguard", "proofpoint",
+                "mimecast", "darktrace", "wazuh", "graylog",
+                "securityonion", "hostinger", "bluehost",
+                "siteground", "wpengine", "kinsta", "cloudways",
+                "ovhcloud", "scaleway", "upcloud", "appwrite",
+                "pocketbase", "convex", "charlesproxy",
+                "keeper", "roboform", "enpass", "zohovault",
+                "authy", "googleauthenticator",
+                "microsoftauthenticator", "ledgerlive",
+                "trezorsuite", "exodus", "electrum", "phantom",
+                "cashapp", "phpmyadmin",
+                "pgadmin", "mongodbcompass", "redisinsight",
+                "dbeaver", "mysqlworkbench",
+                "sqlservermanagementstudio", "wireshark",
+                "burpsuite", "zenmap", "metasploit",
+                "windowssecurity", "postman", "insomnia",
+                "fiddler", "gotomypc", "dameware", "netsupport",
+                "beyondtrust", "screenconnect",
+                "connectwisecontrol", "kaseya", "dattormm",
+                "atera", "syncro", "action1", "citrixworkspace",
+                "vmwarehorizon", "consul", "nomad")):
         return ("Sangam will not control banking, payment, "
                 "password or remote-access windows. Do that "
                 "yourself.")

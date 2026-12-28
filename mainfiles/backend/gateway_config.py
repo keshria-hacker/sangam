@@ -73,6 +73,17 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     table = re.fullmatch(r"\|(?:[^|]*\|)?\s*([^|]+?)\s*\|", ep)
     if table:
         ep = table.group(1).strip()
+    # RAP judge: "(Base URL: http://…)" and a bullet/numbered
+    # label line ("• Base URL: …", "1. Base URL: …") are the
+    # same paste shape; the scheme check still runs below.
+    if len(ep) >= 2 and ep[0] == "(" and ep[-1] == ")":
+        ep = ep[1:-1].strip()
+    ep = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+"
+                r"(?=(?:url|uri|address|base\s+url|server|"
+                r"ollama|api\s+endpoint|api\s+address|endpoint|"
+                r"host|gateway|server\s+address|"
+                r"use\s+this\s+address)\b)", "", ep,
+                flags=re.IGNORECASE)
     # RAJ-B: a whole curl command copied from API docs — the
     # address in it is the gateway address. Extract only the
     # first http(s) address; a curl line with none still refuses
@@ -134,8 +145,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 r"|api\s+endpoint|api\s+address|endpoint|host"
                 r"|gateway(?:\s+(?:address|url))?|server\s+address"
                 r"|use\s+this\s+address)"
-                r"\s*(?:\s*(?:->|=>)\s*|[:=：;]\s*"
-                r"|\s+[-–—]\s*))"  # RAO judge: = label
+                r"\s*(?:\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
+                r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
     ep = re.sub(r"^(?:url|uri)\s*=\s*(?=[\"']?https?://)",
                 "", ep, flags=re.IGNORECASE)

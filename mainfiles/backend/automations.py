@@ -179,9 +179,31 @@ _BARE_TRIGGER_SYNONYMS = {"every day": "daily",
 
 def _canonical_trigger(trigger: Any) -> Any:
     if isinstance(trigger, str):
+        text = trigger.strip()
+        # RAP judge: "daily@09:00:00" (seconds spelled out)
+        # and "mon-fri@09:00" are the daily/weekdays schedule
+        # in plain spelling, like "daily 9am" already was.
+        text = re.sub(
+            r"^(daily|weekdays|weekends)@([01]?\d|2[0-3])"
+            r":([0-5]\d):00$", r"\1@\2:\3", text,
+            flags=re.IGNORECASE)
+        text = re.sub(r"^mon(?:day)?\s*-\s*fri(?:day)?@",
+                      "weekdays@", text, flags=re.IGNORECASE)
         return _BARE_TRIGGER_SYNONYMS.get(
-            " ".join(trigger.strip().lower().split()), trigger)
+            " ".join(text.lower().split()), text)
     return trigger
+
+
+def canonical_automation_action(action: Any) -> Any:
+    """RAP judge: "morning briefing" / "daily briefing" are
+    the briefing choice in plain words (summary/brief stay
+    ambiguous and refuse plainly)."""
+    if isinstance(action, str):
+        cleaned = " ".join(action.strip().lower().split())
+        if cleaned in ("morning briefing", "daily briefing"):
+            return "briefing"
+        return cleaned
+    return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",
                     "शाम", "रात", "दोपहर"}
 
@@ -359,7 +381,7 @@ def validate_automation(trigger: str, action: str) -> str | None:
                         "would never run. Pick a real date.")
     # RAP-E: plain spelling (" Briefing ") is that choice,
     # like the trigger beside it.
-    if action.strip().lower() not in {
+    if canonical_automation_action(action) not in {
             "agent", "chat", "briefing", "backup",
             "dependency-brief"}:
         return ("Choose what this automation should do: run "

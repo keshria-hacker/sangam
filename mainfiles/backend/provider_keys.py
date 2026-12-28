@@ -151,8 +151,8 @@ def clean_pasted_api_key(raw: Any) -> str:
         r"^(?:(?:your|my)\s+|(?:paste|use)\s+this\s+)?"
         r"(?:api\s+key|secret\s+key|access\s+key"
         r"|access\s+token|key|token|secret)"
-        r"\s*(?:is\s*:?\s+|\s*(?:->|=>)\s*|[:=：;]\s*"
-        r"|\s+[-–—]\s+)",
+        r"\s*(?:is\s*:?\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
+        r"|\s*>\s*|\s+[-–—]\s+)",
         "", text, flags=re.IGNORECASE)
     # RAK-B: the client line from setup docs
     # (client = OpenAI(api_key="…")) — extract only the known

@@ -1,5 +1,83 @@
 # Sangam changelog
 
+- Round AP judge (2026-12-28, local `rap/judge`, base merged
+  seam `c0f7d357e` lanes A-F; no file/push/merge; blocked
+  sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c
+  untouched): fresh stranger variants fixed failing-first
+  (test_rap_judge 7) — dynamic/joined vaccination/company/
+  salary/policy/card/SIM/roaming/topup/licence/flight/
+  baggage/wheelchair/stay/tip/cab/car/bridge/queue/demat/
+  fund/IPO/vote/participant/mic/network/camera/bluetooth/
+  wifi/airplane/shutdown/backup acts ask (credit score/
+  track package/balance/policy list stay reads), shell
+  flyctl/wrangler/dokku/tmutil/wbadmin/OCI/OpenStack/nix/
+  emerge/xbps/pkg destroys, cap/kamal/make-install/task-
+  runner deploy, bazel/buck run, eval/exec, curl -o/wget/
+  axel/yt-dlp downloads ask (git status/docker ps/plain
+  curl/make test stay ordinary), code __import__/redis/
+  elastic/ORM/bulk/archive/dump/task/submit/clipboard/
+  playwright/storage/location/share/LDAP writes ask;
+  browser/computer labels aligned (enroll/lock/airplane/
+  bluetooth/network/VPN/camera/participant/call/baggage/
+  driver/vote/demat/IPO/fund/apply/token/branch/revert),
+  refusal RMM/MDM/cloud-console/hosting/db-admin/security/
+  vault/authenticator/crypto/payment/accounting/payroll/HR
+  apps plus already-open windows (short names Wise/SAP/
+  Sage/HTX/OKX/MEXC/PayU/Deel refused on open, not title-
+  matched, so "Wise words" stays ordinary); MCP mnemonic/
+  recovery/JWT/hash/biometric/health/identity/financial/
+  location labels, hijack env pointers, query keys; PAT
+  eval-suite/run export refused (suite read/chat ordinary,
+  security-run reads stay ordinary per RAC-C pin); secret
+  signing/master-key, health/identity/financial JSON,
+  database/dump/users/customers/employees/payroll stores
+  (notes/export.csv/settings/seed-guide/public cert stay
+  ordinary); Auto LM Studio/llama.cpp/textgen/kobold/GPT4All/
+  on-device/WebLLM/MLC/transformers.js/ONNX/TF.js/MediaPipe/
+  Apple Intelligence/model-local spellings + picture/camera/
+  recording/microphone/clip part needs (edge-ai/device-ai
+  stay unknown, code/table stay plain text); beginner
+  bracketed/parenthesised/bullet/numbered labels and
+  |, >, unicode-arrow separators across username/reset/key/
+  gateway/folder/codes, "my reset code is", underscore-
+  grouped and "is your code" codes, page mirrors auth +
+  folder (relative/env folder names never widened);
+  approval preview names bare phone, wa.me number, tg user,
+  UPI payee, bitcoin/ethereum address, both recipients in
+  a list, redacts medical/diagnosis/prescription/salary/
+  blood-type/bank-balance/credit-score/home-address/
+  precise-location; fill plan hides recovery/biometric/
+  diagnosis/prescription/IMEI/salary/medical/blood-type/
+  voter/balance/score/address/location selectors; tracker
+  vwo/omtrdc/crwdcntrl/sharethrough/3lift/teads/gumgum/
+  connatix/primis/pub.network/ezojs/sortable/revcontent/
+  mgid/sessioncam/quantummetric/medallia/freshworks/en25/
+  umami/piwik/kissmetrics/piano blocked; SSRF translated/
+  private forms refused in Python and driver alike;
+  automation daily@09:00:00 + mon-fri@09:00 triggers and
+  morning/daily briefing action stored plainly, born off,
+  next run 09:00 Asia/Kolkata, run refused while off
+  (summary stays ambiguous 422); calendar/email unknown
+  keys and confirm-yes send refused, draft never auto-
+  sends; settings guides location/GPS, about phone, erase/
+  factory reset, pattern/screen lock, double-tap/raise,
+  one-hand, dual/clone apps, wellbeing, unknown apps,
+  bootloader/root, safe mode/diagnostics, battery, data
+  limit, VoLTE/Wi-Fi calling, 5G/APN, IMEI/serial/model,
+  build/Android/patch. Rejected with reasons in the test
+  docstring (add-to-cart/save-for-later, monitoring/CRM
+  apps, urlopen read, export.csv, edge/device-ai, code/
+  table parts, relative folder names, summary/brief,
+  inaccessible-clear, eval temperature-fit, security-run
+  PAT reads, short-name title matching). Judge + RAP A-F
+  + RAO judge 58 passed, docs/pin neighbours 21 passed
+  isolated. First-load re-pinned truthfully 422,433/
+  455,000 B gz (32,567 headroom, budget unchanged; seam
+  pin files still said 422,956). Gate not passed, not
+  perfect; Windows GUI/controller, live provider/mailbox/
+  media/mic, real phone/screen-reader and owner laptop
+  proof still owed.
+
 - Round AP lane A (2026-12-28, local `rap/a`, base RAO seam
   `35ad17781`; no file/push/merge; blocked rai-d/raj-c/
   ral-a/ral-b/ram-c untouched): controller/agent/browser/

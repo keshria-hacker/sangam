@@ -413,6 +413,16 @@ const TRACKER_HOST_SUFFIXES = [
   'moengage.com', 'clevertap.com', 'useinsider.com',
   'optimove.com', 'goatcounter.com',
   'simpleanalyticscdn.com',
+  // RAP judge: more well-known tracker/analytics/ad
+  // subresource hosts that still loaded.
+  'vwo.com', 'omtrdc.net', 'crwdcntrl.net',
+  'sharethrough.com', '3lift.com', 'teads.tv',
+  'gumgum.com', 'connatix.com', 'primis.tech',
+  'pub.network', 'ezojs.com', 'sortable.com',
+  'revcontent.com', 'mgid.com', 'sessioncam.com',
+  'quantummetric.com', 'medallia.com', 'freshworks.com',
+  'en25.com', 'umami.is', 'piwik.pro', 'kissmetrics.com',
+  'piano.io',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

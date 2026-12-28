@@ -252,13 +252,15 @@ def _clean_reset_code(raw: str) -> str:
         text = re.sub(r"^(?:\*\*|__|\*)(.+?)(?:\*\*|__|\*)\s*",
                       r"\1 ", text, flags=re.DOTALL)
         text = re.sub(
-            r"^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*"
+            # RAP judge: "My reset code is …" likewise.
+            r"^(?:(?:your|my)\s+)?(?:password\s+)?reset[\s-]+code\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
-            r"(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*|\s+[-–—]\s+)",
+            r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
+            r"|\s*>\s*|\s+[-–—]\s+)",
             "", text, flags=re.IGNORECASE)
         text = re.sub(r"^(?:your\s+)?code\s*"
-                      r"(?:is\s+|\s*(?:->|=>)\s*|[:=：;]\s*"
-                      r"|\s+[-–—]\s+)", "", text,
+                      r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
+                      r"|\s*>\s*|\s+[-–—]\s+)", "", text,
                       flags=re.IGNORECASE)
         text = text.strip()
         for opener, closer in (("**", "**"), ("__", "__"),
