@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round AV judge (2026-12-28, local `rav/judge`, seam
+  `5d74f910c`; no file/push/merge): fresh benign stranger
+  variants fixed failing-first (test_rav_judge 9
+  failed-first then 9 passed) -- sign-in-name/linking-code
+  paste labels, settings bus-ticket/recharge/bills/
+  exam-result/hall-ticket/certificates/salary-slip/ITR/
+  share-market guides, automation every-week-on-day +
+  in-the-morning-on-weekdays (born
+  off, 9am IST = 03:30 UTC), calendar every-sat-sun, life
+  grocery-list/medicine/doctor-visit/address kinds, email
+  draft unmatched-bracket/name-colon recipients (never
+  auto-send), memory-export/project-pack/design-token
+  downloads never save error pages, preview goto/forward/
+  link destinations named, robots comma-list slowest
+  delay, fix-verify checked/verified/done + plus/ampersand
+  lists, disabled slide-thumb words AA;
+  RAV-F settings guide rows dropped by the seam merge
+  restored. First-load
+  419,926 -> 419,862/455,000 B gz (eager comment reclaim,
+  35,138 headroom, budget unchanged), pins re-pinned
+  truthfully. Rejects in test docstring. Gate not passed,
+  not perfect; Windows/live/phone/laptop owed.
 - Round AV lane A (2026-12-28, local `rav/a`, base RAU
   seam `48a5ad9d4`; no file/push/merge): fresh
   controller/agent/browser/MCP/model/file stranger

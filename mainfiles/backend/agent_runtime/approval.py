@@ -1269,7 +1269,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         for raw in re.findall(
                 r"(?i)[?&#](?:redirect|redirect_uri|url|next|"
                 r"return_to|return|callback|continue|dest|"
-                r"destination|target)=([^&\s\"'<>]+)", value):
+                r"destination|target|goto|forward|link)"
+                r"=([^&\s\"'<>]+)", value):
             dest = raw
             for _ in range(2):
                 if "://" in dest:

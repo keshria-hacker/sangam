@@ -243,6 +243,17 @@ def _canonical_trigger(trigger: Any) -> Any:
         # dot-time/seconds rewrites, so "every monday@9.30am"
         # and "every day@09:00:00" read like their twins.
         text = re.sub(r"\s*@\s*", "@", text)
+        # RAV judge: "9 in the morning on weekdays" is
+        # the stated schedule (word-number times stay
+        # refused, RAU judge pin).
+        text = re.sub(
+            r"^(\d{1,2}(?::[0-5]\d)?)\s+in the "
+            r"(morning|evening|afternoon|night)\s+on\s+"
+            r"(weekdays|weekends)$",
+            lambda m: (f"{m.group(3).lower()}@{m.group(1)}"
+                       + ("am" if m.group(2).lower()
+                          == "morning" else "pm")),
+            text, flags=re.IGNORECASE)
         # RAU-E: "on mondays at 9am", "daily at 9 o'clock",
         # "each morning at 9", "1st of the month at 9am" and
         # "9:00 every morning" are the stated schedules in
@@ -346,7 +357,7 @@ def _canonical_trigger(trigger: Any) -> Any:
                            == "morning" else "pm"))),
             text, flags=re.IGNORECASE)
         text = re.sub(
-            r"^every week\s+([a-z]+)\s+(.+)$",
+            r"^every week\s+(?:on\s+)?([a-z]+)\s+(?:at\s+)?(.+)$",
             r"every \1 at \2", text, flags=re.IGNORECASE)
         text = re.sub(r"^(?:every|each)\s+(?=[a-z]+@)", "",
                       text, flags=re.IGNORECASE)

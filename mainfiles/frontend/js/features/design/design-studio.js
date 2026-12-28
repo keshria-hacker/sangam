@@ -628,6 +628,12 @@ export function renderDesignTab(bodyEl) {
         const res = await apiFetch(`/design-systems/${savedGuideId}/export?format=${format}`, { signal: lifetime.signal });
         const blob = await res.blob();
         if (!blob.size) throw new Error('The download came back empty.');
+        // RAV judge: a 200 HTML error page saved as the
+        // tokens/DESIGN.md file; refuse it plainly instead.
+        if (blob.type.startsWith('text/html')) {
+          throw new Error('That file came back as an error page, '
+            + 'so nothing was downloaded. Sign in again, then retry.');
+        }
         downloadBlob(blob, format === 'markdown' ? 'DESIGN.md' : `tokens.${format}`);
         const what = format === 'markdown' ? 'Design guide'
           : format === 'css' ? 'CSS' : 'Colours';

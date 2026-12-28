@@ -269,6 +269,8 @@ def clean_pair_code(presented: str | None) -> str:
         r"|phone\s+pairing\s+pin|connect\s+pin|scan\s+pin"
         r"|qr\s+number|pairing\s+otp|device\s+otp"
         r"|phone\s+otp|connect\s+device\s+code"
+        # RAV judge: linking-code label too.
+        r"|linking\s+code"
         # RAQ judge: sms/email/login/sign-in code labels.
         r"|sms\s+code|email\s+code|login\s+code"
         r"|sign-?in\s+code"

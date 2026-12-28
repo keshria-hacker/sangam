@@ -467,7 +467,9 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "by_weekday": [0, 1, 2, 3, 4]}
     # RAV-E: "sat-sun" beside "mon-fri" above.
     if text in ("weekends", "every weekend", "weekend",
-                "sat-sun", "saturday-sunday"):
+                "sat-sun", "saturday-sunday",
+                # RAV judge: every-spelling of the same range.
+                "every sat-sun", "every saturday-sunday"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [5, 6]}
     if text in ("fortnightly", "every fortnight",

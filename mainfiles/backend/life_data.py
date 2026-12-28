@@ -104,7 +104,13 @@ def validate_entry(kind: object, title: object, amount: object,
               "cash received": "income",
               "shopping items": "shopping",
               "health notes": "health",
-              "saved location": "place"}.get(kind_s, kind_s)
+              "saved location": "place",
+              # RAV judge: grocery list / medicine /
+              # doctor visit / address are those kinds.
+              "grocery list": "shopping",
+              "medicine": "health",
+              "doctor visit": "health",
+              "address": "place"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
