@@ -1,5 +1,21 @@
 # Sangam changelog
 
+- Round AT lane C (2026-12-28, local `rat/c`, base RAS
+  seam `557d3361d`; no file/push/merge; formerly blocked
+  raj-c/ram-c defensive scopes integrated fresh, owner
+  approved; defensive only): fresh stranger variants fixed
+  failing-first (test_rat_c 10 failed-first then 12 passed;
+  + RAS-C/RAR-C/RAQ-C/RAP-C/RAS-judge neighbours 69 passed
+  isolated; 2 stale RAQ-C device_id/#ip-address readable
+  pins retired truthfully) — preview wraps/HTML-attr/
+  BBCode/LaTeX/RST/UNC/urn recipients and query secrets,
+  financial/health/legal/family hiding (fill twins,
+  phone/email/coupon readable), robots group-token/comment
+  delays, fix-verify editor/placeholder honesty, paired
+  status-probe doors, tracker hosts, browser-review label/
+  href bound+consumed once; batch/SSRF pinned. First-load
+  unchanged 421,262/455,000 B gz. Gate not passed, not
+  perfect.
 - Round AS seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + independent judge
   merged serially; evidence RAS A-F+judge+docs-drift

@@ -150,6 +150,14 @@ _SECRET_KEY_SEGMENTS = frozenset({
     # destination/tint readable).
     "income", "nominee", "beneficiary", "allergies",
     "disability",
+    # RAT-C: financial/health/legal/family identifiers rode
+    # verbatim (segment match keeps destination/tint readable;
+    # phone/email/wallet stay readable as the destination
+    # judged, RAQ-C).
+    "ctc", "emi", "itr", "esic", "gratuity", "pension",
+    "retirement", "inheritance", "khasra", "savings",
+    "investments", "fertility", "addiction", "rehab",
+    "divorce", "custody", "alimony",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -445,7 +453,18 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "nationality", "criminalhistory",
                       "arrestrecord", "conviction", "bankruptcy",
                       "foreclosure", "evictionhistory",
-                      "insuranceclaim")
+                      "insuranceclaim",
+                      # RAT-C: family/financial/legal compounds
+                      # rode verbatim.
+                      "propertydeed", "landrecord",
+                      "guardianname", "childname",
+                      "schoolname", "rollnumber",
+                      "admissionnumber", "badgenumber",
+                      "gpscoordinates", "homelocation",
+                      "worklocation", "mutualfunds",
+                      "cryptowallet", "therapynotes",
+                      "sexualhealth", "childsupport",
+                      "employeeid", "empcode")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -492,7 +511,11 @@ _SECRET_IN_TEXT_RES = (
                # secrets rode verbatim like verification.
                r"|salary|income|balance|account|swift|routing"
                r"|card|expiry|face|voice|location|gps|serial"
-               r"|device|backup|recovery|activation|login))([=])"
+               r"|device|backup|recovery|activation|login"
+               # RAT-C: session/nonce/one-time/hash/checksum/
+               # pgp/wallet/ration query secrets rode verbatim.
+               r"|sid|nonce|one[_-]?time|hash|checksum|pgp"
+               r"|wallet|ration))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -526,6 +549,15 @@ def _is_secret_key(key: str) -> bool:
     # material; after_fingerprint (undo bookkeeping) stays
     # readable, so judge the exact key only.
     if lowered == ["fingerprint"]:
+        return True
+    # RAT-C: bare biometric/dna/genetic/retina/will keys are
+    # health/legal material; compounds (after_fingerprint,
+    # goodwill) stay readable, so judge the exact key only.
+    # form16 loses its digits to the strip above.
+    if lowered in (["biometric"], ["dna"], ["genetic"],
+                   ["retina"], ["will"]):
+        return True
+    if re.sub(r"[^a-z0-9]", "", key.lower()) == "form16":
         return True
     # RAS-C: a postal pin-code/pincode is not a PIN.
     if lowered in (["pin", "code"], ["pincode"]):
@@ -802,13 +834,47 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             if meta:
                 text = meta.group(1)
                 continue
+            # RAT-C: BBCode/LaTeX/RST link spellings name
+            # their destination like markdown does.
+            bbcode = re.fullmatch(
+                r"(?is)\[(?:url|img)(?:=([^\]]+))?\](.*?)"
+                r"\[/(?:url|img)\]", text)
+            if bbcode:
+                text = (bbcode.group(1)
+                        or bbcode.group(2)).strip()
+                continue
+            latex = re.fullmatch(
+                r"\\(?:href|url)\{([^}]+)\}(?:\{.*\})?",
+                text)
+            if latex:
+                text = latex.group(1).strip()
+                continue
+            rst = re.fullmatch(
+                r"\.\.\s+_\S+:\s*(\S+)", text) or re.fullmatch(
+                r"`[^`]*<([^>]+)>`__?", text)
+            if rst:
+                text = rst.group(1).strip()
+                continue
+            # RAT-C: srcset/ping/srcdoc/longdesc destinations
+            # and a tag with body/closing text (script/cite/
+            # formaction) hid the same way; srcset names its
+            # first candidate, srcdoc its inner address.
             anchor = re.fullmatch(
                 r"(?is)<(?:a|img|form|link|script|iframe|video|object|embed|source|track|blockquote|q|del|ins|body|td|input|button|area|base)\s+"
-                r"[^>]*(?:href|src|action|poster|data|cite|background|formaction)\s*=\s*"
+                r"[^>]*?(href|src|action|poster|data|cite|background|formaction|srcset|ping|srcdoc|longdesc)\s*=\s*"
                 r"(?:[\"']([^\"']+)[\"']|([^\s>]+))"
-                r"[^>]*>(?:.*</a>)?", text)
+                r"[^>]*>.*", text)
             if anchor:
-                text = anchor.group(1) or anchor.group(2)
+                text = anchor.group(2) or anchor.group(3)
+                if anchor.group(1).lower() == "srcset":
+                    text = text.split()[0].rstrip(",")
+                elif anchor.group(1).lower() == "srcdoc":
+                    inner = re.search(
+                        r"(?is)(?:href|src|action)\s*=\s*"
+                        r"(?:[\"']([^\"']+)[\"']|([^\s>]+))",
+                        text)
+                    if inner:
+                        text = inner.group(1) or inner.group(2)
                 continue
             chat = re.fullmatch(r"<(\S+)\|[^>]*>", text)
             if chat:
@@ -841,7 +907,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 # RAS-C: 〚…〛 wrap likewise.
                                 ("〚", "〛"),
                                 # RAS judge: 〘〙/『』 wraps.
-                                ("〘", "〙"), ("『", "』")):
+                                ("〘", "〙"), ("『", "』"),
+                                # RAT-C: 《》 wrap likewise.
+                                ("《", "》")):
                 if len(text) > len(left) + len(right) \
                         and text.startswith(left) \
                         and text.endswith(right):
@@ -906,12 +974,17 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"|vbscript|smsto|sip|sips|signal|payto"
                 # RAS judge: maps/teams/slack/ed2k/nostr/
                 # feed/news recipients hid the same way.
-                r"|comgooglemaps|msteams|slack|ed2k|nostr|feed|news):\S+",
+                r"|comgooglemaps|msteams|slack|ed2k|nostr|feed|news"
+                # RAT-C: urn: names its identifier.
+                r"|urn):\S+",
                 text):
             return True
         # RAP judge: a bare international phone number is a
         # recipient destination like tel:+91… .
         if re.fullmatch(r"\+\d[\d\s-]{6,}\d", text):
+            return True
+        # RAT-C: a UNC \\host\share spelling is that host.
+        if re.fullmatch(r"\\\\[^\\\s]+\\\S*", text):
             return True
         # RAQ-C: a display-name list (Alice <a@…>, Bob <b@…>)
         # and an and/&-joined recipient list are several exact
@@ -949,7 +1022,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 r"|vbscript|smsto|sip|sips|signal|payto"
                 # RAS judge: maps/teams/slack/ed2k/nostr/
                 # feed/news recipients hid the same way.
-                r"|comgooglemaps|msteams|slack|ed2k|nostr|feed|news):\S+",
+                r"|comgooglemaps|msteams|slack|ed2k|nostr|feed|news"
+                # RAT-C: urn: names its identifier.
+                r"|urn):\S+",
                 text) or re.fullmatch(
                 r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?", text):
             return True
@@ -995,6 +1070,27 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         return bool(re.fullmatch(
             r"(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)"
             r"(:\d+(/\S*)?|/\S+|[?#]\S+)", text))
+
+    def _html_destinations(value: str) -> list[str]:
+        # RAT-C: one tag carrying several destination
+        # attributes (ping beside href, src beside srcset)
+        # named only the first — every destination in the
+        # tag is judged, so collect them all.
+        text = value.strip()
+        if not re.fullmatch(r"(?is)<[a-z][^>]*>.*", text):
+            return []
+        found = []
+        for attr, quoted, bare in re.findall(
+                r"(?is)\b(href|src|action|poster|data|cite|"
+                r"background|formaction|srcset|ping|longdesc)"
+                r"\s*=\s*(?:[\"']([^\"']+)[\"']|([^\s>]+))",
+                text):
+            dest = quoted or bare
+            if attr.lower() == "srcset":
+                dest = dest.split()[0].rstrip(",")
+            if dest and dest not in found:
+                found.append(dest)
+        return found
 
     def _note(value: str) -> None:
         # RAQ-C: a display-name list (Alice <a@…>, Bob <b@…>)
@@ -1125,6 +1221,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 _collect(item, depth + 1)
                     else:
                         _collect(value, depth + 1)
+                elif isinstance(value, str) and \
+                        _html_destinations(value):
+                    # RAT-C: every destination attribute in
+                    # the tag is judged (ping beside href).
+                    for dest in _html_destinations(value):
+                        _note(dest)
                 elif isinstance(value, str) \
                         and _exact_address(value):
                     # RAL-C: exact address, unlisted key.
@@ -1208,15 +1310,52 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     if meta:
                         cleaned = meta.group(1)
                         continue
+                    # RAT-C: BBCode/LaTeX/RST spellings read
+                    # as the address they name.
+                    bbcode = re.fullmatch(
+                        r"(?is)\[(?:url|img)(?:=([^\]]+))?\]"
+                        r"(.*?)\[/(?:url|img)\]", cleaned)
+                    if bbcode:
+                        cleaned = (bbcode.group(1)
+                                   or bbcode.group(2)).strip()
+                        continue
+                    # (the backslash already read as a slash
+                    # in the cleaned spelling above)
+                    latex = re.fullmatch(
+                        r"[/\\](?:href|url)\{([^}]+)\}"
+                        r"(?:\{.*\})?", cleaned)
+                    if latex:
+                        cleaned = latex.group(1).strip()
+                        continue
+                    rst = re.fullmatch(
+                        r"\.\.\s+_\S+:\s*(\S+)",
+                        cleaned) or re.fullmatch(
+                        r"`[^`]*<([^>]+)>`__?", cleaned)
+                    if rst:
+                        cleaned = rst.group(1).strip()
+                        continue
+                    # RAT-C: srcset/ping/srcdoc/longdesc and
+                    # body/closing text read the same way.
                     anchor = re.fullmatch(
                         r"(?is)<(?:a|img|form|link|script|video|object|embed|source|track|blockquote|q|del|ins|body|td|input|button|area|base|"
-                        r"iframe)\s+[^>]*"
-                        r"(?:href|src|action|poster|data|cite|background|formaction)\s*=\s*"
+                        r"iframe)\s+[^>]*?"
+                        r"(href|src|action|poster|data|cite|background|formaction|srcset|ping|srcdoc|longdesc)\s*=\s*"
                         r"(?:[\"']([^\"']+)[\"']|([^\s>]+))"
-                        r"[^>]*>(?:.*</a>)?", cleaned)
+                        r"[^>]*>.*", cleaned)
                     if anchor:
-                        cleaned = (anchor.group(1)
-                                   or anchor.group(2))
+                        cleaned = (anchor.group(2)
+                                   or anchor.group(3))
+                        if anchor.group(1).lower() == "srcset":
+                            cleaned = cleaned.split()[0] \
+                                .rstrip(",")
+                        elif anchor.group(1).lower() == "srcdoc":
+                            inner = re.search(
+                                r"(?is)(?:href|src|action)"
+                                r"\s*=\s*(?:[\"']([^\"']+)"
+                                r"[\"']|([^\s>]+))", cleaned)
+                            if inner:
+                                cleaned = (inner.group(1)
+                                           or inner.group(2))
                         continue
                     display = re.fullmatch(
                         r"[^<>]+<([^<>\s]+)>", cleaned)
@@ -1244,7 +1383,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                         ("‹", "›"),
                                         ("〚", "〛"),
                                         ("〘", "〙"),
-                                        ("『", "』")):
+                                        ("『", "』"),
+                                        ("《", "》")):
                         if len(cleaned) > len(left) + len(right) \
                                 and cleaned.startswith(left) \
                                 and cleaned.endswith(right):
@@ -1493,6 +1633,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     _inner = cleaned.split(":", 1)[1]
                     _special = "feed:" + (
                         urlparse(_inner).hostname or _inner)
+                elif scheme == "urn" and parsed.path:
+                    # RAT-C: the identifier is what is judged.
+                    _special = f"urn:{parsed.path}"
                 elif scheme == "magnet":
                     _special = "magnet:" + (
                         parsed.query or parsed.path)
