@@ -49,6 +49,20 @@
   and paired/PAT authority/export refusals pinned. No
   frontend change, first-load unchanged 420,573/455,000
   B gz. Gate not passed, not perfect.
+- Round AU lane D (2026-12-28, local `rau/d`, base RAT
+  seam `d297cf414`; no file/push/merge): create journeys
+  fresh variants fixed failing-first (test_rau_d 13
+  failed-first then 13 passed; neighbours 91 passed, 2
+  pins re-pinned truthfully) — empty citation refused,
+  guarded/data downloads never save a 200 error page,
+  motion/diagram/research/document confirms guarded
+  before they open (research snapshot-first), diagram
+  source download named, kept link drafts strip secret
+  parts with a warning, media/podcast keep-failures
+  warned, podcast download names earlier picks, empty
+  print refused and sheet print names what it leaves
+  out. First-load unchanged 420,573/455,000 B gz. Gate
+  not passed, not perfect.
 - Round AT seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + judge merged serially,
   owner-approved blocked scopes integrated fresh,

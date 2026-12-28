@@ -578,6 +578,9 @@ export async function renderMotionSection(bodyEl) {
     const tpl = templates.find((t) => t.id === picked);
     if (sceneDirty) {
       const before = sceneSnapshot();
+      // RAU-D: guard before the confirm — a second pick
+      // while deciding opened a second confirm.
+      templateSelect.disabled = true;
       const approved = await showConfirmDialog({
         title: tpl ? 'Replace the scene you typed?' : 'Clear the scene you typed?',
         message: tpl
@@ -586,6 +589,7 @@ export async function renderMotionSection(bodyEl) {
         confirmLabel: tpl ? 'Replace scene' : 'Clear scene',
         danger: false,
       });
+      templateSelect.disabled = false;
       if (!approved) { templateSelect.value = templateValue; return; }
       if (sceneSnapshot() !== before) {
         templateSelect.value = templateValue;

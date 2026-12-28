@@ -582,8 +582,12 @@ export async function renderDiagramsSection(bodyEl) {
     // RAS judge: snapshot before the confirm — edits made
     // while deciding were discarded by the open (poster twin).
     const before = editor.value;
-    if (!(await confirmReplace())) return;
+    // RAU-D: guard before the confirm — a double-click
+    // opened two confirms (poster RAT-D twin).
+    setOpBusy(true);
+    if (!(await confirmReplace())) { setOpBusy(false); return; }
     if (editor.value !== before) {
+      setOpBusy(false);
       showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the saved diagram was not opened. Your newer words are kept.' });
       return;
     }
@@ -671,15 +675,20 @@ export async function renderDiagramsSection(bodyEl) {
         btn.addEventListener('click', async () => {
           const entry = cats.find((c) => c.id === btn.dataset.diagType);
           // RAS judge: edits while deciding are kept.
+          // RAU-D: guard before the confirm, as Open.
+          if (!entry || opBusy) return;
           const before = editor.value;
-          if (entry && await confirmReplace()) {
-            if (editor.value !== before) {
-              showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the template was not used. Your newer words are kept.' });
-              return;
+          setOpBusy(true);
+          try {
+            if (await confirmReplace()) {
+              if (editor.value !== before) {
+                showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the template was not used. Your newer words are kept.' });
+                return;
+              }
+              replaceSource(entry.template);
+              markCurrentType(entry.id, entry.id);
             }
-            replaceSource(entry.template);
-            markCurrentType(entry.id, entry.id);
-          }
+          } finally { setOpBusy(false); }
         });
       });
       // D-P4-A3 (F-P2-18): the editor starts with a starter diagram
@@ -731,20 +740,24 @@ export async function renderDiagramsSection(bodyEl) {
         if (!entry) return;
         // RAT-D: snapshot before loading/deciding, like the
         // catalogue chips — edits made meanwhile were discarded.
+        if (opBusy) { sel.value = currentChipId; return; }
         const before = editor.value;
-        const cats = await loadCatalogue();
-        const template = cats.find((c) => c.id === entry.template_id);
-        if (template && await confirmReplace()) {
-          if (editor.value !== before) {
+        setOpBusy(true); // RAU-D: guard before loading/deciding.
+        try {
+          const cats = await loadCatalogue();
+          const template = cats.find((c) => c.id === entry.template_id);
+          if (template && await confirmReplace()) {
+            if (editor.value !== before) {
+              sel.value = currentChipId;
+              showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the template was not used. Your newer words are kept.' });
+              return;
+            }
+            replaceSource(template.template);
+            markCurrentType(template.id, entry.id);
+          } else if (template) {
             sel.value = currentChipId;
-            showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the template was not used. Your newer words are kept.' });
-            return;
           }
-          replaceSource(template.template);
-          markCurrentType(template.id, entry.id);
-        } else if (template) {
-          sel.value = currentChipId;
-        }
+        } finally { setOpBusy(false); }
       });
     } catch {
       if (!bodyEl.isConnected) return;
@@ -965,7 +978,8 @@ export async function renderDiagramsSection(bodyEl) {
     if (opBusy) return;
     const format = bodyEl.querySelector('[data-diag-import-format]').value;
     if (!editor.value.trim()) { showToast({ type: 'info', title: 'Paste a diagram first' }); markInvalid(editor); return; }
-    if (!(await confirmReplace())) return;
+    setOpBusy(true); // RAU-D: guard before the confirm, as Open.
+    if (!(await confirmReplace())) { setOpBusy(false); return; }
     const snapshot = editor.value;
     setOpBusy(true);
     try {
@@ -983,8 +997,9 @@ export async function renderDiagramsSection(bodyEl) {
   importInput.addEventListener('change', async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = '';
-    if (!file || opBusy || !(await confirmReplace())) return;
-    setOpBusy(true);
+    if (!file || opBusy) return;
+    setOpBusy(true); // RAU-D: guard before the confirm, as Open.
+    if (!(await confirmReplace())) { setOpBusy(false); return; }
     const revision = ++sourceRevision;
     const name = file.name.toLowerCase();
     // P3-10: every file format goes through /diagrams/import-ir. A
@@ -1010,9 +1025,11 @@ export async function renderDiagramsSection(bodyEl) {
 
   bodyEl.querySelector('[data-diag-export-source]').addEventListener('click', () => {
     if (!editor.value.trim()) { showToast({ type: 'info', title: 'Enter a diagram first' }); markInvalid(editor); return; }
-    download(`${diagramFileBase()}.mmd`, new Blob([editor.value], { type: 'text/plain;charset=utf-8' }));
+    const name = `${diagramFileBase()}.mmd`;
+    download(name, new Blob([editor.value], { type: 'text/plain;charset=utf-8' }));
     // Downloading is not saving: the draft state stays truthful.
-    showToast({ type: 'success', title: 'Diagram source downloaded',
+    // RAU-D: name the file that landed, like the exports beside it.
+    showToast({ type: 'success', title: `Downloaded ${name}`,
       message: savedSource === editor.value
         ? 'This diagram is also saved in Sangam.'
         : 'It is not saved in Sangam yet — press Save diagram to keep it here.' });

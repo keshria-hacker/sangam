@@ -420,6 +420,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
   let historyRequest = 0;
   // P37-UI30: one create/delete/export at a time, visibly.
   let creatingArtifact = false;
+  let templateBusy = false; // RAU-D: one template preview at a time
   let deletingArtifact = false;
   let exportingArtifact = false;
   let importingSheet = false;
@@ -561,7 +562,12 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     }).join('');
     wrap.querySelectorAll('[data-tpl]').forEach((b) => {
       b.addEventListener('click', async () => {
-        if (creatingArtifact) return;
+        if (creatingArtifact || templateBusy) return;
+        // RAU-D: guard before the preview confirm — a
+        // double-click opened two previews and could create
+        // the template twice.
+        templateBusy = true;
+        try {
         // REF-13 (M-P30/C10): every template creates its thing, including
         // Diagram starter — it used to navigate to the Diagrams tab instead,
         // and its card described itself by pointing at that tab.
@@ -585,6 +591,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         }
         if (!await previewTemplate(t)) return;
         await createArtifact(t.type, t.title, t.content);
+        } finally { templateBusy = false; }
       });
     });
     // FIX27-C: 20 template cards were 20 Tab stops; a repeated card
@@ -988,15 +995,21 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         }
       });
     });
-    wrap.querySelector('#ceLoadLatest')?.addEventListener('click', async () => {
+    wrap.querySelector('#ceLoadLatest')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      if (btn.disabled) return;
+      // RAU-D: guard before the confirm — a double-click
+      // opened two discard confirms.
+      btn.disabled = true;
       const beforeRevision = revision;
       const approvedLoad = await showConfirmDialog({
         title: 'Discard this draft?',
         message: 'Your draft will be permanently removed and the latest saved version loaded.',
         confirmLabel: 'Discard draft',
       });
-      if (!approvedLoad) return;
+      if (!approvedLoad) { btn.disabled = false; return; }
       if (revision !== beforeRevision) {
+        btn.disabled = false;
         showToast({ type: 'info', title: 'Your draft changed while you were deciding, so it was kept.' });
         return;
       }
@@ -1218,6 +1231,14 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       } else disarmInlineEditorBack(nav);
     });
     wrap.querySelector('[data-doc-print]')?.addEventListener('click', () => {
+      // RAU-D: printing an empty document opened a blank
+      // page in silence; exports refuse empty plainly.
+      if (!textarea.value.trim()) {
+        showToast({ type: 'info', title: 'There is nothing to print yet',
+          message: 'Write something first — no print window was opened.' });
+        textarea.focus();
+        return;
+      }
       refreshPreview(true);
       const printTitle = wrap.querySelector('#ceTitle')?.value || a.title || 'Document';
       const size = wrap.querySelector('[data-page-size]')?.value || 'A4';
@@ -1609,8 +1630,11 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       const id = openArtifactWorkspace(a.id, { revisionId: viewVersion.revisionId });
       if (id) document.getElementById(`tab-${id}`)?.focus();
     });
-    wrap.querySelector('#ceRestore')?.addEventListener('click', async () => {
-      if (pendingSaves.has(a.id)) return;
+    wrap.querySelector('#ceRestore')?.addEventListener('click', async (event) => {
+      const btn = event.currentTarget;
+      if (pendingSaves.has(a.id) || btn.disabled) return;
+      // RAU-D: guard before the confirm, as Load latest.
+      btn.disabled = true;
       if (a.dirty) {
         const beforeRevision = revision;
         const approvedReplace = await showConfirmDialog({
@@ -1619,8 +1643,9 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           confirmLabel: 'Replace',
           danger: false,
         });
-        if (!approvedReplace) return;
+        if (!approvedReplace) { btn.disabled = false; return; }
         if (revision !== beforeRevision) {
+          btn.disabled = false;
           showToast({ type: 'info', title: 'Your source changed while you were deciding, so it was kept.' });
           return;
         }

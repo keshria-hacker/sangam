@@ -1227,26 +1227,36 @@ export async function renderResearchWorkspace(body) {
     });
   }
 
-  form.querySelector('[data-review-plan]').addEventListener('click', async () => {
+  form.querySelector('[data-review-plan]').addEventListener('click', async (event) => {
+    if (event.currentTarget.disabled) return;
+    // RAU-D: guard and snapshot before the confirm — a
+    // double-click opened two confirms, and words edited
+    // while deciding joined the plan unnamed.
+    const submitted = signature();
+    setBusy(true);
     if (planDirty) {
       const approved = await showConfirmDialog({
         title: 'Discard your plan edits?',
         message: 'The searches, notes and skips you typed in the plan have not been approved yet.',
         confirmLabel: 'Discard plan edits',
       });
-      if (!approved) return;
+      if (!approved) { setBusy(false); return; }
+      if (signature() !== submitted) {
+        setBusy(false);
+        status.textContent = 'Your question changed while you were deciding, so no plan was prepared and your newer words are kept. Press Review plan again when ready.';
+        return;
+      }
       planDirty = false;
       if (activePlanDraftKey) saveExtraDraft(activePlanDraftKey, null);
     }
     const text = question.value.trim();
     if (!text) {
+      setBusy(false);
       status.textContent = 'Write the research question first, then review the plan.';
       markInvalid(question);
       return;
     }
-    const submitted = signature();
     const request = ++revision;
-    setBusy(true);
     results.replaceChildren();
     status.textContent = 'Preparing the plan…';
     try {
