@@ -58,7 +58,8 @@ Rejected with reasons: "_value_" / "=value=" wraps
 (underscore is part of names, equals is maths); sections
 "today tasks" / "new emails" (the sections are open tasks
 / unread mail — accepting would silently differ); action
-"check updates" (app or dependency — ambiguous);
+"update please" (app or dependency — ambiguous;
+  "check updates" accepted RAZ judge);
 goal/task "paused" / "on hold" / "pending" and priority
 "p1"/"p2" (no stored state / unknown scale); recipient
 "Friend friend@…" (a space does not separate a name);
@@ -211,7 +212,7 @@ def test_automation_calendar_life_fresh_spellings(
     # Ambiguous sections/actions refuse, nothing saved.
     before = client.get("/api/automations", headers=h).json()
     for body in ({"name": "Nope", "trigger": "daily@09:00",
-                  "action": "check updates", "config": {}},
+                  "action": "update please", "config": {}},
                  {"name": "Nope", "trigger": "daily@09:00",
                   "action": "briefing",
                   "config": {"include": ["today tasks"]}},
@@ -458,7 +459,7 @@ def _eager_files():
 def test_first_load_reclaimed_and_pins_truthful():
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in _eager_files())
-    assert total <= 420_123, total  # RAZ-B re-pin
+    assert total <= 420_317, total  # RAZ-B re-pin
     assert total <= 455_000  # budget unchanged, never raised
     headroom = 455_000 - total
     agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")

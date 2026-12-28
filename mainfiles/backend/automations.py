@@ -210,7 +210,25 @@ BRIEFING_SECTION_ALIASES = {
     "pending approval": "telling",
     "items to approve": "telling",
     "needs approval": "telling",
-    "waiting approval": "telling"}
+    "waiting approval": "telling",
+    # RAZ judge: open task(s list), pending tasks list,
+    # inbox today/today inbox/mail/email, today
+    # meeting(s), meetings for today, workflow runs
+    # today, approvals pending, items needing approval
+    # and waiting for approval are those sections
+    # ("today tasks" stays unknown — open tasks).
+    "open task": "tasks", "open tasks": "tasks",
+    "open tasks list": "tasks",
+    "pending tasks list": "tasks",
+    "inbox today": "email", "today inbox": "email",
+    "today mail": "email", "today email": "email",
+    "today meeting": "calendar",
+    "today meetings": "calendar",
+    "meetings for today": "calendar",
+    "workflow runs today": "workflows",
+    "approvals pending": "telling",
+    "items needing approval": "telling",
+    "waiting for approval": "telling"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -756,6 +774,80 @@ def _canonical_trigger(trigger: Any) -> Any:
             lambda m: (f"monthly {m.group(3)}st "
                        f"{m.group(1)}{m.group(2) or ''}"),
             text, flags=re.IGNORECASE)
+        # RAZ judge: weekdays/weekends only (either order,
+        # no "at"), time-first sat-to-sun, mornings/daily-
+        # morning orders, in-the-morning daily, every day
+        # of week, all/seven days (either order), monthly
+        # 1st orders and workdays/business/college/class
+        # days are the stated schedules ("tuition days"
+        # stays refused — not every weekday).
+        text = re.sub(
+            r"^(?:only\s+)?(weekdays|weekends)(?:\s+only)?"
+            r"\s+(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?$",
+            lambda m: (f"{m.group(1).lower()}@{m.group(2)}"
+                       f"{m.group(3) or ''}"),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:at\s+)?(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?"
+            r"\s+(weekdays|weekends)\s+only$",
+            lambda m: (f"{m.group(3).lower()}@{m.group(1)}"
+                       f"{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:at\s+)?(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?"
+            r"\s+sat(?:urday)?\s+to\s+sun(?:day)?$",
+            lambda m: (f"weekends@{m.group(1)}"
+                       f"{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:at\s+)?(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?"
+            r"\s+(?:mornings|daily\s+morning"
+            r"|every\s+day\s+of\s+(?:the\s+)?week"
+            r"|all\s+days|seven\s+days)$",
+            lambda m: (f"daily@{m.group(1)}"
+                       f"{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:morning|daily\s+mornings?|all\s+days"
+            r"|seven\s+days)\s+"
+            r"(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?"
+            r"(?:\s+daily)?$",
+            lambda m: (f"daily@{m.group(1)}"
+                       f"{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:at\s+)?(\d{1,2}(?::[0-5]\d)?)\s*(?:am|pm)?\s*"
+            r"in\s+the\s+(morning|evening|afternoon|night)"
+            r"\s+daily$",
+            lambda m: (f"daily@{m.group(1)}"
+                       + ("am" if m.group(2).lower()
+                          == "morning" else "pm")),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:at\s+)?(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?"
+            r"\s+(?:on\s+the\s+first\s+of\s+"
+            r"(?:every|each)\s+month"
+            r"|monthly\s+on\s+(?:the\s+)?1st"
+            r"|on\s+(?:the\s+)?1st\s+monthly"
+            r"|every\s+month\s+on\s+(?:the\s+)?1st)$",
+            lambda m: (f"monthly 1st {m.group(1)}"
+                       f"{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:at\s+)?(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?"
+            r"\s+(?:on\s+)?(?:workdays?|business\s+days?"
+            r"|college\s+days?|class\s+days?)$",
+            lambda m: (f"weekdays@{m.group(1)}"
+                       f"{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(?:workdays?|business\s+days?"
+            r"|college\s+days?|class\s+days?)"
+            r"(?:\s+at)?\s+"
+            r"(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?$",
+            lambda m: (f"weekdays@{m.group(1)}"
+                       f"{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
         # RAT judge: "mon-fri at 9am" / "monday to friday at
         # 9am", "daily at 9 in the morning", "monday morning
         # at 9" and "every week monday 9am" are the stated
@@ -1229,6 +1321,49 @@ def canonical_automation_action(action: Any) -> Any:
             "open my agent": "agent",
             "kick off my agent": "agent",
             "run agent please": "agent",
+            # RAZ judge: briefing now, morning briefing
+            # please, show daily/display/view/check/get/
+            # fetch/bring/create/send my/give my/daily/
+            # tell my briefing, brief me now/please,
+            # daily/morning/today brief please/now, backup
+            # now please, take/create backup now, back up
+            # data, update check please, check/look for
+            # update(s), check dependency, message/notify/
+            # text me now and wake my agent are the same
+            # choices ("agent please" stays refused).
+            "briefing now": "briefing",
+            "morning briefing please": "briefing",
+            "show daily briefing": "briefing",
+            "display briefing": "briefing",
+            "view briefing": "briefing",
+            "check briefing": "briefing",
+            "get briefing": "briefing",
+            "fetch briefing": "briefing",
+            "bring briefing": "briefing",
+            "create briefing": "briefing",
+            "send my briefing": "briefing",
+            "give my briefing": "briefing",
+            "give daily briefing": "briefing",
+            "tell my briefing": "briefing",
+            "brief me now": "briefing",
+            "brief me please": "briefing",
+            "daily brief now": "briefing",
+            "morning brief please": "briefing",
+            "today briefing please": "briefing",
+            "backup now please": "backup",
+            "take backup now": "backup",
+            "create backup now": "backup",
+            "back up data": "backup",
+            "update check please": "dependency-brief",
+            "check update": "dependency-brief",
+            "check updates": "dependency-brief",
+            "look for update": "dependency-brief",
+            "look for updates": "dependency-brief",
+            "check dependency": "dependency-brief",
+            "message me now": "chat",
+            "notify me now": "chat",
+            "text me now": "chat",
+            "wake my agent": "agent",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",

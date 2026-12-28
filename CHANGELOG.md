@@ -1,5 +1,22 @@
 # Sangam changelog
 
+- Round AZ judge (2026-12-28, local `raz/judge`, seam
+  `a699f7c6b`; no file/push/merge): fresh benign
+  stranger variants fixed failing-first (test_raz_judge
+  11 failed-first, then 11 passed; neighbours 66 + 65
+  passed isolated) — fullwidth/small/halfwidth paste
+  wraps + plain labels, RAZ-F settings guides restored
+  after B+F seam drop + fresh guides, automation/
+  calendar/life/email spellings born off at 9am IST,
+  email never auto-sends, preview user hosts named,
+  health query/fill hidden, robots delay spellings,
+  fix-verify healed/solved/closed, problem+json/xml
+  refused under any name, known download names refuse
+  error bodies, kept-link secret parts stripped, coarse
+  44px settings rows, selected tab inset line.
+  First-load 420,123 -> 420,317/455,000 B gz (34,683
+  headroom), budget unchanged. Rejects in test
+  docstring. Gate not passed, not perfect.
 - Round AZ lane A (2026-12-28, local `raz/a`, base RAY
   seam `560c9320e`; no file/push/merge): fresh benign
   variants fixed failing-first (test_raz_a 6 failed-first

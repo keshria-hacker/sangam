@@ -661,6 +661,12 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "echocardiogram", "spirometry", "audiometry", "dexa",
     "brca", "lasik", "audiogram", "cashback", "kyc",
     "penalty", "outstanding",
+    # RAZ judge: fresh health fields showed their values
+    # (height/weight alone stay readable, prior pins;
+    # pairs below).
+    "systolic", "diastolic", "bmi", "waist",
+    "creatinine", "uric", "bilirubin", "platelet",
+    "ferritin", "vitamin",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -1070,7 +1076,18 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"minimum", "due"} <= set(segments)
                 or {"credit", "used"} <= set(segments)
                 or {"cash", "limit"} <= set(segments)
-                or {"daily", "limit"} <= set(segments)):
+                or {"daily", "limit"} <= set(segments)
+                # RAZ judge: pair-shaped health fields whose
+                # halves are ordinary alone.
+                or {"body", "fat"} <= set(segments)
+                or {"muscle", "mass"} <= set(segments)
+                or {"sleep", "score"} <= set(segments)
+                or {"step", "count"} <= set(segments)
+                or {"calories", "burned"} <= set(segments)
+                or {"vo", "max"} <= set(segments)
+                or {"height", "cm"} <= set(segments)
+                or {"weight", "kg"} <= set(segments)
+                or {"platelet", "count"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):

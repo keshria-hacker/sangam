@@ -603,6 +603,11 @@ def _parse_robots_groups(
                     rf"|\s+onwards"
                     rf"|\s+minimum(?:\s+seconds?)?|/page"
                     rf"|\s+per\s+page|\s+per\s+request"
+                    # RAZ judge: "5 second(s) delay", "5
+                    # seconds at least/apart" and "5 seconds
+                    # per hit" state the same pause.
+                    rf"|\s+delay|\s+at\s+least|\s+apart"
+                    rf"|\s+per\s+(?:hit|fetch|visit)"
                     rf"|/request|!"
                     rf"|\s+between\s+(?:requests?|hits?"
                     rf"|pages?|fetches|visits?))?"
@@ -682,6 +687,13 @@ def _parse_robots_groups(
                         rf"|hold(?:\s+for)?"
                         rf"|space\s+(?:requests?|hits?|pages?"
                         rf"|fetches|visits?)"
+                        # RAZ judge: "no/not faster than 5",
+                        # "slower than 5" and "requests/hits/
+                        # pages 5 seconds apart" likewise.
+                        rf"|no\s+faster\s+than"
+                        rf"|not\s+faster\s+than"
+                        rf"|slower\s+than"
+                        rf"|(?:requests?|hits?|pages?|fetches)"
                         rf"|roughly|max|maximum"
                         rf"|at\s+most)\s*"
                         rf"\+?{number}\s*{unit}"
@@ -718,7 +730,12 @@ def _parse_robots_groups(
                         # 5 seconds" state the same rate
                         # ("5/10" stays refused).
                         rf"[\"']?\+?(?:{number}|(one))\s*"
-                        rf"(?:requests?|reqs?)?\s*"
+                        # RAZ judge: hits/pages/fetches count
+                        # the same rate ("one hit every 5
+                        # seconds", "12 hits per minute").
+                        rf"(?:requests?|reqs?|hits?|pages?"
+                        rf"|fetches|visits?|crawls?"
+                        rf"|downloads?|queries|calls?)?\s*"
                         rf"(?:per|every|/)\s*"
                         rf"(?:\+?{number}\s*)?{unit}"
                         rf"\.?;?[\"']?$",
@@ -754,7 +771,8 @@ def _parse_robots_groups(
                     # under Crawl-delay states the pause.
                     per_pause = re.match(
                         rf"[\"']?\+?{number}\s*"
-                        rf"requests?\s+per\s+\+?{number}"
+                        rf"(?:requests?|hits?|pages?|fetches)"
+                        rf"\s+per\s+\+?{number}"
                         rf"\s*{unit}\.?;?[\"']?$",
                         value.strip().lower())
                     if per_pause and per_pause.group(3):

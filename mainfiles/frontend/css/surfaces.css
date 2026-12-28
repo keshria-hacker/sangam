@@ -4561,3 +4561,13 @@ label:has(>input[data-channel-event]),
 @media (pointer:coarse){
 .tweaks-row select{min-height:44px}
 .tweaks-row{min-height:44px}}
+
+/* RAZ judge: settings category rows measured 40px on
+   coarse pointers (this sheet's 40px base beat the eager
+   coarse 44px floor), and the selected chat-panel tab
+   changed only border/text colour — the FIX11 inset
+   line names it. Last, coarse only for the floor. */
+.chat-panel-tabs [role="tab"][aria-selected="true"]{
+  box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
+@media (pointer:coarse){
+.sp-cat{min-height:44px}}
