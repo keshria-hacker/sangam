@@ -1,5 +1,49 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AV lane A, local `rav/a`,
+base RAU seam `48a5ad9d4`; no file/push/merge): fresh
+stranger variants fixed failing-first (test_rav_a 9
+failed-first then 9 passed; RAU/RAT/RAS A + RAU judge
+neighbours 40 passed isolated incl. rav, effect/
+permission/auto/mcp neighbours 48 passed) -- dynamic/
+joined imprison/parole-inmate/sentence/fine-driver/
+disqualify/tow/clamp/audit-taxpayer/hedge/insure-car/
+discipline/enrol/bury/renovate/default-loan/restructure/
+list/delist-company/patent/trademark/copyright/license/
+land/takeoff/abort-launch/arm/disarm-alarm/unlock-door/
+open-gate/stop-engine/load-module/mount/decrypt-disk/
+sync/replicate/throttle/verify/authenticate/enable-
+account/recall-vehicle family asks every time (noun
+views ordinary, Company list reads), shell fstrim/scoop/
+regedit-import/dism-cleanup/attrib-hide/policy-bypass/
+adapter/localuser/mstsc/vncviewer/django-migrate/key-gen/
+cert-delete/history-off/umask-000/logrotate/tmp-clean/
+link-set/disconnect/dpms-off/lock-session/nvram/bless/
+diskutil-unmount/hdiutil/softwareupdate/installer and
+code compile-exec/cffi-dlopen/ALTER-CREATE-TRUNCATE/
+objects.update/element-remove-append/PaymentRequest/
+firestore-add/signOut/auth-user/s3-download spellings
+ask, browser/computer labels aligned, refusal HDFC/BHIM/
+Keycloak/VPN/proxy/scanner apps + already-open ExpressVPN
+window (browsers/chat/games/Axis/Vault ordinary), MCP
+epic/dl/vehicle/policy/customer/cif/folio/pan/gstin/iban/
+acct/card/cvv/mpin/pnr/utr/abha/uan/salary/ctc/emi/
+credit-limit query + CC/CXX/flags/TERMINAL/TF_VAR_ env
+refused and policy/demat/client-code/cif/folio/account/
+mpin/pnr/cheque/utr/abha/uan/ctc/emi/credit-limit display
+scrubbed, percent-encoded (%2D) paired/PAT doors refused
+like the plain spelling (%2F stays one literal segment),
+restore clears voice/graph engine base URLs, secret
+stores (LastPass/Dashlane/NordPass/ProtonPass/Keeper/
+Enpass/RoboForm/Duo/Okta/gitlab/bitbucket/helm/jenkins/
+kwallet/FileZilla-recent/AnyDesk/TeamViewer/RustDesk/VPN/
+wireguard/tailscale) closed and pubkey.pem/authorized_keys
+readable (backup.zip stays closed), Auto TEI/infinity-
+local/alpaca-cpp known-free + archive/zip/database/folder
+documents need. No frontend change, first-load unchanged
+420,989/455,000 B gz (34,011 headroom, budget unchanged).
+Honest rejects in test docstring. Gate not passed, not
+perfect; Windows/live/phone/laptop owed.
 Updated 2026-12-28 (Round AU seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner target: file at 5,100 commits, fixing
