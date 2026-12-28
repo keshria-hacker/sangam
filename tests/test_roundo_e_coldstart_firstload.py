@@ -165,7 +165,7 @@ def test_first_load_real_headroom():
     # pre-paint (+eager) offset by dropping teams/learn boot
     # imports and deferring print/analytics CSS — 454,374 merged.
     # Budget unchanged.
-    assert total == 421_666, total
+    assert total == 421_262, total
     assert 455_000 - total >= 600  # 626 B headroom, budget unchanged
 
 

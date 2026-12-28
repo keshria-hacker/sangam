@@ -388,6 +388,9 @@ export function renderModelFitSection(container) {
     const status = row.querySelector('[data-cookbook-status]');
     const dlBtn = row.querySelector('[data-cookbook-download]');
     if (dlBtn.getAttribute('aria-disabled') === 'true') return;
+    // RAS judge: guard before the confirm — a double-click
+    // opened two confirms and could start two downloads.
+    dlBtn.setAttribute('aria-disabled', 'true');
     // RL-B: a model marked "does not fit" downloaded with one
     // click and no warning — a beginner could pull tens of GB
     // that can never run here. Confirm first, in plain words;
@@ -401,11 +404,11 @@ export function renderModelFitSection(container) {
         danger: false,
       });
       if (!approved) {
+        dlBtn.removeAttribute('aria-disabled');
         status.textContent = 'Download cancelled — pick a model marked "fits on this machine" to chat locally.';
         return;
       }
     }
-    dlBtn.setAttribute('aria-disabled', 'true');
     status.textContent = `Starting download for ${ollamaModel}…`;
     try {
       const { id } = await (await apiPost('/models/ollama/pull', { model: ollamaModel })).json();
@@ -746,14 +749,15 @@ export function renderModelFitSection(container) {
     if (!btn || btn.getAttribute('aria-disabled') === 'true') return;
     const { hfDownload: filename, hfMark: mark, hfSize: size, hfNotice: notice } = btn.dataset;
     const sizeText = size ? `${(Number(size) / 1e9).toFixed(2)} GB` : 'unknown size';
+    // RAS judge: guard before the confirm (double-click).
+    btn.setAttribute('aria-disabled', 'true');
     const approved = await showConfirmDialog({
       title: `Download ${filename} (${sizeText})?`,
       message: `${notice || ''} The file downloads to Sangam's local models folder, resumes if interrupted, and is verified before use.`,
       confirmLabel: mark === 'too_big' ? 'Download anyway' : 'Download',
       danger: false,
     });
-    if (!approved) return;
-    btn.setAttribute('aria-disabled', 'true');
+    if (!approved) { btn.removeAttribute('aria-disabled'); return; }
     const row = btn.closest('[data-hf-row]');
     const status = row.querySelector('[data-hf-row-status]');
     status.textContent = `Starting download for ${filename}…`;

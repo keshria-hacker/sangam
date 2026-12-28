@@ -580,6 +580,14 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 blob[key] = False
                 counts[count_key] = counts.get(count_key, 0) + 1
                 changed = True
+        # RAS judge: full-document upload mode is consent to
+        # send whole documents; a restored backup must not
+        # revive it (relevant-parts is the safe default).
+        if blob.get("defaultUploadMode") == "full":
+            blob["defaultUploadMode"] = "relevant"
+            counts["default_upload_mode_relevant"] = \
+                counts.get("default_upload_mode_relevant", 0) + 1
+            changed = True
         if changed:
             conn.execute(
                 "UPDATE user_preferences SET settings_json=? "

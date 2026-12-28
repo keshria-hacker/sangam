@@ -245,7 +245,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_and_pins_truthful():
     total = _first_load_gz()
-    assert total == 421_666, total  # RAR-F pin, 636 B under RAQ seam
+    assert total == 421_262, total  # RAS judge re-pin (budget 455,000, headroom 33,738 B)
     assert total <= 455_000  # budget unchanged, never raised
     headroom = 455_000 - total
     agents = (_ROOT / "AGENTS.md").read_text(encoding="utf-8")

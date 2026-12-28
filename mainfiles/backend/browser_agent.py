@@ -583,6 +583,9 @@ _CREDENTIAL_SEGMENTS = frozenset({
     # identifiers showed values.
     "nominee", "beneficiary", "income", "allergies",
     "disability",
+    # RAS judge: medication/pregnancy/bankruptcy fields
+    # showed their values.
+    "medication", "pregnancy", "bankruptcy",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -784,7 +787,25 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"net", "worth"} <= set(segments)
                 or {"criminal", "record"} <= set(segments)
                 or {"court", "case"} <= set(segments)
-                or {"fir", "number"} <= set(segments)):
+                or {"fir", "number"} <= set(segments)
+                # RAS judge: pair-shaped health/identity/
+                # financial fields whose halves are ordinary.
+                or {"mental", "health"} <= set(segments)
+                or {"hiv", "status"} <= set(segments)
+                or {"marital", "status"} <= set(segments)
+                or {"loan", "amount"} <= set(segments)
+                or {"gst", "number"} <= set(segments)
+                or {"vehicle", "number"} <= set(segments)
+                or {"permanent", "address"} <= set(segments)
+                or {"device", "id"} <= set(segments)
+                or {"ip", "address"} <= set(segments)
+                or {"location", "history"} <= set(segments)
+                or {"visa", "status"} <= set(segments)
+                or {"citizenship"} <= set(segments)
+                or {"criminal", "history"} <= set(segments)
+                or {"member", "id"} <= set(segments)
+                or {"employee", "id"} <= set(segments)
+                or {"patient", "id"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -2043,6 +2064,93 @@ def consequential_action(action: dict) -> dict | None:
                 ({"end", "livestream"}, "form"),
                 ({"verify", "account"}, "form"),
                 ({"memorialize", "account"}, "form"),
+                # RAS judge: fresh authority pairs.
+                ({"nominate", "guardian"}, "form"),
+                ({"register", "will"}, "form"),
+                ({"register", "adoption"}, "form"),
+                ({"dissolve", "partnership"}, "form"),
+                ({"wind", "up", "company"}, "form"),
+                ({"liquidate", "company"}, "form"),
+                ({"capture", "fingerprint"}, "form"),
+                ({"verify", "biometric"}, "form"),
+                ({"issue", "ration", "card"}, "form"),
+                ({"allot", "land"}, "form"),
+                ({"acquire", "land"}, "form"),
+                ({"record", "mutation"}, "form"),
+                ({"issue", "khata"}, "form"),
+                ({"sanction", "building", "plan"}, "form"),
+                ({"seal", "premises"}, "form"),
+                ({"disconnect", "water"}, "form"),
+                ({"reconnect", "water"}, "form"),
+                ({"waive", "penalty"}, "form"),
+                ({"impose", "fine"}, "form"),
+                ({"collect", "penalty"}, "form"),
+                ({"assign", "trademark"}, "form"),
+                ({"verify", "creator"}, "form"),
+                ({"reverse", "transaction"}, "form"),
+                ({"unfreeze", "wallet"}, "form"),
+                ({"enable", "international", "transactions"}, "form"),
+                ({"present", "cheque"}, "form"),
+                ({"dishonour", "cheque"}, "form"),
+                ({"issue", "demand", "draft"}, "form"),
+                ({"convert", "account"}, "form"),
+                ({"add", "joint", "holder"}, "form"),
+                ({"change", "signatory"}, "form"),
+                ({"buyback", "bonds"}, "form"),
+                ({"allot", "bonds"}, "form"),
+                ({"issue", "debentures"}, "form"),
+                ({"convert", "debentures"}, "form"),
+                ({"declare", "bonus"}, "form"),
+                ({"issue", "rights"}, "form"),
+                ({"split", "stock"}, "form"),
+                ({"consolidate", "stock"}, "form"),
+                ({"delist", "stock"}, "form"),
+                ({"spin", "off", "division"}, "form"),
+                ({"appoint", "ceo"}, "form"),
+                ({"resign", "director"}, "form"),
+                ({"disqualify", "director"}, "form"),
+                ({"accelerate", "vesting"}, "form"),
+                ({"buyback", "esop"}, "form"),
+                ({"assign", "contract"}, "form"),
+                ({"novate", "contract"}, "form"),
+                ({"file", "arbitration"}, "form"),
+                ({"appoint", "arbitrator"}, "form"),
+                ({"enforce", "award"}, "form"),
+                ({"appeal", "judgment"}, "form"),
+                ({"vacate", "stay"}, "form"),
+                ({"issue", "summons"}, "form"),
+                ({"attach", "property"}, "form"),
+                ({"confiscate", "property"}, "form"),
+                ({"extend", "custody"}, "form"),
+                ({"remand", "accused"}, "form"),
+                ({"acquit", "accused"}, "form"),
+                ({"convict", "accused"}, "form"),
+                ({"sentence", "accused"}, "form"),
+                ({"commute", "sentence"}, "form"),
+                ({"admit", "to", "icu"}, "form"),
+                ({"discharge", "from", "icu"}, "form"),
+                ({"schedule", "transplant"}, "form"),
+                ({"conduct", "postmortem"}, "form"),
+                ({"cremate", "body"}, "form"),
+                ({"bury", "body"}, "form"),
+                ({"correct", "birth", "record"}, "form"),
+                ({"change", "name"}, "form"),
+                ({"change", "gender"}, "form"),
+                ({"change", "religion"}, "form"),
+                ({"convert", "religion"}, "form"),
+                ({"solemnize", "marriage"}, "form"),
+                ({"place", "child"}, "form"),
+                ({"expel", "member"}, "form"),
+                ({"readmit", "member"}, "form"),
+                ({"elect", "president"}, "form"),
+                ({"dissolve", "committee"}, "form"),
+                ({"form", "committee"}, "form"),
+                ({"sanction", "expenditure"}, "form"),
+                ({"reallocate", "budget"}, "form"),
+                ({"audit", "accounts"}, "form"),
+                ({"certify", "accounts"}, "form"),
+                ({"sign", "balance", "sheet"}, "form"),
+                ({"strike", "off", "director"}, "form"),
                 ({"issue", "fitness", "certificate"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",

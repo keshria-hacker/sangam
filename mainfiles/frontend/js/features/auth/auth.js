@@ -205,9 +205,9 @@ function cleanUsernamePaste(value) {
     .replace(/^(?:sign(?:ed)?\s+in|log(?:ged)?\s+in|login)\s+as\s+/i, '')
     // RAQ-B: "name:"/"account name:"/"userid:" labels,
     // spoiler/CJK wrapping and "(name)." mirror the server.
-    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign-in\s+name|full\s+name|profile\s+name|user-?id|email\s*/\s*username|username\s*/\s*email|email\s+or\s+username|name)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign-in\s+name|full\s+name|profile\s+name|user-?id|email\s*/\s*username|username\s*/\s*email|email\s+or\s+username|name)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
     .trim().replace(/[,;.!?…。]+$/, '')
-    .trim().replace(/^(\*\*|__|~~|==|\|\||["'`\u201c\u2018(\[{<«‹【「『〈])+|(\*\*|__|~~|==|\|\||["'`\u201d\u2019)\]}>»›】」』〉])+$/g, '').trim()
+    .trim().replace(/^(\*\*|__|~~|==|\|\||["'`~\u201c\u2018(\[{<«‹【「『〈])+|(\*\*|__|~~|==|\|\||["'`~\u201d\u2019)\]}>»›】」』〉])+$/g, '').trim()
     .replace(/^@(?=[^@]+$)/, '')
     .replace(/^[.,;:!?…。]+|[.,;:!?…。]+$/g, '');
 }

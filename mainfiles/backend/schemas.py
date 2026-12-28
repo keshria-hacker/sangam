@@ -621,7 +621,7 @@ def clean_username_paste(value: str) -> str:
     text = re.sub(
         # RAN judge: "My username is …" and an "ID: …" label
         # copied from a note are the same known label shapes.
-        r"^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id"
+        r"^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id"
         # RAQ-B: "name:"/"account name:"/"login name:"/
         # "userid:" labels copied from a note are the same shape.
         r"|login|account|handle|id|account\s+name|login\s+name"

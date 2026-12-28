@@ -72,6 +72,7 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     "(": ")", "[": "]", "*": "*",
                     # RAO-B: guillemet / CJK bracket wrapping.
                     "«": "»", "【": "】", "‹": "›",  # RAS-B
+                    "~": "~",  # RAS judge: ~key~ wrapping
                     # RAQ-B: CJK corner brackets.
                     "「": "」", "『": "』", "〈": "〉",
                     # RAQ judge: brace wrapping.
@@ -156,7 +157,7 @@ def clean_pasted_api_key(raw: Any) -> str:
         r"(?:api\s+key|secret\s+key|access\s+key"
         # RAQ-B: "OpenAI key:"/"provider key:"/"auth token is"
         # labels copied from a note are the same shape.
-        r"|access\s+token|auth\s+token|[a-z]+\s+api\s+key"
+        r"|access\s+token|auth\s+token|api\s+token|[a-z]+\s+api\s+key"
         r"|[a-z]+\s+key"  # RAS-B: "openai api key:" label
         r"|key|token|secret)"
         r"\s*(?:is\s*:?\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"

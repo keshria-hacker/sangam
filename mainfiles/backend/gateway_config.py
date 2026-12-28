@@ -156,6 +156,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 # RAQ judge: "api url:"/"endpoint url:" labels.
                 r"|api\s+url|endpoint\s+url|api\s+server|model\s+server"
                 r"|local\s+server"  # RAS-B: server labels
+                # RAS judge: model/inference/llm labels.
+                r"|model\s+address|inference\s+server|llm\s+server"
                 r"|openai\s+base\s+url|use\s+this\s+address)"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
@@ -185,7 +187,9 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 ("「", "」"), ("『", "』"), ("〈", "〉"),
                 ("\u201c", "\u201d"), ("\u2018", "\u2019"),
                 # RAQ judge: brace wrapping.
-                ("{", "}")):
+                ("{", "}"),
+                # RAS judge: ~addr~ wrapping.
+                ("~", "~")):
             ep = ep[1:-1].strip()
         if ep == before:
             break

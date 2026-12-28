@@ -846,7 +846,23 @@ _BASH_PUBLISH = re.compile(
     r"|\b(?:doctl|linode-cli|vultr-cli|hcloud|openstack)"
     r"\b[^;&|]*\bcreate\b"
     r"|\bhelm\s+repo\s+add\b"
-    r"|\b(?:docker|podman)\s+volume\s+create\b",
+    r"|\b(?:docker|podman)\s+volume\s+create\b"
+    # RAS judge: queue purge, service stop/delete, bucket
+    # create, firewall delete, connection up, cert renew,
+    # system prune, variable/dist-tag set, dlx/bunx remote
+    # run, nat flush, link up, redis rdb dump, cert import,
+    # defaults delete and quarantine-strip act like the
+    # forms above; build/update/verify stay ordinary.
+    r"|\bcelery\b[^;&|]*\bpurge\b|\bsupervisorctl\s+stop\b"
+    r"|\bpm2\s+delete\b|\bgsutil\s+mb\b"
+    r"|\bufw\s+delete\b|\bnmcli\s+connection\s+up\b"
+    r"|\bcertbot\s+renew\b|\bpodman\s+system\s+prune\b"
+    r"|\bglab\s+variable\s+set\b"
+    r"|\bnpm\s+dist-tag\s+add\b|\bpnpm\s+dlx\b|\bbunx\b"
+    r"|\biptables\b[^;&|]*\s-F\b"
+    r"|\bip\s+link\s+set\b[^;&|]*\bup\b"
+    r"|\bredis-cli\s+--rdb\b|\bkeytool\s+-importcert\b"
+    r"|\bdefaults\s+delete\b|\bxattr\s+-cr\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -1310,7 +1326,35 @@ _CODE_SEND = re.compile(
     r"|\bimap\w*\.delete\s*\("
     r"|\b\w+\.click\s*\(\s*sel"
     r"|\.find_element\([^)]*\)\.click\s*\("
-    r"|\bctypes\.windll\b",
+    r"|\bctypes\.windll\b"
+    # RAS judge: search-index delete, script evaluate,
+    # urlopen, grpc call, scheduled do, db execute/drop/run,
+    # metrics/log send, native launch, camera/mic/speaker/
+    # hotkey/controller act like the forms above; GUI
+    # init/mainloop stays ordinary.
+    r"|\belastic\w*\.delete\s*\("
+    r"|\b\w+\.execute_script\s*\(|\b\w+\.evaluate\s*\("
+    r"|\burllib\.request\.urlopen\s*\("
+    r"|\.unary_unary\s*\(|\bschedule\.every\b[^\n]*\.do\s*\("
+    r"|\bpsycopg2\.connect\b[^\n]*\.execute\s*\("
+    r"|\bpymongo\.MongoClient\b[^\n]*\.drop\s*\("
+    r"|\bcassandra\w*\.connect\b[^\n]*\.execute\s*\("
+    r"|\bneo4j\w*\.session\b[^\n]*\.run\s*\("
+    r"|\binfluxdb\w*\.write_api\b[^\n]*\.write\s*\("
+    r"|\.push_to_gateway\s*\(|\bsentry_sdk\.capture_\w+\s*\("
+    r"|\bwin32api\.MessageBox\s*\("
+    r"|\bwin32com\.client\.Dispatch\b"
+    r"|\bcomtypes\.client\.CreateObject\s*\("
+    r"|\bobjc\.loadBundle\s*\("
+    r"|\.launchApplication_\s*\(|\bcv2\.VideoCapture\s*\("
+    r"|\bpyaudio\.PyAudio\b[^\n]*\.open\s*\("
+    r"|\bsounddevice\.play\s*\(|\bpyttsx3\.init\b[^\n]*\.say\s*\("
+    r"|\.Recognizer\b[^\n]*\.listen\s*\("
+    r"|\bkeyboard\.add_hotkey\s*\("
+    r"|\bpywinauto\.Application\b[^\n]*\.start\s*\("
+    r"|\buiautomation\.\w+Control\b[^\n]*\.Click\s*\("
+    r"|\bwin32gui\.SetForegroundWindow\s*\("
+    r"|\bwin32process\.CreateProcess\s*\(",
     re.IGNORECASE)
 
 
@@ -2828,6 +2872,95 @@ def classify_tool_effect(tool_name: Any,
             {"schedule", "premiere"} <= token_set or \
             {"memorialize", "account"} <= token_set:
         return PUBLISH
+    # RAS judge: fresh two-token effects whose halves are
+    # ordinary alone (the RAS-A family, next ring).
+    if             {"nominate", "guardian"} <= token_set or \
+            {"register", "will"} <= token_set or \
+            {"register", "adoption"} <= token_set or \
+            {"dissolve", "partnership"} <= token_set or \
+            {"wind", "up", "company"} <= token_set or \
+            {"liquidate", "company"} <= token_set or \
+            {"capture", "fingerprint"} <= token_set or \
+            {"verify", "biometric"} <= token_set or \
+            {"issue", "ration", "card"} <= token_set or \
+            {"allot", "land"} <= token_set or \
+            {"acquire", "land"} <= token_set or \
+            {"record", "mutation"} <= token_set or \
+            {"issue", "khata"} <= token_set or \
+            {"sanction", "building", "plan"} <= token_set or \
+            {"seal", "premises"} <= token_set or \
+            {"disconnect", "water"} <= token_set or \
+            {"reconnect", "water"} <= token_set or \
+            {"waive", "penalty"} <= token_set or \
+            {"impose", "fine"} <= token_set or \
+            {"collect", "penalty"} <= token_set or \
+            {"assign", "trademark"} <= token_set or \
+            {"verify", "creator"} <= token_set or \
+            {"reverse", "transaction"} <= token_set or \
+            {"unfreeze", "wallet"} <= token_set or \
+            {"enable", "international", "transactions"} <= token_set or \
+            {"present", "cheque"} <= token_set or \
+            {"dishonour", "cheque"} <= token_set or \
+            {"issue", "demand", "draft"} <= token_set or \
+            {"convert", "account"} <= token_set or \
+            {"add", "joint", "holder"} <= token_set or \
+            {"change", "signatory"} <= token_set or \
+            {"buyback", "bonds"} <= token_set or \
+            {"allot", "bonds"} <= token_set or \
+            {"issue", "debentures"} <= token_set or \
+            {"convert", "debentures"} <= token_set or \
+            {"declare", "bonus"} <= token_set or \
+            {"issue", "rights"} <= token_set or \
+            {"split", "stock"} <= token_set or \
+            {"consolidate", "stock"} <= token_set or \
+            {"delist", "stock"} <= token_set or \
+            {"spin", "off", "division"} <= token_set or \
+            {"appoint", "ceo"} <= token_set or \
+            {"resign", "director"} <= token_set or \
+            {"disqualify", "director"} <= token_set or \
+            {"accelerate", "vesting"} <= token_set or \
+            {"buyback", "esop"} <= token_set or \
+            {"assign", "contract"} <= token_set or \
+            {"novate", "contract"} <= token_set or \
+            {"file", "arbitration"} <= token_set or \
+            {"appoint", "arbitrator"} <= token_set or \
+            {"enforce", "award"} <= token_set or \
+            {"appeal", "judgment"} <= token_set or \
+            {"vacate", "stay"} <= token_set or \
+            {"issue", "summons"} <= token_set or \
+            {"attach", "property"} <= token_set or \
+            {"confiscate", "property"} <= token_set or \
+            {"extend", "custody"} <= token_set or \
+            {"remand", "accused"} <= token_set or \
+            {"acquit", "accused"} <= token_set or \
+            {"convict", "accused"} <= token_set or \
+            {"sentence", "accused"} <= token_set or \
+            {"commute", "sentence"} <= token_set or \
+            {"admit", "to", "icu"} <= token_set or \
+            {"discharge", "from", "icu"} <= token_set or \
+            {"schedule", "transplant"} <= token_set or \
+            {"conduct", "postmortem"} <= token_set or \
+            {"cremate", "body"} <= token_set or \
+            {"bury", "body"} <= token_set or \
+            {"correct", "birth", "record"} <= token_set or \
+            {"change", "name"} <= token_set or \
+            {"change", "gender"} <= token_set or \
+            {"change", "religion"} <= token_set or \
+            {"convert", "religion"} <= token_set or \
+            {"solemnize", "marriage"} <= token_set or \
+            {"place", "child"} <= token_set or \
+            {"expel", "member"} <= token_set or \
+            {"readmit", "member"} <= token_set or \
+            {"elect", "president"} <= token_set or \
+            {"dissolve", "committee"} <= token_set or \
+            {"form", "committee"} <= token_set or \
+            {"sanction", "expenditure"} <= token_set or \
+            {"reallocate", "budget"} <= token_set or \
+            {"audit", "accounts"} <= token_set or \
+            {"certify", "accounts"} <= token_set or \
+            {"sign", "balance", "sheet"} <= token_set or \
+            {"strike", "off", "director"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -2988,7 +3121,9 @@ def classify_tool_effect(tool_name: Any,
         "auditlog", "snapshot", "privileges", "airdrop",
         "contractapproval", "multisig", "signer", "return", "storecredit",
         "giftcard", "payout", "strike", "restrictvideo", "premiere",
-        "livestream", "channelownership"}
+        "livestream", "channelownership",
+        # RAS judge: the fresh joined objects.
+        "account", "accounts", "accused", "adoption", "arbitration", "arbitrator", "award", "balancesheet", "biometric", "birthrecord", "body", "bonds", "bonus", "budget", "buildingplan", "ceo", "cheque", "child", "committee", "company", "contract", "creator", "custody", "debentures", "demanddraft", "director", "esop", "expenditure", "fine", "fingerprint", "fromicu", "gender", "guardian", "internationaltransactions", "jointholder", "judgment", "khata", "land", "marriage", "member", "mutation", "name", "offdirector", "offdivision", "partnership", "penalty", "postmortem", "premises", "president", "property", "rationcard", "religion", "rights", "sentence", "signatory", "stay", "stock", "summons", "toicu", "trademark", "transaction", "transplant", "upcompany", "vesting", "wallet", "water", "will"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -3083,7 +3218,9 @@ def classify_tool_effect(tool_name: Any,
                    "encrypt", "resize", "truncate", "unstake", "bridge",
                    "lend", "borrow", "broadcast", "monetize", "copyright",
                    "age", "private", "unlist", "pin", "hide",
-                   "memorialize")),
+                   "memorialize",
+                   # RAS judge: fresh joined verbs.
+                   "accelerate", "acquire", "acquit", "add", "admit", "allot", "appeal", "appoint", "assign", "attach", "audit", "bury", "buyback", "capture", "certify", "change", "collect", "commute", "conduct", "confiscate", "consolidate", "convert", "convict", "correct", "cremate", "declare", "delist", "discharge", "disconnect", "dishonour", "disqualify", "dissolve", "elect", "enable", "enforce", "expel", "extend", "file", "form", "impose", "issue", "liquidate", "nominate", "novate", "place", "present", "readmit", "reallocate", "reconnect", "record", "register", "remand", "resign", "reverse", "sanction", "schedule", "seal", "sentence", "sign", "solemnize", "spin", "split", "strike", "unfreeze", "vacate", "verify", "waive", "wind")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
@@ -4005,6 +4142,18 @@ _PAIRED_REFUSALS = (
      "see provider and saved-key status"),
     (_ANY, re.compile(r"^/ledgers/(abstention|improvement)(/|$)"),
      "read or change audit ledgers"),
+    # RAS judge: wider doors than a PAT in the same classes
+    # — voice/image status probes, skill scans/audits,
+    # archive-review, ollama modelfile probe, security-
+    # review scan/poc-run, voice engine test, motion
+    # engines. Ordinary chat/search/single exports stay.
+    (_ANY, re.compile(
+        r"^/(voice/status|image/status|skills/(checks|lock|"
+        r"config-audit|registry-audit|discover)|"
+        r"privacy/archive-review|models/ollama/.+/modelfile|"
+        r"security-review/(scan|poc-run)|voice/engine/test|"
+        r"motion/engines)$"),
+     "probe engines, scan skills or read audit records"),
 )
 
 

@@ -579,8 +579,14 @@ export async function renderDiagramsSection(bodyEl) {
     if (opBusy) return;
     const id = savedSel.value;
     if (!id) { showToast({ type: 'info', title: 'Pick a saved diagram first' }); markInvalid(savedSel); return; }
-    if (!(await confirmReplace())) return;
+    // RAS judge: snapshot before the confirm — edits made
+    // while deciding were discarded by the open (poster twin).
     const before = editor.value;
+    if (!(await confirmReplace())) return;
+    if (editor.value !== before) {
+      showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the saved diagram was not opened. Your newer words are kept.' });
+      return;
+    }
     setOpBusy(true);
     try {
       const data = await (await apiGet(`/artifacts/${encodeURIComponent(id)}`)).json();
@@ -661,7 +667,13 @@ export async function renderDiagramsSection(bodyEl) {
       picker.querySelectorAll('[data-diag-type]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const entry = cats.find((c) => c.id === btn.dataset.diagType);
+          // RAS judge: edits while deciding are kept.
+          const before = editor.value;
           if (entry && await confirmReplace()) {
+            if (editor.value !== before) {
+              showToast({ type: 'info', message: 'Your diagram changed while you were deciding, so the template was not used. Your newer words are kept.' });
+              return;
+            }
             replaceSource(entry.template);
             markCurrentType(entry.id, entry.id);
           }

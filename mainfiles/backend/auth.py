@@ -261,6 +261,11 @@ def _clean_reset_code(raw: str) -> str:
             r"|forgot[\s-]+password\s+code"
             r"|reset\s+password\s+code|recovery\s+token"
             r"|recovery|reset"
+            # RAS judge: account-recovery/security-token/
+            # verification-token/one-time/login code labels.
+            r"|account\s+recovery|security\s+token"
+            r"|verification\s+token|one[- ]time\s+code"
+            r"|login\s+code"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -282,7 +287,9 @@ def _clean_reset_code(raw: str) -> str:
                                ("~~", "~~"), ("||", "||"),
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"),
-                               ("\u2018", "\u2019")):
+                               ("\u2018", "\u2019"),
+                               # RAS judge: ~code~ wrapping.
+                               ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)].strip()

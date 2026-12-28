@@ -292,6 +292,80 @@ def _canonical_trigger(trigger: Any) -> Any:
                        "Sunday")[_WEEKDAY_WORDS[_day_word]]
                 return (f"every {day} at "
                         f"{clock[0]:02d}:{clock[1]:02d}")
+        # RAS judge: "every morning@9am"/"mornings@9am"/
+        # "all days@9am"/"weekly monday@9am"/
+        # "monthly 1st@9am"/"daily@noon" refused while
+        # "daily@9am" worked — same stated schedule.
+        noon = re.fullmatch(
+            r"(daily|weekdays?|weekends?|[a-z]+)@"
+            r"(noon|midnight)", text, re.IGNORECASE)
+        if noon:
+            clock = (12, 0) if noon.group(2).lower() == "noon" \
+                else (0, 0)
+            kind = noon.group(1).lower()
+            if kind.endswith("s") and kind[:-1] in _WEEKDAY_WORDS:
+                kind = kind[:-1]
+            if kind in _WEEKDAY_WORDS:
+                day = ("Monday", "Tuesday", "Wednesday",
+                       "Thursday", "Friday", "Saturday",
+                       "Sunday")[_WEEKDAY_WORDS[kind]]
+                return (f"every {day} at "
+                        f"{clock[0]:02d}:{clock[1]:02d}")
+            kind = {"weekday": "weekdays",
+                    "weekend": "weekends"}.get(kind, kind)
+            if kind in ("daily", "weekdays", "weekends"):
+                return f"{kind}@{clock[0]:02d}:{clock[1]:02d}"
+        part = re.fullmatch(
+            r"(?:every\s+|each\s+)?(morning|mornings|evening|"
+            r"evenings|afternoon|afternoons|night|nights)@"
+            r"(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?",
+            text, re.IGNORECASE)
+        if part:
+            meridiem = part.group(4).lower() if part.group(4) \
+                else ("am" if part.group(1).lower().startswith(
+                    "morning") else "pm")
+            clock = _clock(part.group(2), part.group(3),
+                           meridiem)
+            if clock is not None:
+                return f"daily@{clock[0]:02d}:{clock[1]:02d}"
+        all_days = re.fullmatch(
+            r"all days@(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?",
+            text, re.IGNORECASE)
+        if all_days:
+            clock = _clock(all_days.group(1), all_days.group(2),
+                           all_days.group(3).lower()
+                           if all_days.group(3) else None)
+            if clock is not None:
+                return f"daily@{clock[0]:02d}:{clock[1]:02d}"
+        weekly_day = re.fullmatch(
+            r"weekly\s+(?:on\s+)?([a-z]+)@(\d{1,2})"
+            r"(?::([0-5]\d))?\s*(am|pm)?", text, re.IGNORECASE)
+        if weekly_day:
+            word = weekly_day.group(1).lower()
+            if word not in _WEEKDAY_WORDS and word.endswith("s"):
+                word = word[:-1]
+            clock = _clock(weekly_day.group(2),
+                           weekly_day.group(3),
+                           weekly_day.group(4).lower()
+                           if weekly_day.group(4) else None)
+            if clock is not None and word in _WEEKDAY_WORDS:
+                day = ("Monday", "Tuesday", "Wednesday",
+                       "Thursday", "Friday", "Saturday",
+                       "Sunday")[_WEEKDAY_WORDS[word]]
+                return (f"every {day} at "
+                        f"{clock[0]:02d}:{clock[1]:02d}")
+        monthly_day = re.fullmatch(
+            r"monthly\s+(\d{1,2})(?:st|nd|rd|th)?@(\d{1,2})"
+            r"(?::([0-5]\d))?\s*(am|pm)?", text, re.IGNORECASE)
+        if monthly_day:
+            clock = _clock(monthly_day.group(2),
+                           monthly_day.group(3),
+                           monthly_day.group(4).lower()
+                           if monthly_day.group(4) else None)
+            day_num = int(monthly_day.group(1))
+            if clock is not None and 1 <= day_num <= 31:
+                return (f"monthly {day_num}st "
+                        f"{clock[0]:02d}:{clock[1]:02d}")
         return _BARE_TRIGGER_SYNONYMS.get(
             " ".join(text.lower().split()), text)
     return trigger
@@ -347,6 +421,12 @@ def canonical_automation_action(action: Any) -> Any:
             "daily backup": "backup",
             "check my dependencies": "dependency-brief",
             "brief me": "briefing",
+            # RAS judge: brief (not briefing) and text/notify
+            # me are the same choices in plain words.
+            "morning brief": "briefing",
+            "daily brief": "briefing",
+            "send briefing": "briefing",
+            "text me": "chat", "notify me": "chat",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",

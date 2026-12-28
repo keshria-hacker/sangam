@@ -1,5 +1,20 @@
 # Sangam changelog
 
+- Round AS independent judge (2026-12-28, local
+  `ras/judge`, base merged seam `3f6b97f2c`; no
+  file/push/merge; blocked lanes untouched): stranger
+  breaks fixed failing-first (test_ras_judge 10
+  failed-first then 10 passed; RAS A-F + rag_b +
+  RAR/RAQ judge 79 passed isolated; rag_b error was
+  stale scratch) — dynamic/joined consequential family,
+  shell/code spellings, refusal apps, MCP junk, secret
+  stores, Auto -local, beginner paste/labels, preview/
+  hiding/paired doors/trackers, create stale/double-
+  confirm, life plain spellings born off IST, settings
+  guides, restore full-upload quarantine, signal
+  fragment unshadowed. First-load 422,160 ->
+  421,262/455,000 B gz (33,738 headroom), pins
+  re-pinned truthfully. Gate not passed, not perfect.
 - Round AS lane A (2026-12-28, local `ras/a`, base RAR
   seam `4440ebd1a`; no file/push/merge; blocked lanes
   untouched): fresh stranger variants fixed failing-first

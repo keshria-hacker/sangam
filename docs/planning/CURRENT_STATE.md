@@ -1,5 +1,32 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AS INDEPENDENT JUDGE, local
+`ras/judge`, base merged seam `3f6b97f2c`; no
+file/push/merge; blocked sangam-rai-d/raj-c/sangam-ral-a/
+ral-b/sangam-ram-c/sangam-rar-b/d/e untouched): stranger
+breaks fixed failing-first (test_ras_judge 10 failed-first
+then 10 passed; RAS A-F + rag_b + RAR/RAQ judge neighbours
+79 passed isolated; rag_b collection error was stale
+scratch, file compiles/passes) — fresh dynamic/joined
+consequential family (86 names) ask on controller/agent/
+browser/computer, shell/code spellings ask, refusal
+apps/windows widened, MCP query/env/display junk refused/
+scrubbed, secret document stores closed, Auto -local
+families known-free; beginner ~wrap~/plain labels; preview
+HTML-attr/meta-refresh/wrap/scheme recipients named,
+identity/query secrets hidden, fill twins, fix-verify
+placeholders, paired PAT doors, tracker hosts; create
+diagram stale-while-deciding kept, download/gallery-delete
+double-confirm guarded; life triggers/actions/calendar
+plain spellings born off, IST 9am=03:30 UTC, email never
+auto-sends; settings everyday-word guides; restore
+full-upload consent quarantined; merged-seam signal
+fragment preview unshadowed. First-load reclaimed
+422,160 -> 421,262/455,000 B gz (898 B, 33,738 headroom)
+by deferring clarification/edit/citation-hover/scroll CSS
+to surfaces.css, 21 pins + AGENTS re-pinned truthfully,
+budget unchanged. Gate not passed, not perfect; Windows/
+live-provider/phone/laptop proof still owed.
 Updated 2026-12-28 (Round AS lane A, local `ras/a`, base
 RAR seam `4440ebd1a`; no file/push/merge; blocked
 sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/

@@ -216,6 +216,8 @@ def clean_folder_path_input(raw: Any) -> str:
         # RAS-B: "documents:"/"home folder:" labels too;
         # a full path must still follow.
         r"|documents|home\s+folder|docs\s+folder|my\s+docs"
+        # RAS judge: work/my/shared folder labels.
+        r"|work\s+folder|my\s+folder|shared\s+folder"
         r"|folder\s+location)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
@@ -259,7 +261,9 @@ def clean_folder_path_input(raw: Any) -> str:
                                ("~~", "~~"), ("||", "||"),
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"), ("‹", "›"),
-                               ("{", "}")):
+                               ("{", "}"),
+                               # RAS judge: ~/path~ and */path*.
+                               ("~", "~"), ("*", "*")):
             if len(text) > len(opener) + len(closer) \
                     and text.startswith(opener) \
                     and text.endswith(closer):

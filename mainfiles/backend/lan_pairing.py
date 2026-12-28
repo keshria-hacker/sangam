@@ -205,7 +205,9 @@ def clean_pair_code(presented: str | None) -> str:
                                ("~~", "~~"), ("||", "||"),
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"),
-                               ("\u2018", "\u2019")):
+                               ("\u2018", "\u2019"),
+                               # RAS judge: ~code~ wrapping.
+                               ("~", "~")):
             if text.startswith(opener) \
                     and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
@@ -230,6 +232,9 @@ def clean_pair_code(presented: str | None) -> str:
         # RAS-B: "qr code:"/"pair phone:" labels too.
         r"|qr\s+code|scan\s+code|pair\s+phone"
         r"|phone\s+pairing\s+code"
+        # RAS judge: connect/link phone labels.
+        r"|connect\s+phone|link\s+phone"
+        r"|mobile\s+pairing\s+code"
         # RAQ judge: sms/email/login/sign-in code labels.
         r"|sms\s+code|email\s+code|login\s+code"
         r"|sign-?in\s+code"

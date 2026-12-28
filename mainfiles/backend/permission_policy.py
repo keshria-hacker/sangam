@@ -2382,7 +2382,12 @@ def is_secret_file_path(path: str) -> bool:
                  "credit-card-statement.pdf",
                  "form16.pdf", "loan-agreement.pdf",
                  "property-deed.pdf", "sale-deed.pdf",
-                 "credit-report.pdf", "cibil-report.pdf") or \
+                 "credit-report.pdf", "cibil-report.pdf",
+                 # RAS judge: identity/financial/medical/
+                 # legal document stores are sensitive
+                 # material by exact name; bills/invoice/
+                 # resume/certificate stay readable.
+                 "bank-passbook.pdf", "cheque-book.pdf", "demat-statement.pdf", "mutual-fund-statement.pdf", "pay-slip.pdf", "form-16a.pdf", "itr-v.pdf", "gst-return.pdf", "health-insurance.pdf", "life-insurance.pdf", "vehicle-rc.pdf", "death-certificate.pdf", "caste-certificate.pdf", "income-certificate.pdf", "domicile-certificate.pdf", "kisan-credit-card.pdf", "credit-card.pdf", "debit-card.pdf", "atm-card.pdf", "sim-card.pdf", "blood-report.pdf", "xray-report.pdf", "discharge-summary.pdf", "court-order.pdf", "fir-copy.pdf", "legal-notice.pdf", "power-of-attorney.pdf", "rent-agreement.pdf", "lease-deed.pdf", "partnership-deed.pdf", "trust-deed.pdf", "share-certificate.pdf", "bond-certificate.pdf", "fixed-deposit-receipt.pdf", "pf-statement.pdf", "epf-passbook.pdf", "nps-statement.pdf", "ppf-passbook.pdf", "loan-statement.pdf", "tax-notice.pdf", "assessment-order.pdf", "refund-order.pdf", "biometric-data.json", "iris-scan.json") or \
         (name.startswith("pulumi.") and
          name.endswith((".yaml", ".yml")) and
          name not in ("pulumi.yaml", "pulumi.yml")) or \

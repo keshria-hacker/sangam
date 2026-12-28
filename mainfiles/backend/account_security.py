@@ -1129,6 +1129,8 @@ def clean_pasted_code(code: str) -> str:
         # RAS-B: authenticator/confirmation/app code labels.
         r"|authenticator\s+code|confirmation\s+code"
         r"|verify\s+code|app\s+code|6\s+digit\s+code"
+        # RAS judge: one-time/two-factor password labels.
+        r"|one[- ]time\s+password|two\s+factor\s+code"
         r"|six\s+digit\s+code)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
@@ -1163,7 +1165,9 @@ def clean_pasted_code(code: str) -> str:
                                ("~~", "~~"), ("||", "||"),
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"),
-                               ("\u2018", "\u2019")):
+                               ("\u2018", "\u2019"),
+                               # RAS judge: ~code~ wrapping.
+                               ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)]

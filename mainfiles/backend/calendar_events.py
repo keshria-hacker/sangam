@@ -447,7 +447,11 @@ def _natural_recurrence(raw: str) -> dict | None:
               "har roz": "daily", "weekly": "weekly",
               "every week": "weekly", "monthly": "monthly",
               "every month": "monthly", "yearly": "yearly",
-              "annually": "yearly", "every year": "yearly"}
+              "annually": "yearly", "every year": "yearly",
+              # RAS judge: each/alternate/quarterly/plain
+              # repeats refused beside the above.
+              "each day": "daily", "each week": "weekly",
+              "each month": "monthly", "each year": "yearly"}
     if text in simple:
         return {"freq": simple[text], "interval": 1}
     # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
@@ -464,6 +468,24 @@ def _natural_recurrence(raw: str) -> dict | None:
         return {"freq": "weekly", "interval": 2}
     # RAS-E: "every other week/day/month/year" refused while
     # "fortnightly" worked — same stated repeat.
+    if text in ("quarterly", "every quarter"):
+        return {"freq": "monthly", "interval": 3}
+    if text in ("half yearly", "half-yearly", "biannual",
+                "semiannually", "every six months"):
+        return {"freq": "monthly", "interval": 6}
+    if text in ("biweekly", "bi-weekly"):
+        return {"freq": "weekly", "interval": 2}
+    alternate = re.fullmatch(
+        r"(?:alternate|every second) "
+        r"(day|days|week|weeks|month|months|year|years)", text)
+    if alternate:
+        return {"freq": {"day": "daily", "days": "daily",
+                         "week": "weekly", "weeks": "weekly",
+                         "month": "monthly",
+                         "months": "monthly",
+                         "year": "yearly",
+                         "years": "yearly"}[alternate.group(1)],
+                "interval": 2}
     other = re.fullmatch(
         r"every other (day|week|month|year)", text)
     if other:
@@ -474,9 +496,19 @@ def _natural_recurrence(raw: str) -> dict | None:
     listed = re.fullmatch(
         r"(?:every |on )?([a-z]+(?:\s*(?:,|and|&)\s*[a-z]+)+)",
         text)
+    if listed is None:
+        # RAS judge: "monday wednesday friday" (spaces only).
+        spaced = re.fullmatch(
+            r"(?:every |on )?([a-z]+(?:\s+[a-z]+)+)", text)
+        if spaced and all(
+                (w[:-1] if w.endswith("s") else w)
+                in _WEEKDAY_WORDS
+                for w in spaced.group(1).split()):
+            listed = spaced
     if listed:
         words = [w.strip() for w in re.split(
-            r"\s*(?:,|and|&)\s*", listed.group(1)) if w.strip()]
+            r"\s*(?:,|and|&)\s*|\s+", listed.group(1))
+            if w.strip()]
         days = []
         for word in words:
             if word not in _WEEKDAY_WORDS and word.endswith("s"):

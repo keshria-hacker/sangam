@@ -413,7 +413,12 @@ def fix_verification_record(*, before_validated: int,
                    # RAS-C: the same placeholder in words.
                    "unknown file", "not named", "null",
                    "undefined", "tbd", "--", "the file",
-                   "same file", "checked file"):
+                   "same file", "checked file",
+                   # RAS judge: the same placeholder in
+                   # other plain words.
+                   "na", "not applicable", "not specified",
+                   "unspecified", "missing", "blank",
+                   "empty", "placeholder"):
         checked = ""
     known_files = {_norm(f) for f in baseline_files
                    if isinstance(f, str) and f.strip()} \
