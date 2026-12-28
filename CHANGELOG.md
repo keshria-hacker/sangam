@@ -39,6 +39,18 @@
   419,884 -> 420,388/455,000 B gz (34,612 headroom), pins
   re-pinned truthfully. Rejects in test docstring. Gate
   not passed, not perfect.
+- Round AY lane C (2026-12-28, local `ray/c`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh benign
+  variants fixed failing-first (test_ray_c 10 failed-first
+  then 10 passed isolated; neighbours 79 passed, 1
+  pre-existing RAT-C Sangam* pin failure) — preview nested
+  *_url/*_endpoint/returnTo landings, fresh user/room
+  hosts and labelled/fetch destinations named, query
+  values redacted, fill values hidden, robots spellings
+  honoured, fix-verify annotations honest, tracker hosts
+  blocked, batch canonical dedupe; backend only,
+  first-load unchanged 419,884/455,000 B gz. Gate not
+  passed, not perfect.
 - Round AX seam complete (2026-12-28, local only):
   56 passed, browser 562 PASS, PoC PASS 74/2,
   secret 0, first-load 419,884/455,000. Target 5,100.

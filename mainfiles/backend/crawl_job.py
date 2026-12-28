@@ -301,7 +301,9 @@ def _normalise_robots_path(value: str) -> str:
                         # so they stay distinct there. %2F/%3F
                         # stay encoded: they are data, not
                         # separators.
-                        not in_query and char in "+,;=:@!&'()"):
+                        # RAY-C: %24 is the literal $ page
+                        # like the other sub-delims.
+                        not in_query and char in "+,;=:@!&'()$"):
                     flush()
                     out.append(char)
                 else:
@@ -426,6 +428,10 @@ def _parse_robots_groups(
             # them read as allowed.
             value = value.strip("\"'<>").strip()
             value = re.split(r"\s+;\s*", value)[0].strip()
+            # RAY-C: a backslash full-address rule
+            # (https:\\one.example\private) states the
+            # same path as the slash spelling.
+            value = value.replace("\\", "/")
             _full = re.match(
                 r"(?i)(?:https?://|//)[^/\s]+(/\S*)?$", value)
             if _full:
@@ -489,7 +495,10 @@ def _parse_robots_groups(
                         rf"[\"']?\+?{number}\s*"
                         # RAX-C: "1 request per 5 seconds" /
                         # "10 in 1 minute" state the rate.
-                        rf"(?:requests?\s*)?"
+                        # RAY-C: req/reqs/hits/visits/
+                        # fetches/pages count the same rate.
+                        rf"(?:requests?|reqs?|hits?|visits?"
+                        rf"|fetches|pages?)?\s*"
                         rf"(?:/|per|every|in)\s*\+?{number}"
                         # RAS-C: "// comment" / "/* comment */"
                         # state the same rate.
@@ -511,7 +520,8 @@ def _parse_robots_groups(
                         rf"[\"']?\+?{number}\s*"
                         # RAX-C: "10 requests per minute" /
                         # "10 requests in a minute" likewise.
-                        rf"(?:requests?\s*)?"
+                        rf"(?:requests?|reqs?|hits?|visits?"
+                        rf"|fetches|pages?)?\s*"
                         rf"(?:/|per|every|in)\s*"
                         rf"(?:\+?{number}\s*|an?\s+)?{unit}"
                         rf"\.?;?[\"']?$",
@@ -525,6 +535,22 @@ def _parse_robots_groups(
                             * unit_seconds[bare.group(3)]
                         if count > 0:
                             delay = max(delay, period / count)
+                    # RAY-C: rpm/rps under Request-rate state
+                    # the same rate as under Crawl-delay
+                    # (case-insensitive: value is lowered).
+                    abbrev = re.match(
+                        rf"[\"']?\+?{number}\s*"
+                        rf"(rpm|rps|req(?:uests?)?\s*/\s*min)"
+                        rf"\.?;?[\"']?$",
+                        rate.strip())
+                    if abbrev:
+                        _count = float(
+                            abbrev.group(1).replace(",", "."))
+                        if _count > 0:
+                            delay = max(
+                                delay,
+                                (1.0 if abbrev.group(2) == "rps"
+                                 else 60.0) / _count)
             else:
                 # RAR judge: "5, comment" / "5 (comment)" /
                 # "5 [comment]" state the same pause as
@@ -536,6 +562,13 @@ def _parse_robots_groups(
                 # "5, comment" tail is not a number).
                 # RAW judge: "5;10" / "5 or 10" list stated
                 # pauses like "5, 10" — honour the slowest.
+                # RAY-C: a bracket-wrapped pause ("(5)",
+                # "[5]") states the same delay.
+                _wrapped = re.fullmatch(
+                    r"[\(\[\{]\s*(.+?)\s*[\)\]\}]",
+                    value.strip())
+                if _wrapped:
+                    value = _wrapped.group(1)
                 listed = re.match(
                     rf"[\"']?\+?{number}\s*{unit}"
                     rf"(?:,\s+|;\s*|\s+or\s+|\s*\|\s*|\s+&\s+)"
@@ -546,8 +579,13 @@ def _parse_robots_groups(
                     # RAX-C: "5+", "5 or more", "5s/page",
                     # "5 seconds per page" and "5 seconds
                     # between requests" state the pause.
-                    rf"(?:\+|\s+or\s+more|\s+minimum|/page"
-                    rf"|\s+per\s+page"
+                    # RAY-C: "5 minimum/or-more seconds",
+                    # "5 per request", "5/request" and
+                    # "5 seconds!" state the same pause.
+                    rf"(?:\+|\s+or\s+more(?:\s+seconds?)?"
+                    rf"|\s+minimum(?:\s+seconds?)?|/page"
+                    rf"|\s+per\s+page|\s+per\s+request"
+                    rf"|/request|!"
                     rf"|\s+between\s+requests)?"
                     rf"(?:\s*(?:;|,|\(|\[|//|/\*|--|[|]).*)?[\"']?$",
                     value.strip().lower())
@@ -601,8 +639,13 @@ def _parse_robots_groups(
                     # "every 5 seconds", ">5") states a
                     # pause too — honour it, never none.
                     prefixed = re.match(
-                        rf"[\"']?(?:~|\u2248|>=?|approx\.?"
-                        rf"|approximately|at\s+least|minimum"
+                        # RAY-C: \u2265, min./min:/minimum:,
+                        # each, pause-for and delay-of state
+                        # the same pause (sleep stays refused).
+                        rf"[\"']?(?:~|\u2248|\u2265|>=?|approx\.?"
+                        rf"|approximately|at\s+least|minimum:?"
+                        rf"|min[.:]|each|pause\s+for"
+                        rf"|delay\s+of"
                         # RAW judge: "up to 10" / "wait 5".
                         # RAX-C: about/around/roughly/max/
                         # maximum/at most likewise.
