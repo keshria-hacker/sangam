@@ -1,5 +1,24 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AS lane F, local only, no
+file/push/merge; blocked sangam-rai-d/raj-c/sangam-ral-a/
+ral-b/sangam-ram-c/sangam-rar-b/d/e untouched): coarse
+44px floors re-asserted last where later rules won
+(tool-result/library/Continue/file-chip/sidebar-search
+eager; library prompt/toolbar fields/tool-tab settings
+fields/settings-check/create title/edge-delete height/
+slide-resize hit area lazy), knowledge provenance words
+75% status mix AA both themes + colour-vision palettes,
+quiz correct/wrong border-style cues, settings guides
+(instagram/facebook, presentation/slides, chess/puzzle/
+story/game, biodata/marksheet/college/admit card,
+broadband/dth), modal/confirm CSS deferred to lazy
+sheet (mobile override re-asserted); first-load
+421,666/455,000 B gz (33,334 headroom, 212 B reclaimed).
+Residuals: Windows GUI/controller, live provider/
+mailbox/media/mic, real phone/screen-reader, owner
+laptop, CI green post-push; gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AR seam complete, local only,
 no file/push/merge: lanes A/C/F + independent judge
 merged serially; lanes B/D/E classifier-blocked in new

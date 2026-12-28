@@ -1,5 +1,17 @@
 # Sangam changelog
 
+- Round AS lane F (2026-12-28, local only, no
+  file/push/merge): coarse 44px floors re-asserted last
+  (tool-result/library/Continue/file-chip/sidebar-search;
+  library prompt/toolbar fields/tool-tab settings fields/
+  settings-check/create title/edge-delete/slide-resize
+  hit area), provenance words 75% mix AA both themes +
+  colour-vision, quiz border-style cues, settings guides
+  (instagram/facebook, presentation/slides, chess/puzzle/
+  story/game, biodata/marksheet/college, broadband/dth),
+  modal/confirm CSS deferred; first-load
+  421,666/455,000 B gz (212 B reclaimed).
+
 - Round AR seam (2026-12-28, local only, no
   file/push/merge): lanes A/C/F + judge merged serially,
   B/D/E classifier-blocked (sangam-rar-b/d/e, zero

@@ -738,8 +738,19 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'plagiarism citation paraphrase summarize flashcard quiz syllabus lecture course'],
     ['Jobs, salary & investment', 'There is no internship, interview, salary or investment switch in Sangam — ask in chat to draft, practise or calculate, and applying or investing stays with the employer or provider. This guide is in Data overview.',
       '[data-camera-guide]', 'internship interview salary investment'],
-    ['Recharge & electricity bill', 'There is no recharge or electricity-bill switch in Sangam — ask in chat for reminders or explanations, and paying stays in your provider app or website. This guide is in Data overview.',
-      '[data-camera-guide]', 'recharge electricity bill'],
+    ['Recharge, broadband & electricity bill', 'There is no recharge, broadband, DTH or electricity-bill switch in Sangam — ask in chat for reminders or explanations, and paying stays in your provider app or website. This guide is in Data overview.',
+      '[data-camera-guide]', 'recharge electricity bill broadband dth jio airtel'],
+    // RAS-F: everyday words that dead-ended; honest guides
+    // naming the real tool/chat/device home, no fake switch
+    // and no promise of posting or live data.
+    ['Instagram, Facebook & social media', 'There is no Instagram or Facebook switch in Sangam — ask in chat to draft a caption or post, and posting itself stays in that app. This guide is in Data overview.',
+      '[data-camera-guide]', 'instagram facebook social media'],
+    ['Presentation & slides', 'Presentations live in Create — open Slides there to build, present, or export as PowerPoint or PDF, or ask in chat to draft the outline first. This guide is in Data overview.',
+      '[data-camera-guide]', 'presentation powerpoint slides'],
+    ['Chess, puzzle, story & game', 'There is no chess, puzzle, story or game switch in Sangam — just ask in chat and Sangam will play, set a puzzle, or write a story with you. This guide is in Data overview.',
+      '[data-camera-guide]', 'chess puzzle story game'],
+    ['Biodata, marksheet & college documents', 'There is no biodata, marksheet, college or admit-card switch in Sangam — ask in chat to draft a biodata or explain a document you attach, and the official document itself stays with your college or board. Never paste document numbers into chat. This guide is in Data overview.',
+      '[data-camera-guide]', 'biodata marksheet college admit card'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],

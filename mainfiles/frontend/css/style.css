@@ -2630,24 +2630,7 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 /* D-P4-A3-4 (F-P2-11): the info mark on the estimate button. */
 .token-counter .fa-circle-info{font-size:var(--text-label); color:var(--text-tertiary);}
 
-/* ---------- Modals ---------- */
-.modal-overlay{
-  position:fixed; inset:0; background:rgba(10,10,12,.6);
-  z-index:var(--z-modal-low); display:flex; align-items:center; justify-content:center; padding:var(--space-10);
-  animation:overlayIn var(--dur-fast) var(--ease);
-}
-@keyframes overlayIn{from{opacity:0;} to{opacity:1;}}
-.modal{
-  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-lg);
-  box-shadow:var(--shadow-3);
-  width:100%; max-width:560px; max-height:85vh; display:flex; flex-direction:column; overflow:hidden;
-  animation:modalIn var(--dur-med) var(--ease);
-}
-@keyframes modalIn{from{opacity:0; transform:translateY(14px) scale(.98);} to{opacity:1; transform:translateY(0) scale(1);}}
-.modal-header{
-  display:flex; align-items:center; justify-content:space-between; padding:var(--space-9) var(--space-10); border-bottom:1px solid var(--border-soft);
-}
-.modal-header h2{font-size:var(--text-title); display:flex; align-items:center; gap:var(--space-5);}
+/* RAS-F: modal bases moved to surfaces.css (interaction-only). */
 .settings-section{padding:var(--space-7) 0; border-bottom:1px solid var(--border-soft);}
 .settings-section:last-child{border-bottom:none;}
 .settings-section h3{font-size:var(--text-meta); text-transform:uppercase; letter-spacing:.06em; color:var(--text-tertiary); margin-bottom:var(--space-6);}
@@ -2706,22 +2689,7 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
    24px tap-size floor. min-height lifts them (verified 21px -> 28px). */
 input[type="file"]{min-height:28px;}
 
-/* ---------- Confirm Dialog ---------- */
-.confirm-overlay{
-  position:fixed; inset:0; background:rgba(10,10,12,.6);
-  z-index:var(--z-modal); display:flex; align-items:center; justify-content:center; padding:var(--space-10);
-  animation:overlayIn var(--dur-fast) var(--ease);
-}
-.confirm-dialog{
-  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-lg);
-  padding:var(--space-12); max-width:380px; width:100%; box-shadow:var(--shadow-3);
-  animation:modalIn var(--dur-med) var(--ease);
-}
-.devices-confirm-dialog{position:fixed; inset:0; margin:auto; width:min(380px,calc(100% - 40px)); color:var(--text-primary);}
-.devices-confirm-dialog::backdrop{background:rgba(10,10,12,.6);}
-.confirm-dialog h3{font-size:var(--text-title); margin-bottom:var(--space-4);}
-.confirm-dialog p{font-size:var(--text-body); color:var(--text-secondary); margin-bottom:var(--space-10);}
-.confirm-actions{display:flex; gap:var(--space-5); justify-content:flex-end;}
+/* RAS-F: confirm-dialog bases moved to surfaces.css. */
 .confirm-actions .btn-secondary:focus-visible,
 .confirm-actions .btn-danger:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
 .onboarding-card .btn-secondary:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
@@ -3070,9 +3038,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
    (on-demand panels, never first paint). */
 /* Knowledge view styles live in css/surfaces.css (async, FIX13 seam). */
 /* RAJ-F: voice-studio CSS moved to surfaces.css. */
-.settings-label{display:block; font-size:var(--text-meta); font-weight:600; color:var(--text-secondary); margin:var(--space-6) 0 var(--space-3);}
-.modal-body{padding:var(--space-8) var(--space-10); overflow-y:auto; flex:1;}
-.modal-footer{display:flex; justify-content:flex-end; gap:var(--space-5); padding:var(--space-7) var(--space-10); border-top:1px solid var(--border-soft);}
+/* RAS-F: settings-label/modal body+footer moved to surfaces.css. */
 
 /* RAJ-F: automations CSS moved to surfaces.css. */
 /* ---------- Mobile late overrides ---------- */
@@ -6316,3 +6282,13 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 .tool-split-close{min-height:44px}
 .chat-workspace .composer-controls .btn-secondary,
 .chat-workspace .composer-controls select{min-height:44px}}
+
+/* RAS-F: coarse floors lost to later/higher-specificity
+   rules (tool-result 36, library rows 40, Continue 36,
+   file-chip preview 32 at >=641px, sidebar search row
+   40 tall at >=641px). Last, coarse only. */
+@media (pointer:coarse){
+.tool-result-card .btn-secondary,.library ul li .btn,
+.msg-truncated-notice .continue-reply-btn,
+.file-chip-name{min-height:44px}
+.sidebar-search{min-height:44px}}
