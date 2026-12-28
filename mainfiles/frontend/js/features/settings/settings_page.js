@@ -366,7 +366,7 @@ const CUSTOM_CONTROLS = {
     ['Save budgets', 'Save the budget limits and policies.', '#budgetSave', 'budget save'],
     // RAM-F: "premium"/"free plan"/"pricing" dead-ended (pricing
     // suggested "writing"); there is no Sangam subscription.
-    ['Sangam price & free plan', 'Sangam itself has no premium plan or subscription — it is free on this computer, and a local model is free too. Only an online provider may charge for its models; the spending limits here cap that.', '#budgetDailyHard', 'premium free plan pricing price subscription paid upgrade pro'], 
+    ['Sangam price & free plan', 'Sangam itself has no premium plan or subscription — it is free on this computer, and a local model is free too. Only an online provider may charge for its models; the spending limits here cap that.', '#budgetDailyHard', 'premium free plan pricing price subscription paid upgrade pro upi payment method coupon referral'], 
   ],
   // P51B85-C: a preset is a bundle, not the setting itself — its
   // description mentioning voice/usage/theme made it a search hit
@@ -482,7 +482,7 @@ const CUSTOM_CONTROLS = {
     // RAJ-B: "private mode" dead-ended, then led to public-link
     // review; the private mode a beginner means is temporary chat.
     ['Private mode (temporary chat)', 'Private mode in Sangam is a temporary (no-save) chat — start one from the Temporary button in chat, or make new chats temporary by default in Chat settings. This guide is in Data overview.',
-      '[data-camera-guide]', 'private mode temporary incognito no save'],
+      '[data-camera-guide]', 'private mode temporary incognito no save guest'],
     // RAK-B: "battery" dead-ended; honest guide, no fake switch.
     ['Battery', 'There is no battery switch in Sangam — a local model uses this computer like any app, and your device battery settings own power saving. What Sangam tells you is in Telling you things; this guide is in Data overview.',
       '[data-camera-guide]', 'battery power saving saver drain charge data saver'],
@@ -504,7 +504,19 @@ const CUSTOM_CONTROLS = {
     ['Kids, parental control & safe search', 'There is no parental-control or safe-search switch in Sangam — content filters you set yourself are in Agents & safety (Your actions & filters), and a child\u2019s device controls stay with the device. This guide is in Data overview.',
       '[data-camera-guide]', 'kids parental control safe search children child safety family'],
     ['Full screen, landscape & keep screen on', 'There is no full-screen, landscape or keep-screen-on switch in Sangam — rotation, screen timeout and full screen are your browser or device settings; installing Sangam as an app is in Devices & LAN access. This guide is in Data overview.',
-      '[data-camera-guide]', 'fullscreen full screen landscape rotate screen orientation keep screen on screen timeout wake lock stay awake'],
+      '[data-camera-guide]', 'fullscreen full screen landscape rotate screen orientation keep screen on screen timeout wake lock stay awake split screen picture floating window always display auto rotate refresh rate'],
+    // RAN-F: beginner words that dead-ended (device/display/
+    // profile/browser-owned, or no such Sangam switch).
+    ['Cast, hotspot, AirDrop, NFC & roaming', 'There is no cast, hotspot, AirDrop, NFC or roaming switch in Sangam — those are your device settings. Pairing a phone with Sangam over your Wi-Fi is in Devices & LAN access; this guide is in Data overview.',
+      '[data-camera-guide]', 'cast tv hotspot airdrop nfc roaming nearby share'],
+    ['Gallery, photos & flashlight', 'There is no gallery or flashlight switch in Sangam — attach a photo with the attach button beside the message box, and gallery permission and the flashlight are your device settings. This guide is in Data overview.',
+      '[data-camera-guide]', 'gallery photos permission flashlight torch photo access'],
+    ['Read receipts, typing & last seen', 'Sangam is for one person, so there are no read receipts, typing indicator, last-seen or online-status switches — nobody else sees your chats unless you share a link, and public links are reviewed here in Data overview.',
+      '[data-camera-guide]', 'read receipts typing indicator last seen online status seen'],
+    ['Download folder & default browser', 'There is no download-folder or default-browser switch in Sangam — downloads go where your browser saves them, and which browser opens links is your device setting. This guide is in Data overview.',
+      '[data-camera-guide]', 'download folder where downloads go default browser open links'],
+    ['Stickers & GIFs', 'There is no sticker or GIF switch in Sangam — you can attach a picture or GIF file with the attach button beside the message box. This guide is in Data overview.',
+      '[data-camera-guide]', 'stickers gif sticker'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -537,6 +549,10 @@ const CUSTOM_CONTROLS = {
     // account is made on the sign-in screen, not in Settings.
     ['Sign up / create account', 'You are already signed in. A new account is created on the sign-in screen — sign out here first, then choose Create account there. This guide is in Profile & password.', '[data-profile-signout]', 'sign up signup create account register new account join'],
     ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate clear data wipe everything'],
+    // RAN-F: "multiple/switch/add account" and personal-detail
+    // words dead-ended; profile holds name, picture, password.
+    ['Accounts & your details', 'Sangam is for one person on this computer — there is no add-account or switch-account switch, and no date-of-birth, gender, phone-number or recovery-email fields. Your name, picture and password are here in Profile & password; sign out to use another account.',
+      '[data-profile-name]', 'multiple accounts switch account add account date birth gender phone number recovery email'],
   ],
   backups: [
     ['Restore a backup by hand', 'Restoring is not a button yet — the by-hand steps, and what comes back switched off, are in Backups.', '[data-backup-restore-guide] summary', 'restore backup recover bring back data undo manual hand'],

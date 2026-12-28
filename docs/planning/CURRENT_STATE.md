@@ -71,6 +71,17 @@ GUI/controller, live provider/mailbox/media/mic, real
 phone/screen-reader, owner laptop, CI green post-push;
 gate not passed, not perfect.
 
+Round AN lane F (2026-12-28, local `ran/f`, base RAM seam
+0c402bce9; no file/push/merge): create toolbar buttons 44px
+coarse, disabled-text AA (icon/filter .7->.85, generic/
+tool-field .75->.9), settings beginner plain words,
+colour-vision danger-strong/on-danger/soft/focus eager,
+devices/fit/diagrams/writing/privacy CSS deferred;
+test_ran_f 6 failed-first then passed, neighbours 22+60
+passed isolated, first-load 422,588/455,000 B gz (32,412
+headroom, budget unchanged). Details in CHANGELOG. Gate
+not passed, not perfect.
+
 Round AM judge (2026-12-28, local `ram/judge`, merged
 D/E/F 6124fbfcb, lane C blocked no commits; no
 file/push/merge): 11 fresh-variant break groups fixed

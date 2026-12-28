@@ -135,6 +135,31 @@
   Windows/live mailbox/provider/phone untested; gate
   not passed, not perfect.
 
+- Round AN lane F (2026-12-28, local `ran/f` only; no
+  file/push/merge): speed/a11y — create doc/sheet/slide
+  toolbar buttons back to the 44px coarse floor (the late
+  sheet's 36px toolbar rule beat the eager floors);
+  disabled words back to AA (icon/filter buttons .7 -> .85,
+  generic and tool-tab disabled fields .75 -> .9, since
+  secondary text on the sunken ground was 3.33:1); settings
+  search plain words land honestly (cast/hotspot/AirDrop/
+  NFC/roaming, gallery/flashlight, split screen/picture-in-
+  picture/floating window/always-on/auto-rotate/refresh
+  rate, multiple/switch/add account, date of birth/gender/
+  phone number/recovery email, read receipts/typing/last
+  seen, UPI/payment method/coupon/referral, download
+  folder/default browser, guest mode, stickers/GIF);
+  colour-vision first paint now carries danger-strong,
+  on-danger, soft grounds and the focus ring eagerly, not
+  only the five status colours; Devices pair card/QR,
+  model-fit, diagrams-section, image-ops, Writing Studio/
+  polish, privacy-overview grid and builder-steps CSS
+  deferred to surfaces.css (LAN banner and /pair page stay
+  eager). test_ran_f 6 failed-first then passed;
+  neighbours 22 + 60 passed isolated; first-load
+  422,588/455,000 B gz (32,412 headroom, budget
+  unchanged). Windows/live provider/phone/screen-reader
+  untested; gate not passed, not perfect.
 - Round AM judge (2026-12-28, local `ram/judge` only; no
   file/push/merge): independent stranger pass over merged
   lanes D/E/F (lane C blocked, no commits). Fresh variants
