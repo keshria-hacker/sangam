@@ -178,13 +178,33 @@ function saveFormDraft(rec) {
         for (const name of [...url.searchParams.keys()]) {
           // RAV-D: client_secret / refresh_token / session
           // spellings were kept whole beside api_key.
-          if (/^(api[-_]?key|key|token|access[-_]?token|refresh[-_]?token|id[-_]?token|client[-_]?secret|private[-_]?key|session([-_]?id)?|credential|bearer|auth|password|secret|signature|sig|x-amz-.*)$/i
-              .test(name)) {
+          // RAW-D: compound spellings (secret_key,
+          // auth_token, x-api-key, session_token) still
+          // were. Judge a name by its parts, so a benign
+          // author/monkey/country_code part stays whole;
+          // code strips only as the whole name (OAuth).
+          const lower = name.toLowerCase();
+          // RAW judge: camelCase names judged by parts too
+          // (authToken / secretKey / otpCode strip; a benign
+          // author / country_code part stays whole).
+          const parts = name
+            .replace(/([a-z0-9])([A-Z])/g, '$1-$2')
+            .toLowerCase().split(/[-_]/);
+          const secretParts = ['key', 'token', 'secret',
+            'password', 'passwd', 'pwd', 'auth', 'credential',
+            'credentials', 'session', 'bearer', 'signature',
+            'sig', 'jwt', 'otp', 'private'];
+          if (parts.some((part) => secretParts.includes(part))
+              || ['apikey', 'accesstoken', 'refreshtoken',
+                'idtoken', 'clientsecret', 'privatekey',
+                'sessionid', 'code'].includes(lower)
+              || lower.startsWith('x-amz-')) {
             url.searchParams.delete(name);
             stripped = true;
           }
         }
-        if (/token|key|secret|auth|session|credential/i.test(url.hash)) {
+        if (/token|key|secret|auth|session|credential/i.test(url.hash)
+            || /(?:^|[#&])code=/i.test(url.hash)) {  // RAW judge
           url.hash = '';
           stripped = true;
         }

@@ -296,6 +296,13 @@ def _clean_reset_code(raw: str) -> str:
             r"|reset\s+password\s+pin|forgot\s+password\s+pin"
             r"|change\s+password\s+pin|new\s+password\s+pin"
             r"|account\s+recovery\s+code|recovery\s+password"
+            # RAW-B: forgot/reset/recovery/unlock/temporary/
+            # forgotten pin+otp labels copied from a note too.
+            r"|forgot\s+pin|reset\s+otp|recovery\s+otp"
+            r"|unlock\s+pin|temporary\s+pin|forgotten\s+pin"
+            # RAW judge: new/secret/one-time/temp pin+code.
+            r"|new\s+pin|secret\s+pin|one[\s-]+time\s+pin"
+            r"|temporary\s+code|temp\s+pin|new\s+code"
             r"|one[- ]time\s+reset\s+code|token)\s*"
             # RAP-B: semicolon/arrow labels, "Your code is …".
             r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
@@ -327,6 +334,11 @@ def _clean_reset_code(raw: str) -> str:
                                # RAV-B: opening quotes both sides.
                                ("\u2018", "\u2018"),
                                ("\u201c", "\u201c"),
+                               # RAW-B fresh wraps.
+                               ("»", "«"), ("›", "‹"),
+                               ("‘", '"'), ('"', "‘"),
+                               ("“", "'"), ("'", "”"),
+                               ("‚", "‚"), ("„", "„"), ("《", "》"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \

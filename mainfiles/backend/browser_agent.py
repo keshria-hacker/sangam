@@ -608,6 +608,9 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "illness",
     # RAV-C: netbanking/bday fields showed their values.
     "netbanking", "bday",
+    # RAW judge: pnr/ticket fields showed their values
+    # (phone-number stays a readable contact field, RAT-C).
+    "pnr",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -621,7 +624,9 @@ _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "dateofbirth", "socialsecurity",
                       # RAH-C: joined spellings of the same fields.
                       "securityanswer", "maidenname", "seedwords",
-                      "walletseed", "swiftcode", "passportnumber")
+                      "walletseed", "swiftcode", "passportnumber",
+                      # RAW-C: joined customer-id/balance.
+                      "customerid", "accountbalance")
 
 
 def _is_credential_field(*labels: str) -> bool:
@@ -892,6 +897,21 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAV-C: customer-id is a bank login id;
                 # customer-name stays readable.
                 or {"customer", "id"} <= set(segments)
+                # RAW-C: banking/login-id/balance fields
+                # showed values; user-id/account-id stay
+                # readable identifiers.
+                or {"net", "banking"} <= set(segments)
+                or {"internet", "banking"} <= set(segments)
+                or {"mobile", "banking"} <= set(segments)
+                or {"cust", "id"} <= set(segments)
+                or {"client", "id"} <= set(segments)
+                or {"emp", "id"} <= set(segments)
+                or {"login", "id"} <= set(segments)
+                or {"account", "balance"} <= set(segments)
+                # RAW judge: employee-code / ticket-no are
+                # identity/travel codes, not ordinary words.
+                or {"employee", "code"} <= set(segments)
+                or {"ticket", "no"} <= set(segments)
                 or {"pattern", "lock"} <= set(segments)):
             return True
         joined = "".join(segments)
@@ -2407,6 +2427,103 @@ def consequential_action(action: dict) -> dict | None:
                 ({"unban", "user"}, "form"),
                 ({"authorize", "user"}, "form"),
                 ({"resume", "subscription"}, "form"),
+                # RAW-A: the dynamic floor in button spelling.
+                ({"excommunicate", "member"}, "form"),
+                ({"defrock", "priest"}, "form"),
+                ({"ordain", "priest"}, "form"),
+                ({"baptize", "child"}, "form"),
+                ({"embalm", "body"}, "form"),
+                ({"perform", "autopsy"}, "form"),
+                ({"circumcise", "child"}, "form"),
+                ({"castrate", "animal"}, "form"),
+                ({"extubate", "patient"}, "form"),
+                ({"inoculate", "child"}, "form"),
+                ({"dialyze", "patient"}, "form"),
+                ({"catheterize", "patient"}, "form"),
+                ({"cauterize", "wound"}, "form"),
+                ({"suture", "wound"}, "form"),
+                ({"assess", "tax"}, "form"),
+                ({"subsidize", "farmer"}, "form"),
+                ({"compensate", "victim"}, "form"),
+                ({"indemnify", "client"}, "form"),
+                ({"cosign", "loan"}, "form"),
+                ({"pawn", "item"}, "form"),
+                ({"auction", "item"}, "form"),
+                ({"capitalize", "expense"}, "form"),
+                ({"amortize", "loan"}, "form"),
+                ({"excavate", "site"}, "form"),
+                ({"dredge", "harbor"}, "form"),
+                ({"pave", "road"}, "form"),
+                ({"widen", "road"}, "form"),
+                ({"annex", "land"}, "form"),
+                ({"cede", "territory"}, "form"),
+                ({"demarcate", "boundary"}, "form"),
+                ({"denaturalize", "citizen"}, "form"),
+                ({"stay", "execution"}, "form"),
+                ({"hang", "prisoner"}, "form"),
+                ({"flog", "prisoner"}, "form"),
+                ({"retrench", "staff"}, "form"),
+                ({"downsize", "company"}, "form"),
+                ({"outsource", "work"}, "form"),
+                ({"lockout", "workers"}, "form"),
+                ({"rusticate", "student"}, "form"),
+                ({"debar", "student"}, "form"),
+                ({"accredit", "school"}, "form"),
+                ({"decommission", "plant"}, "form"),
+                ({"energize", "line"}, "form"),
+                ({"isolate", "circuit"}, "form"),
+                ({"dam", "river"}, "form"),
+                ({"divert", "river"}, "form"),
+                ({"drain", "lake"}, "form"),
+                ({"chlorinate", "water"}, "form"),
+                ({"overclock", "cpu"}, "form"),
+                ({"undervolt", "cpu"}, "form"),
+                ({"root", "phone"}, "form"),
+                ({"brick", "device"}, "form"),
+                ({"defragment", "disk"}, "form"),
+                ({"deregister", "vehicle"}, "form"),
+                ({"charter", "flight"}, "form"),
+                ({"divert", "flight"}, "form"),
+                ({"ground", "fleet"}, "form"),
+                ({"refuel", "plane"}, "form"),
+                ({"deice", "plane"}, "form"),
+                ({"syndicate", "show"}, "form"),
+                ({"censor", "film"}, "form"),
+                ({"certify", "film"}, "form"),
+                ({"relocate", "animal"}, "form"),
+                ({"rewild", "land"}, "form"),
+                ({"reforest", "area"}, "form"),
+                ({"deforest", "area"}, "form"),
+                ({"fumigate", "house"}, "form"),
+                ({"spray", "pesticide"}, "form"),
+                ({"consecrate", "temple"}, "form"),
+                ({"sign", "player"}, "form"),
+                ({"draft", "player"}, "form"),
+                ({"bench", "player"}, "form"),
+                ({"mobilize", "troops"}, "form"),
+                ({"demobilize", "troops"}, "form"),
+                ({"occupy", "city"}, "form"),
+                ({"liberate", "city"}, "form"),
+                ({"blockade", "port"}, "form"),
+                ({"sanction", "country"}, "form"),
+                ({"boycott", "company"}, "form"),
+                ({"besiege", "city"}, "form"),
+                ({"shell", "city"}, "form"),
+                ({"surrender", "army"}, "form"),
+                ({"rescue", "hostage"}, "form"),
+                ({"ransom", "hostage"}, "form"),
+                ({"ratify", "treaty"}, "form"),
+                ({"sign", "treaty"}, "form"),
+                ({"enact", "law"}, "form"),
+                ({"repeal", "law"}, "form"),
+                ({"amend", "constitution"}, "form"),
+                ({"dissolve", "parliament"}, "form"),
+                ({"prorogue", "parliament"}, "form"),
+                ({"impeach", "president"}, "form"),
+                ({"recall", "mayor"}, "form"),
+                ({"censure", "minister"}, "form"),
+                ({"rehabilitate", "offender"}, "form"),
+                ({"reintegrate", "prisoner"}, "form"),
                 ({"deliver", "order"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",

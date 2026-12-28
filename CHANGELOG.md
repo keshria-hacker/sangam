@@ -1,5 +1,109 @@
 # Sangam changelog
 
+- Round AW seam complete (2026-12-28, local only):
+  57 passed, browser 562 PASS, PoC PASS 75/2,
+  secret 0, first-load 419,486/455,000. Target 5,100.
+
+- Round AW judge (2026-12-28, local `raw/judge`, seam
+  `d831e0102`; no file/push/merge): fresh stranger benign
+  variants fixed failing-first (test_raw_judge 11
+  failed-first then 11 passed; neighbours 100 passed
+  isolated) — double-angle paste wrap + plain labels,
+  settings everyday guides (+ RAW-F rows restored),
+  automation/calendar/life spellings (born off, IST
+  exact), email draft recipients (never auto-send),
+  cross-type download error pages refused, kept-link
+  camelCase secrets stripped, preview destinations named,
+  fill values hidden, robots slowest/rate honoured,
+  fix-verify (after), coarse 44 fields + auth selected
+  row line; first-load 419,536 -> 419,486/455,000 B gz,
+  pins re-pinned truthfully. Gate not passed, not perfect.
+- Round AW lane A (2026-12-28, local `raw/a`, base RAV
+  seam `1039259a4`; no file/push/merge): fresh stranger
+  variants fixed failing-first (test_raw_a 9 failed-first
+  then 9 passed; neighbours 58 passed isolated) --
+  consequential dynamic/joined verbs ask, shell/code
+  spellings ask, browser/computer labels aligned,
+  bank/market/insurance/lending/gateway/identity/VPN/
+  security/phishing app + window refusals, MCP query/env
+  refused + display scrubbed, paired/PAT settings-door
+  consent switches refused, restore quarantines
+  insert-follow-up + raised agentMaxSteps, secret stores
+  closed, Auto local engines/needs. No frontend change,
+  first-load unchanged 419,865/455,000 B gz. Rejects in
+  test docstring. Gate not passed, not perfect.
+- Round AW lane B (2026-12-28, local `raw/b`, base RAV
+  seam `1039259a4`; no file/push/merge): reversed/
+  mixed/low-both quote wrapping + plain labels across
+  beginner paste surfaces with mirrors, draft write/
+  version caps keep the newest words, settings
+  hotel/passport/resume/health/weather/cricket/recharge
+  guides, Show/Hide keeps caret. test_raw_b 8
+  failed-first then 8 passed, neighbours 72 passed
+  isolated (1 pre-existing rav_f dialog-CSS failure on
+  base), Chromium 390px no overflow; first-load
+  419,865 -> 420,327/455,000 B gz, pins re-pinned
+  truthfully. Gate not passed, not perfect.
+- Round AW lane C (2026-12-28, local `raw/c`, base
+  `1039259a4`, no file/push/merge; defensive only):
+  fresh variants beyond RAV-C/judge fixed failing-first
+  (test_raw_c 8 failed-first then 8 passed; neighbours
+  86 passed isolated) — preview destinations (meta/
+  manifest/codebase/data-link, camelCase/short/semicolon/
+  protocol-relative nested redirects, entity href,
+  shortcut reference, CSS image-set, invite/room/user
+  codes), query-secret redaction, banking/login-id fill
+  hiding, robots range/approx delay + per-minute request
+  rate, fix-verify annotations/lists, 18 tracker hosts,
+  batch UTF-8/space/backslash canonical dedupe. Rejects
+  pinned in test docstring. Gate not passed, not perfect;
+  Windows/live/phone owed.
+- Round AW lane D (2026-12-28, local `raw/d`, base RAV
+  seam `1039259a4`; no file/push/merge): create journeys
+  fresh variants fixed failing-first (test_raw_d 7
+  failed-first then 7 passed; neighbours 52 + 52 passed
+  isolated, 1 pre-existing RAV-F pin failure on base) —
+  design example/guide-file and podcast episode-switch
+  double confirms guarded (script words typed while
+  deciding kept), design tokens/guide/HTML downloads
+  never save a JSON error page, kept link addresses strip
+  compound secret spellings by parts (benign author/
+  country_code kept), document export fallback name
+  carries title + extension and malformed names fall back
+  in Documents/Research, generated video/music download
+  named from the submitted prompt. First-load unchanged
+  419,865/455,000 B gz (lazy surfaces only). Gate not
+  passed, not perfect.
+- Round AW lane E (2026-12-28, local `raw/e`, base RAV
+  seam `1039259a4`; no file/push/merge): fresh plain
+  spellings fixed failing-first (test_raw_e 5 failed-first
+  then 5 passed; neighbours 29 passed isolated) --
+  automation working-day/range triggers (born off, 9am
+  IST = 03:30 UTC, undo off), today's-briefing/my-backup
+  actions, today's-calendar/pending-approvals sections,
+  calendar working-days/through/weekend-days/semi-annual
+  repeats, goal/task currently-working/yet-to-do,
+  most-urgent/critical priority, life cash-out/in kinds
+  + rupee "only" amounts, draft dash/bracket-name
+  recipients (never auto-send); stale RAU-E doctor-visit
+  pin corrected. First-load unchanged 419,865/455,000 B
+  gz. Rejects in test docstring. Gate not passed, not
+  perfect; Windows/live/phone/laptop owed.
+- Round AW lane F (2026-12-28, local `raw/f`, base RAV
+  seam `1039259a4`; no file/push/merge): coarse Tune
+  number fields 38.8 -> 44px, slash-menu keyboard row +
+  knowledge-graph selected row inset line (AA both themes,
+  slash copy eager for colour-vision first paint),
+  settings pnr/tatkal, weather/news, ifsc/challan/land-
+  record, sarkari-naukri/pension/mandi guides, image-
+  overlay/switch/settings-field/artwork CSS deferred;
+  first-load 419,865 -> 419,074/455,000 B gz (791
+  reclaimed, 35,926 headroom, budget unchanged), pins
+  re-pinned truthfully (rav profile-popup + roundo
+  voice-caption stale pins fixed). test_raw_f 5
+  failed-first then 6 passed; lane+neighbours 33 passed,
+  pin files 125 passed + 1 pre-existing stale pin fixed
+  isolated. Gate not passed, not perfect.
 - Round AV seam complete (2026-12-28, local only):
   evidence 55 passed isolated, browser 562 PASS
   (profile-popup fix + flake rerun), PoC PASS (69

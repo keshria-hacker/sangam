@@ -199,6 +199,12 @@ function cleanUsernamePaste(value) {
     .replace(/^‚(.+)‘$/, '$1')
     .replace(/^[’”](.+)[’”]$/, '$1')  // RAU-B closing quotes
     .replace(/^([‘“])(.+)\1$/, '$2')  // RAV-B opening quotes
+    // RAW-B wraps mirror.
+    .replace(/^»(.+)«$/, '$1').replace(/^›(.+)‹$/, '$1')
+    .replace(/^《(.+)》$/, '$1')  // RAW judge double-angle
+    .replace(/^‚(.+)‚$/, '$1').replace(/^„(.+)„$/, '$1')
+    .replace(/^‘(.+)"$/, '$1').replace(/^"(.+)‘$/, '$1')
+    .replace(/^“(.+)'$/, '$1').replace(/^'(.+)”$/, '$1')
     .replace(/^•(?=[A-Za-z0-9])/, '')  // RAU-B bullet, space lost
     .replace(/^\[(?:username|user\s+name|user|login\s+id|login|account|handle|id)\]\s*/i, '')
     // RAO-B: heading/bullet/bold/fullwidth-colon labels.
@@ -208,9 +214,9 @@ function cleanUsernamePaste(value) {
     .replace(/^(?:sign(?:ed)?\s+in|log(?:ged)?\s+in|login|registered)\s+as\s+/i, '')  // RAT-B
     // RAQ-B: "name:"/"account name:"/"userid:" labels,
     // spoiler/CJK wrapping and "(name)." mirror the server.
-    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign[- ]in\s+name|full\s+name|profile\s+name|user-?id|email\s*\/\s*username|username\s*\/\s*email|email\s+or\s+username|screen\s+name|display\s+name|member\s+name|account\s+id|sign-?in\s+id|log-?in\s+name|sangam\s+(?:username|user\s+name|login|account)|login\s+username|account\s+username|member\s+id|profile\s+id|customer\s+name|owner\s+name|name)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user\s+id|user|login\s+id|login|account|handle|id|account\s+name|login\s+name|sign[- ]in\s+name|full\s+name|profile\s+name|user-?id|email\s*\/\s*username|username\s*\/\s*email|email\s+or\s+username|screen\s+name|display\s+name|member\s+name|account\s+id|sign-?in\s+id|log-?in\s+name|sangam\s+(?:username|user\s+name|login|account)|login\s+username|account\s+username|member\s+id|profile\s+id|customer\s+name|owner\s+name|user\s+login|login\s+handle|profile\s+username|person\s+name|account\s+holder|registered\s+name|login\s+user|name|enter\s+username|student\s+name|employee\s+name|nickname)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+|\t\s*)/i, '')
     .trim().replace(/[,;.!?…。]+$/, '')
-    .trim().replace(/^(\*\*|__|~~|==|\|\||["'`~\u201c\u2018\u201e\u201a\u2019\u201d(\[{<«‹【「『〈])+|(\*\*|__|~~|==|\|\||["'`~\u201d\u2019\u201c\u2018)\]}>»›】」』〉])+$/g, '').trim()  // RAT-B low quotes
+    .trim().replace(/^(\*\*|__|~~|==|\|\||["'`~\u201c\u2018\u201e\u201a\u2019\u201d(\[{<«‹【「『〈《])+|(\*\*|__|~~|==|\|\||["'`~\u201d\u2019\u201c\u2018)\]}>»›】」』〉》])+$/g, '').trim()  // RAT-B low quotes
     .replace(/^@(?=[^@]+$)/, '')
     .replace(/^[.,;:!?…。]+|[.,;:!?…。]+$/g, '');
 }
@@ -232,7 +238,7 @@ function cleanResetCode(raw) {
       .replace(/^•(?=[A-Za-z0-9])/, '')  // RAU-B bullet, space lost
       // RAQ-B: "recovery code:"/"reset token:" labels,
       // spoiler/CJK wrapping mirror the server.
-      .replace(/^(?:(?:your|my)\s+)?(?:password\s+)?(?:reset[\s-]+code|recovery\s+code|reset\s+token|one[- ]time\s+reset\s+code|forgot[\s-]+password\s+code|reset\s+password\s+code|forgotten\s+password\s+code|account\s+reset\s+code|new\s+password\s+code|password\s+code|change\s+password\s+code|reset\s+pin|recovery\s+pin|forgotten\s+code|temporary\s+password|temp\s+password|unlock\s+code|reset\s+password\s+pin|forgot\s+password\s+pin|change\s+password\s+pin|new\s+password\s+pin|account\s+recovery\s+code|recovery\s+password|recovery\s+token|recovery|reset|token)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
+      .replace(/^(?:(?:your|my)\s+)?(?:password\s+)?(?:reset[\s-]+code|recovery\s+code|reset\s+token|one[- ]time\s+reset\s+code|forgot[\s-]+password\s+code|reset\s+password\s+code|forgotten\s+password\s+code|account\s+reset\s+code|new\s+password\s+code|password\s+code|change\s+password\s+code|reset\s+pin|recovery\s+pin|forgotten\s+code|temporary\s+password|temp\s+password|unlock\s+code|reset\s+password\s+pin|forgot\s+password\s+pin|change\s+password\s+pin|new\s+password\s+pin|account\s+recovery\s+code|recovery\s+password|forgot\s+pin|reset\s+otp|recovery\s+otp|unlock\s+pin|temporary\s+pin|forgotten\s+pin|new\s+pin|secret\s+pin|one[\s-]+time\s+pin|temporary\s+code|temp\s+pin|new\s+code|recovery\s+token|recovery|reset|token)\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
       .replace(/^(?:your\s+)?code\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*|\s+[-–—]\s+)/i, '')
       .trim();
     if (text === before) break;
@@ -252,6 +258,8 @@ function cleanResetCode(raw) {
         ['\u201e', '\u201c'], ['\u201a', '\u2018'],  // RAT-B
         ['\u2019', '\u2019'], ['\u201d', '\u201d'],  // RAU-B
         ['‘', '‘'], ['“', '“'],  // RAV-B opening quotes
+        ['»', '«'], ['›', '‹'], ['‚', '‚'], ['„', '„'], ['《', '》'],  // RAW-B/judge
+        ['‘', '"'], ['"', '‘'], ['“', "'"], ["'", '”'],
         ['\u2018', '\u2019']]) {
       if (text.startsWith(opener) && text.endsWith(closer)
           && text.length > opener.length + closer.length) {

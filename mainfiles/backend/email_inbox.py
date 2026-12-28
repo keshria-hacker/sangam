@@ -1243,7 +1243,23 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             # and a trailing list mark were refused or stored
             # literally as a wrong address — store the plain
             # address shown (junk still refuses below).
-            value = re.sub(r"^[\u2022\-*+]\s+", "",
+            # RAW-E: "Friend - friend@…", "(Friend)
+            # friend@…" and "[Friend] friend@…" pastes store
+            # the plain address shown ("Friend / friend@…"
+            # stays refused); a bullet with no following
+            # space and a trailing sentence "!" / "?" were
+            # stored literally as wrong addresses.
+            named = re.fullmatch(
+                r"[^@<>]+?\s+[-|\u2022\u2014\u2013]\s+(\S+@\S+)",  # RAW judge |/• name sep
+                value)
+            if named:
+                value = named.group(1)
+            named = re.fullmatch(
+                r"(?:\([^()]*\)|\[[^\[\]]*\])\s*(\S+@\S+)",
+                value)
+            if named:
+                value = named.group(1)
+            value = re.sub(r"^(?:#\d{1,3}\s+|[\u2022\-*+\u2013\u2014]\s*)", "",  # RAW judge #1/dash bullet
                            value.strip())
             # RAV-E: a numbered list line ("1. a@x"), a
             # pasted "To:" label and a quoted address are
@@ -1270,7 +1286,7 @@ def _check_recipients(values: Any, label: str) -> list[str]:
             if value and value[-1] in ")]}>" and not any(
                     opener in value for opener in "([{<"):
                 value = value[:-1]
-            value = value.rstrip(".;,").strip()
+            value = value.rstrip(".;,!?").strip()
         address = _check_address(value, label)
         if address.lower() not in seen:
             seen.add(address.lower())

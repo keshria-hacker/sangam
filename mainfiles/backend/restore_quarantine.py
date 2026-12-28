@@ -575,7 +575,13 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 # Default-on title/memory switches stay.
                 ("contextCompression",
                  "context_compression_off"),
-                ("responseCache", "response_cache_off")):
+                ("responseCache", "response_cache_off"),
+                # RAW-A: insert-follow-up (plants generated
+                # text in the composer) is a default-off
+                # consent switch too. temporaryChatByDefault
+                # and displayUsername stay (RAR/RAS pins).
+                ("insertFollowUpToInput",
+                 "insert_follow_up_off")):
             if blob.get(key) is True:
                 blob[key] = False
                 counts[count_key] = counts.get(count_key, 0) + 1
@@ -618,6 +624,19 @@ def _quarantine_scheduled_runs(conn, tables, counts):
             blob["graphServerBaseUrl"] = ""
             counts["engine_urls_cleared"] = \
                 counts.get("engine_urls_cleared", 0) + 1
+            changed = True
+        # RAW-A: agentMaxSteps above the default is spend
+        # authority in the same blob (the approval-threshold
+        # twin); a restored backup must not revive a higher
+        # cap the owner lowered after the backup. At/below
+        # the default stays as the owner left it.
+        _steps = blob.get("agentMaxSteps")
+        if isinstance(_steps, (int, float)) \
+                and not isinstance(_steps, bool) \
+                and _steps > 8:
+            blob["agentMaxSteps"] = 8
+            counts["agent_max_steps_restored"] = \
+                counts.get("agent_max_steps_restored", 0) + 1
             changed = True
         if blob.get("defaultUploadMode") == "full":
             blob["defaultUploadMode"] = "relevant"

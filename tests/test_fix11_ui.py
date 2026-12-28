@@ -50,7 +50,10 @@ def test_field_borders_meet_nontext_contrast():
     assert 'input[aria-invalid="true"]' in block
     # The composer and switch tracks are fields too.
     assert ".composer{border-color:var(--border-control" in block
-    assert ".switch-track{border-color:var(--border-control" in block
+    # RAW-F moved switch CSS to the lazy sheet; the track
+    # border rule lives there now (RAW judge pin update).
+    surfaces = read("css/surfaces.css")
+    assert ".switch-track{border-color:var(--border-control" in surfaces
     # Custom-theme editor exposes the token in plain words.
     tokens = read("js/shared/theme_tokens_catalogue.js")  # P51B89-C: labels split out
     assert "name: '--border-control', label: 'Field border'" in tokens

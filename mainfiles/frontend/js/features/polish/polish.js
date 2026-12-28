@@ -587,12 +587,31 @@ export async function renderPodcastSection(container) {
     if (target) { list.value = target; await loadEpisode(target); }
   }
   list.addEventListener('change', async () => {
-    if (current && list.value !== current.id && !await confirmDiscardScript()) {
-      list.value = current.id;
-      return;
-    }
     if (current && list.value !== current.id) {
+      // RAW-D: guard before the confirm — a second pick
+      // opened a second discard confirm, and script words
+      // typed while deciding were discarded unnamed
+      // (research switch RAV-D twin).
+      const picked = list.value;
+      const fromId = current.id;
+      const scriptBefore = scriptBox.value;
+      list.disabled = true;
+      let approved;
+      try {
+        approved = await confirmDiscardScript();
+      } finally { list.disabled = false; }
+      if (!approved || current?.id !== fromId) {
+        if (current) list.value = current.id;
+        return;
+      }
+      if (scriptBox.value !== scriptBefore) {
+        list.value = current.id;
+        status.textContent = 'Your script changed while you were deciding, so it was kept and the episode was not switched.';
+        return;
+      }
       saveExtraDraft('podcast-script', null);
+      void loadEpisode(picked);
+      return;
     }
     void loadEpisode(list.value);
   });

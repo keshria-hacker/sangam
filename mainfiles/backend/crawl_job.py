@@ -477,6 +477,24 @@ def _parse_robots_groups(
                             * unit_seconds[match.group(3) or ""]
                         if count > 0:
                             delay = max(delay, period / count)
+                    # RAW-C: "1 per minute"/"10/minute"
+                    # (a bare unit is one of it) and
+                    # "1 every 5s" state the same rate.
+                    bare = re.match(
+                        rf"[\"']?\+?{number}\s*"
+                        rf"(?:/|per|every)\s*"
+                        rf"(?:\+?{number}\s*)?{unit}"
+                        rf"\.?;?[\"']?$",
+                        rate.strip())
+                    if bare and bare.group(3):
+                        count = float(
+                            bare.group(1).replace(",", "."))
+                        period = float(
+                            (bare.group(2) or "1")
+                            .replace(",", ".")) \
+                            * unit_seconds[bare.group(3)]
+                        if count > 0:
+                            delay = max(delay, period / count)
             else:
                 # RAR judge: "5, comment" / "5 (comment)" /
                 # "5 [comment]" state the same pause as
@@ -486,8 +504,11 @@ def _parse_robots_groups(
                 # honour the slowest, not the first (a
                 # decimal comma "2,5" has no space and a
                 # "5, comment" tail is not a number).
+                # RAW judge: "5;10" / "5 or 10" list stated
+                # pauses like "5, 10" — honour the slowest.
                 listed = re.match(
-                    rf"[\"']?\+?{number}\s*{unit},\s+"
+                    rf"[\"']?\+?{number}\s*{unit}"
+                    rf"(?:,\s+|;\s*|\s+or\s+)"
                     rf"\+?{number}\s*{unit}\.?;?[\"']?$",
                     value.strip().lower())
                 match = None if listed else re.match(
@@ -508,8 +529,13 @@ def _parse_robots_groups(
                     # RAV-C: a range pause ("5-10") states a
                     # pause too — honour its slowest end,
                     # never none.
+                    # RAW-C: the same range spelled with an
+                    # en/em dash, tilde, dotdot, "to" or
+                    # "between … and …" likewise.
                     ranged = re.match(
-                        rf"[\"']?\+?{number}\s*{unit}\s*-\s*"
+                        rf"[\"']?(?:between\s+)?\+?{number}"
+                        rf"\s*{unit}\s*(?:-|\u2013|\u2014|~"
+                        rf"|\.\.|to|and)\s*"
                         rf"\+?{number}\s*{unit}\.?;?[\"']?$",
                         value.strip().lower())
                     if ranged:
@@ -520,6 +546,25 @@ def _parse_robots_groups(
                             float(ranged.group(3)
                                   .replace(",", "."))
                             * unit_seconds[ranged.group(4) or ""])
+                    # RAW-C: an approximate/at-least pause
+                    # ("~5", "approx 5", "at least 5",
+                    # "every 5 seconds", ">5") states a
+                    # pause too — honour it, never none.
+                    prefixed = re.match(
+                        rf"[\"']?(?:~|\u2248|>=?|approx\.?"
+                        rf"|approximately|at\s+least|minimum"
+                        # RAW judge: "up to 10" / "wait 5".
+                        rf"|every|up\s+to|wait)\s*"
+                        rf"\+?{number}\s*{unit}"
+                        rf"\.?;?[\"']?$",
+                        value.strip().lower())
+                    if prefixed:
+                        delay = max(
+                            delay,
+                            float(prefixed.group(1)
+                                  .replace(",", "."))
+                            * unit_seconds[
+                                prefixed.group(2) or ""])
                     # RAQ judge: a compound pause ("1m30s")
                     # states the same delay in two parts.
                     compound = re.match(
@@ -535,6 +580,25 @@ def _parse_robots_groups(
                             + float(compound.group(3)
                                     .replace(",", "."))
                             * unit_seconds[compound.group(4)])
+                    # RAW judge: a rate spelling under
+                    # Crawl-delay ("5 per minute") states
+                    # the same pause as Request-rate.
+                    rate = re.match(
+                        rf"[\"']?\+?{number}\s*"
+                        rf"(?:per|/)\s*"
+                        rf"(?:\+?{number}\s*)?{unit}"
+                        rf"\.?;?[\"']?$",
+                        value.strip().lower())
+                    if rate and rate.group(3):
+                        _count = float(
+                            rate.group(1).replace(",", "."))
+                        _period = float(
+                            (rate.group(2) or "1")
+                            .replace(",", ".")) \
+                            * unit_seconds[rate.group(3)]
+                        if _count > 0:
+                            delay = max(delay,
+                                        _period / _count)
             if delay >= 0:
                 clamped = min(delay, 3600.0)
                 current_delay = (clamped if current_delay is None

@@ -35,11 +35,18 @@ const workspaceScope = (tabId, chatId) => `ws:${tabId}:${chatId ?? ''}`;
 
 function validMeta(entries) {
   if (!Array.isArray(entries)) return [];
-  return entries.filter((entry) => Array.isArray(entry) && entry.length === 4
+  const valid = entries.filter((entry) => Array.isArray(entry) && entry.length === 4
     && typeof entry[0] === 'string' && entry[0].length <= 160
     && (entry[1] === null || (typeof entry[1] === 'string' && entry[1].length <= 128))
     && Number.isFinite(entry[2]) && entry[2] > 0
-    && typeof entry[3] === 'string' && entry[3].length <= 64).slice(-128);
+    && typeof entry[3] === 'string' && entry[3].length <= 64);
+  if (valid.length <= 128) return valid;
+  // RAW-B: keep 128 newest by time (newest-at-front row
+  // was sliced off, then its draft evicted as oldest).
+  return valid.map((entry, index) => [entry, index])
+    .sort((a, b) => b[0][2] - a[0][2] || b[1] - a[1])
+    .slice(0, 128).sort((a, b) => a[1] - b[1])
+    .map(([entry]) => entry);
 }
 
 function metaFor(entries, scope) {
@@ -363,12 +370,18 @@ function writeSnapshot(saved, protectScope = null,
       candidates.push(['interrupted', 0, interrupted[0]]);
     }
     const draftCandidate = (scope, list) => {
-      const index = list.findIndex((entry) => !(
-        protectScope === scope
-        && protectKeys?.has(idKey(entry[0]))));
+      // RAW-B: oldest unprotected is the candidate, not
+      // the first (newest-at-front was evicted instead).
+      const meta = metaFor(draftVersions, scope);
+      let index = -1;
+      let age = Infinity;
+      list.forEach((entry, i) => {
+        if (protectScope === scope
+            && protectKeys?.has(idKey(entry[0]))) return;
+        const t = meta.get(idKey(entry[0]))?.t || 0;
+        if (t < age) { age = t; index = i; }
+      });
       if (index >= 0) {
-        const age = metaFor(draftVersions, scope)
-          .get(idKey(list[index][0]))?.t || 0;
         candidates.push([scope, index, list[index], age]);
       }
     };

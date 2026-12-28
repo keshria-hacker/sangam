@@ -579,7 +579,38 @@ _SECRET_IN_TEXT_RES = (
                r"|offer[_-]?letter|resignation|termination"
                r"|court|case[_-]?number|fir"
                r"|mental[_-]?health|adoption|ivf|abortion"
-               r"|genetic[_-]?test))([=])"
+               r"|genetic[_-]?test"
+               # RAW-C: family/health/legal/financial query
+               # secrets rode verbatim like sid.
+               r"|visa[_-]?expiry|vehicle[_-]?registration"
+               r"|insurance[_-]?policy|claim[_-]?amount"
+               r"|hospital|surgery|blood[_-]?pressure"
+               r"|cholesterol|diabetes|asthma|epilepsy"
+               r"|std|sti|pregnancy[_-]?test|surrogacy"
+               r"|child[_-]?name|daughter|son|wife[_-]?name"
+               r"|husband[_-]?name|parent[_-]?name|sibling"
+               r"|brother[_-]?name|sister[_-]?name"
+               r"|grandmother|widow|prison|jail|arrest"
+               r"|bail|probation|parole|deportation|asylum"
+               r"|refugee|work[_-]?permit"
+               r"|residence[_-]?permit"
+               r"|birth[_-]?certificate"
+               r"|death[_-]?certificate"
+               r"|marriage[_-]?certificate"
+               r"|property[_-]?value|land[_-]?area"
+               r"|flat[_-]?number|house[_-]?number"
+               r"|rent[_-]?amount|deposit[_-]?amount"
+               r"|salary[_-]?slip|branch[_-]?code"
+               r"|netbanking[_-]?id|login[_-]?id|maiden"
+               r"|birth[_-]?city|birth[_-]?country"
+               r"|native[_-]?town|gotra|horoscope|kundli"
+               r"|zodiac|sexual[_-]?orientation"
+               r"|body[_-]?weight|bmi|blood[_-]?sugar"
+               r"|vaccination|covid|tuberculosis|hepatitis"
+               r"|syphilis|herpes|hpv|prostate|colonoscopy"
+               r"|mammogram|biopsy|chemotherapy|dialysis"
+               r"|transplant|organ[_-]?donor"
+               r"|blood[_-]?donor))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
                r"auth|passphrase|pwd)\s+)(\S+)"),
@@ -1074,6 +1105,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # RAT-C: a UNC \\host\share spelling is that host.
         if re.fullmatch(r"\\\\[^\\\s]+\\\S*", text):
             return True
+        # RAW-C: one scheme address carrying a semicolon
+        # parameter (;redirect=…) is one address — the
+        # list split below read it as two non-addresses.
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://\S+",
+                        text):
+            return True
         # RAQ-C: a display-name list (Alice <a@…>, Bob <b@…>)
         # and an and/&-joined recipient list are several exact
         # addresses; prose tokens still fail the all-exact test.
@@ -1171,15 +1208,38 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         if not re.fullmatch(r"(?is)<[a-z][^>]*>.*", text):
             return []
         found = []
+        # RAW-C: a meta og:/twitter: image content is the
+        # destination it names, like a refresh content.
+        for tag in re.findall(r"(?is)<meta\b[^>]*>", text):
+            if not re.search(
+                    r"(?is)(?:property|name)\s*=\s*[\"']"
+                    r"(?:og|twitter):", tag):
+                continue
+            match = re.search(
+                r"(?is)\bcontent\s*=\s*(?:[\"']([^\"']+)[\"']"
+                r"|([^\s>]+))", tag)
+            if match:
+                dest = match.group(1) or match.group(2)
+                if dest and dest not in found:
+                    found.append(dest)
         for attr, quoted, bare in re.findall(
                 # RAV-C: data-url/data-href/data-src beside
                 # href hid the same way.
+                # RAW-C: manifest/codebase and the other
+                # data-* destination spellings likewise.
                 r"(?is)\b(href|src|action|poster|data|cite|"
                 r"background|formaction|srcset|ping|longdesc|"
-                r"data-url|data-href|data-src)"
+                r"manifest|codebase|"
+                r"data-url|data-href|data-src|data-link|"
+                r"data-redirect|data-target-url|"
+                r"data-destination|data-endpoint)"
                 r"\s*=\s*(?:[\"']([^\"']+)[\"']|([^\s>]+))",
                 text):
-            dest = quoted or bare
+            # RAW-C: an entity-spelt href (&#104;ttps://…)
+            # is that address, not an unreadable one.
+            import html as _html
+
+            dest = _html.unescape(quoted or bare)
             if attr.lower() == "srcset":
                 # RAU-C: every srcset candidate is judged,
                 # not only the first.
@@ -1204,6 +1264,13 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # does prose mentioning a bare address. Relative
         # links are not egress destinations.
         remainder = value
+        # RAW-C: a shortcut reference use ([evil]) beside
+        # its definition names that destination; without a
+        # definition a bracketed word stays ordinary text.
+        if re.search(r"\[\^?[^\]]+\]:\s*<?[^\s>]+>?", value):
+            remainder = re.sub(
+                r"(?<!\])!?\[[^\]]+\](?![\[(:])", " ",
+                remainder)
         for pattern in (
                 r"!?\[[^\]]*\]\(<?[^\s)>]+>?"
                 r"(?:\s+(?:[\"'][^\"']*[\"']|\([^)]*\)))?\)",
@@ -1212,6 +1279,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # a definition alone hid it entirely.
                 r"!?\[[^\]]*\]\[[^\]]*\]",
                 r"\[\^?[^\]]+\]:\s*<?[^\s>]+>?",
+                # RAW-C: a CSS image-set/cross-fade wrapper
+                # around url() hid the destination inside.
+                r"(?i)(?:[a-z-]+\s*:\s*)?(?:image-set|"
+                r"cross-fade)\(\s*url\(\s*[\"']?[^\s\"')]+"
+                r"[\"']?\s*\)[^)]*\)",
+                # RAW judge: a cursor/list-style declaration
+                # with a fallback keyword hid its url().
+                r"(?i)[a-z-]+\s*:\s*url\(\s*[\"']?"
+                r"[^\s\"')]+[\"']?\s*\)"
+                r"(?:\s*,\s*[a-z-]+)?\s*;?",
                 # RAV-C: CSS url()/@import destinations, with
                 # an optional background: property spelling.
                 r"(?i)(?:background(?:-image)?\s*:\s*)?"
@@ -1267,17 +1344,34 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # host was named, so the real landing hid.
         found: list[str] = []
         for raw in re.findall(
-                r"(?i)[?&#](?:redirect|redirect_uri|url|next|"
-                r"return_to|return|callback|continue|dest|"
-                r"destination|target|goto|forward|link)"
+                # RAW-C: camelCase/short redirect spellings
+                # (returnUrl/redir/uri/to/out/jump/href/rurl)
+                # and a semicolon separator hid the landing.
+                r"(?i)[?&#;](?:redirect|redirect_uri|"
+                r"redirect_?url|url|next|next_?url|"
+                r"return_to|return|return_?url|callback|"
+                r"callback_?url|continue|continue_?url|dest|"
+                r"dest_?url|destination|target|target_?url|"
+                r"goto|forward|link|redir|uri|href|src|to|"
+                # RAW judge: redirect_to/next_page/
+                # forward_to/goto_url/destination_url/
+                # landing/exit/outbound spellings too.
+                r"redirect_to|next_page|forward_to|"
+                r"goto_url|destination_url|landing|"
+                r"exit|outbound|"
+                r"out|jump|rurl|u)"
                 r"=([^&\s\"'<>]+)", value):
             dest = raw
             for _ in range(2):
-                if "://" in dest:
+                if "://" in dest or dest.startswith("//"):
                     break
                 from urllib.parse import unquote
 
                 dest = unquote(dest)
+            # RAW-C: a protocol-relative landing
+            # (?redirect=//host/y) is that host.
+            if dest.startswith("//"):
+                dest = "https:" + dest
             if "://" in dest and _exact_address(dest) \
                     and dest not in found \
                     and dest != value.strip():
@@ -1312,7 +1406,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # several destinations — _address_shaped never knew
         # an email, so only the last domain was named.
         if len(tokens) > 1 and not value.strip().lower() \
-                .startswith(("geo:", "data:")) and all(
+                .startswith(("geo:", "data:")) and not (
+                # RAW-C: one scheme address with a
+                # semicolon parameter is one destination,
+                # not a semicolon-joined list.
+                re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://\S+",
+                             value.strip())
+                and re.search(r";[A-Za-z_][\w-]*=",
+                              value)) and all(
                 _address_shaped(t) or _exact_address(t)
                 for t in tokens):
             for token in tokens:
@@ -1797,11 +1898,53 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               # RAV-C: invite-code hosts name
                               # their room the same way.
                               "discord.gg",
-                              "chat.whatsapp.com"):
+                              "chat.whatsapp.com",
+                              # RAW-C: room/user hosts name
+                              # their first path segment.
+                              "meet.google.com",
+                              "calendly.com", "linktr.ee"):
                     # RAU-C: the channel is the destination.
                     _chan = parsed.path.strip("/").split("/")[0]
                     if _chan:
                         _special = f"{host}/{_chan}"
+                elif host in ("discord.com", "zoom.us",
+                              "youtube.com"):
+                    # RAW-C: the invite/room/user code is
+                    # the recipient judged, not the host.
+                    _parts = [p for p in
+                              parsed.path.strip("/").split("/")
+                              if p]
+                    if len(_parts) > 1 and _parts[0] in (
+                            "invite", "j"):
+                        _special = (f"{host}/{_parts[0]}"
+                                    f"/{_parts[1]}")
+                    elif _parts and _parts[0].startswith("@"):
+                        _special = f"{host}/{_parts[0]}"
+                elif host in ("instagram.com", "x.com",
+                              "github.com", "gitlab.com",
+                              "twitch.tv"):
+                    # RAW judge: the user is the recipient
+                    # judged, not only the host.
+                    _chan = parsed.path.strip("/").split("/")[0]
+                    if _chan:
+                        _special = f"{host}/{_chan}"
+                elif host in ("reddit.com",
+                              "open.spotify.com"):
+                    # RAW judge: r/<sub> and user/<user>
+                    # name the room/person judged.
+                    _parts = [p for p in
+                              parsed.path.strip("/").split("/")
+                              if p]
+                    if len(_parts) > 1 and _parts[0] in (
+                            "r", "user"):
+                        _special = (f"{host}/{_parts[0]}"
+                                    f"/{_parts[1]}")
+                elif host.endswith(".group") and parsed.fragment:
+                    # RAW-C: a group invite code rides the
+                    # fragment; it is the room judged.
+                    _code = parsed.fragment.strip("#/")
+                    if _code:
+                        _special = f"{host}/{_code}"
                 elif scheme == "geo":
                     # RAU-C: geo:0,0?q=place names the place.
                     _q = re.search(r"q=([^&]+)", parsed.query)

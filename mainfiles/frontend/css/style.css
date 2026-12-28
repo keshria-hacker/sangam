@@ -708,20 +708,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 .chat-history-label:first-child{padding-top:var(--space-2);}
 .chat-history-label i{font-size:var(--text-micro); margin-right:var(--space-2);}
 
-/* Sidebar tools nav — grouped feature entry points */
-.tool-nav-item{
-  display:flex; align-items:center; gap:var(--space-5); width:100%;
-  padding:var(--space-5) var(--space-5); border:none; border-radius:var(--radius-sm);
-  background:transparent; color:var(--text-secondary); font-size:var(--text-body); font-weight:500;
-  cursor:pointer; text-align:left;
-  transition:background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
-}
-.tool-nav-item i{font-size:var(--text-body); color:var(--text-tertiary); width:18px; text-align:center; flex:0 0 auto;}
-.tool-nav-item span{white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1;}
-.tool-nav-item:hover{background:var(--bg-hover); color:var(--text-primary);}
-.tool-nav-item:hover i{color:var(--text-secondary);}
-.tool-nav-item:active{transform:scale(.99);}
-
+/* RAW judge: dead .tool-nav-item in surfaces.css. */
 .chat-item{
   /* P12-UI5: comfortable 36px rows in a long history; off-screen rows
      skip rendering work on weak laptops. */
@@ -933,24 +920,7 @@ server auto-selected for the Code path or the artifact workspace. */
 .chat-attachment-view [role="status"]{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}
 .chat-attachment-view [role="status"]:empty{margin:0; line-height:0;}
 .chat-attachment-view img{display:block; max-inline-size:100%; max-block-size:75vh; object-fit:contain;}
-/* P3-24 annotated SVG overlays: the wrapper sizes to the image, the SVG */
-.image-overlay{display:grid; gap:var(--space-2); align-content:start; min-inline-size:0;}
-.image-overlay-wrap{position:relative; display:inline-block; max-inline-size:100%;}
-.image-overlay-wrap img{max-inline-size:100%;}
-.image-overlay-svg{position:absolute; color:var(--accent-text); pointer-events:none;}
-.image-overlay-svg text{font-family:inherit;}
-.image-overlay-svg .image-overlay-active *{stroke-width:var(--space-1);}
-.image-overlay-drawing{cursor:crosshair;}
-.image-overlay-toolbar{display:flex; gap:var(--space-2); flex-wrap:wrap;}
-.image-overlay-tool-active{border-color:var(--accent); color:var(--accent-text);}
-.image-overlay-labels{list-style:none; margin:0; padding:0; display:grid; gap:var(--space-1);}
-.image-overlay-labels li{display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;}
-.image-overlay-labels button{overflow-wrap:anywhere;}
-.image-overlay-label-form{display:flex; gap:var(--space-2); flex-wrap:wrap; align-items:center;}
-.image-overlay-form-slot:empty{display:none;}
-.image-overlay-label-input{flex:1 1 12rem; min-inline-size:0;}
-.image-overlay-status{margin:0; color:var(--text-secondary); overflow-wrap:anywhere;}
-.image-overlay-status:empty{margin:0; line-height:0;}
+/* RAW-F: image-overlay CSS in surfaces.css (click-opened). */
 .chat-attachment-view audio{inline-size:min(100%,40rem);}
 .generated-chat-audio audio{display:block;inline-size:min(100%,26rem);}
 .generated-chat-audio button[hidden]{display:none;}
@@ -2374,9 +2344,6 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 .token-counter .fa-circle-info{font-size:var(--text-label); color:var(--text-tertiary);}
 
 /* RAS-F: modal bases moved to surfaces.css (interaction-only). */
-.settings-section{padding:var(--space-7) 0; border-bottom:1px solid var(--border-soft);}
-.settings-section:last-child{border-bottom:none;}
-.settings-section h3{font-size:var(--text-meta); text-transform:uppercase; letter-spacing:.06em; color:var(--text-tertiary); margin-bottom:var(--space-6);}
 .settings-hint{font-size:var(--text-meta);color:var(--text-tertiary);margin:calc(var(--space-3) * -1) 0 var(--space-6);}
 /* D-STAB10-2: select/textarea in a stacked label never exceeds
    its container (longest option overflowed 390px). */
@@ -2387,31 +2354,9 @@ label.settings-hint > select, label.settings-hint > textarea{max-width:100%;}
 .setting-row{display:flex; align-items:center; justify-content:space-between; gap:var(--space-8); padding:var(--space-6) 0; flex-wrap:wrap;}
 .setting-row > *{min-width:0;}
 
-.segmented{display:flex; background:var(--bg-elevated); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-2);}
-.segmented button{padding:var(--space-3) var(--space-6); border:none; background:transparent; border-radius:var(--radius-xs); font-size:var(--text-meta); color:var(--text-secondary);}
-.segmented button:hover{background:var(--bg-hover);}
-.segmented button.active{background:var(--bg-elevated-2); color:var(--text-primary); font-weight:600;}
+/* RAW judge: dead .segmented base in surfaces.css. */
 
-.switch-row{display:flex; align-items:center; justify-content:space-between;
-  gap:var(--space-6); min-height:44px; padding:var(--space-2) 0; cursor:pointer;}
-.switch-row .switch{flex:none;}
-.switch{display:inline-flex; cursor:pointer; position:relative;}
-/* Visually hidden but keyboard-focusable (display:none would drop it from tab order) */
-.switch input{position:absolute; opacity:0; width:1px; height:1px; margin:0; pointer-events:none;}
-.switch input:focus-visible + .switch-track{outline:2px solid var(--focus-ring); outline-offset:2px;}
-.switch-track{
-  /* FIX38-C: 23px tall was under the WCAG 2.5.8 AA 24px target floor
-     on fine pointers (coarse already gets a 44px label row). */
-  width:40px; height:24px; background:var(--bg-elevated-2); border:1px solid var(--border); border-radius:var(--radius-pill);
-  position:relative; transition:background var(--dur-fast) var(--ease);
-}
-.switch-thumb{
-  position:absolute; top:2px; left:2px; width:18px; height:18px; border-radius:50%; background:var(--bg-surface);
-  transition:transform var(--dur-fast) var(--ease); box-shadow:var(--shadow-1);
-}
-.switch input:checked + .switch-track{background:var(--accent-text);}
-.switch input:checked + .switch-track .switch-thumb{transform:translateX(16px);}
-
+/* RAW-F: switch CSS in surfaces.css (lazy surfaces only). */
 .btn-sm{padding:var(--space-3) var(--space-6); font-size:var(--text-meta); white-space:nowrap;}
 /* ---------- Voice ---------- */
 .icon-btn.recording{color:var(--danger); animation:voicePulse 1.2s ease-in-out infinite;}
@@ -2642,12 +2587,6 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .auth-card--plain .auth-stage--welcome{display:none}
 @keyframes welcomeFlame{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.06)}}
 .welcome-flame{transform-origin:100px 64px;animation:welcomeFlame 3.2s ease-in-out infinite}
-.artwork-group-title{margin:var(--space-10) 0 var(--space-4);font-size:var(--text-body);color:var(--text-primary)}
-.artwork-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:var(--space-5)}
-.artwork-choice{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-3);border:1px solid var(--border);border-radius:var(--radius-sm);background:var(--surface-raised);color:var(--text-secondary);font-size:var(--text-meta);cursor:pointer;text-align:left}
-.artwork-choice img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:2px;display:block}
-.artwork-choice[aria-pressed="true"]{border-color:var(--accent);color:var(--text-primary);box-shadow:0 0 0 1px var(--accent)}
-.artwork-choice--none{align-items:center;justify-content:center;min-height:64px}
 /* P11-UI4: documentation buttons are a calm row, not a bulleted list of pills. */
 [data-about-docs]{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:var(--space-3)}
 .setup-personal{display:flex;flex-wrap:wrap;gap:var(--space-6);align-items:end;margin:var(--space-6) 0}
@@ -3129,12 +3068,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
    to surfaces.css (sign-in + interaction only). */
 /* P8-PREF-1 personalization + profile fields: calm stacked layout,
    logical properties so RTL mirrors cleanly. */
-.settings-field{display:flex;flex-direction:column;gap:var(--space-2);margin:var(--space-4) 0;max-width:560px;text-align:start;}
-.settings-field>span{font-weight:600;color:var(--text-primary);}
-.settings-field input,.settings-field textarea,.settings-field select{width:100%;box-sizing:border-box;padding:var(--space-3) var(--space-4);border:1px solid var(--border);border-radius:var(--radius-10);background:var(--bg-elevated);color:var(--text-primary);font:inherit;}
-.settings-note{color:var(--text-secondary);max-width:640px;line-height:1.5;}
-.settings-check{display:flex;gap:var(--space-3);align-items:center;min-height:var(--space-20);margin:0;color:var(--text-primary);cursor:pointer;}
-[dir="rtl"] .settings-field,[dir="rtl"] .settings-note{text-align:right;}
+/* RAW-F: settings-field/note/check + artwork CSS in surfaces.css. */
 /* P8-CHAT-1 chat perfection */
 .format-bar{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-1);margin-inline:var(--space-2);padding:var(--space-1) var(--space-2) var(--space-2);border-bottom:1px solid var(--border-soft);}
 .format-bar[hidden]{display:none;}
@@ -4284,14 +4218,14 @@ input:focus,select:focus,textarea:focus{border-color:var(--accent)!important;}
 input[aria-invalid="true"],select[aria-invalid="true"],textarea[aria-invalid="true"]{border-color:var(--danger)!important;}
 .composer{border-color:var(--border-control,var(--border-strong));}
 .composer:focus-within{border-color:var(--accent);}
-.switch-track{border-color:var(--border-control,var(--border-strong));}
-.switch-thumb{border:1px solid var(--border-control,var(--border-strong));}
 input[type="range"]{accent-color:var(--accent);}
 /* FIX11-UI: selected / keyboard-highlighted rows were a background
    tint only (~1.1:1) — a sighted keyboard user could lose the row.
    A calm inset pencil line names the current row in every theme. */
 .segmented button.active,.sp-cat.active,.popover-option.selected,
+.auth-lang-option[aria-selected="true"],
 .create-new-menu button.selected,.trigger-menu .slash-item.active,
+.slash-menu .slash-item.active,
 .palette-item.selected,.model-option.selected,
 .sg-segment[aria-pressed="true"]{
   box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}

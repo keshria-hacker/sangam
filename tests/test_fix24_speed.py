@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 419_865, source_gz  # RAV judge re-pin (eager comment reclaim) (budget 455,000, headroom 35,135 B)
+    assert source_gz == 419_486, source_gz  # RAW judge re-pin (dead eager CSS reclaim) (budget 455,000, headroom 35,514 B)
     assert source_gz <= 455_000             # budget unchanged
 
 

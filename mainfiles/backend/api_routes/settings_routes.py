@@ -242,6 +242,14 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     # a PAT could flip in the blob.
     "autoWebSearchEnabled", "defaultUploadMode",
     "contextCompression", "responseCache",
+    # RAW-A: prompt autocomplete (spends the system model on
+    # typed drafts), auto-copy (clipboard overwrite), render-
+    # user-markdown (link/image rendering) and insert-
+    # follow-up (plants generated text in the composer)
+    # are the restore-quarantined consent switches a
+    # paired phone/PAT could still flip in the blob.
+    "promptAutocomplete", "autoCopyResponse",
+    "renderUserMarkdown", "insertFollowUpToInput",
 })
 
 

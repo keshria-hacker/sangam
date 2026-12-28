@@ -1200,6 +1200,103 @@ _FLOOR_PHRASES = (
     ("publish", "unban user"),
     ("publish", "authorize user"),
     ("publish", "resume subscription"),
+    # RAW-A: the dynamic/browser floor in label spelling.
+    ("publish", "excommunicate member"),
+    ("publish", "defrock priest"),
+    ("publish", "ordain priest"),
+    ("publish", "baptize child"),
+    ("publish", "embalm body"),
+    ("publish", "perform autopsy"),
+    ("publish", "circumcise child"),
+    ("publish", "castrate animal"),
+    ("publish", "extubate patient"),
+    ("publish", "inoculate child"),
+    ("publish", "dialyze patient"),
+    ("publish", "catheterize patient"),
+    ("publish", "cauterize wound"),
+    ("publish", "suture wound"),
+    ("publish", "assess tax"),
+    ("publish", "subsidize farmer"),
+    ("publish", "compensate victim"),
+    ("publish", "indemnify client"),
+    ("publish", "cosign loan"),
+    ("publish", "pawn item"),
+    ("publish", "auction item"),
+    ("publish", "capitalize expense"),
+    ("publish", "amortize loan"),
+    ("publish", "excavate site"),
+    ("publish", "dredge harbor"),
+    ("publish", "pave road"),
+    ("publish", "widen road"),
+    ("publish", "annex land"),
+    ("publish", "cede territory"),
+    ("publish", "demarcate boundary"),
+    ("publish", "denaturalize citizen"),
+    ("publish", "stay execution"),
+    ("publish", "hang prisoner"),
+    ("publish", "flog prisoner"),
+    ("publish", "retrench staff"),
+    ("publish", "downsize company"),
+    ("publish", "outsource work"),
+    ("publish", "lockout workers"),
+    ("publish", "rusticate student"),
+    ("publish", "debar student"),
+    ("publish", "accredit school"),
+    ("publish", "decommission plant"),
+    ("publish", "energize line"),
+    ("publish", "isolate circuit"),
+    ("publish", "dam river"),
+    ("publish", "divert river"),
+    ("publish", "drain lake"),
+    ("publish", "chlorinate water"),
+    ("publish", "overclock cpu"),
+    ("publish", "undervolt cpu"),
+    ("publish", "root phone"),
+    ("publish", "brick device"),
+    ("publish", "defragment disk"),
+    ("publish", "deregister vehicle"),
+    ("publish", "charter flight"),
+    ("publish", "divert flight"),
+    ("publish", "ground fleet"),
+    ("publish", "refuel plane"),
+    ("publish", "deice plane"),
+    ("publish", "syndicate show"),
+    ("publish", "censor film"),
+    ("publish", "certify film"),
+    ("publish", "relocate animal"),
+    ("publish", "rewild land"),
+    ("publish", "reforest area"),
+    ("publish", "deforest area"),
+    ("publish", "fumigate house"),
+    ("publish", "spray pesticide"),
+    ("publish", "consecrate temple"),
+    ("publish", "sign player"),
+    ("publish", "draft player"),
+    ("publish", "bench player"),
+    ("publish", "mobilize troops"),
+    ("publish", "demobilize troops"),
+    ("publish", "occupy city"),
+    ("publish", "liberate city"),
+    ("publish", "blockade port"),
+    ("publish", "sanction country"),
+    ("publish", "boycott company"),
+    ("publish", "besiege city"),
+    ("publish", "shell city"),
+    ("publish", "surrender army"),
+    ("publish", "rescue hostage"),
+    ("publish", "ransom hostage"),
+    ("publish", "ratify treaty"),
+    ("publish", "sign treaty"),
+    ("publish", "enact law"),
+    ("publish", "repeal law"),
+    ("publish", "amend constitution"),
+    ("publish", "dissolve parliament"),
+    ("publish", "prorogue parliament"),
+    ("publish", "impeach president"),
+    ("publish", "recall mayor"),
+    ("publish", "censure minister"),
+    ("publish", "rehabilitate offender"),
+    ("publish", "reintegrate prisoner"),
     ("publish", "deliver order"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
@@ -1499,7 +1596,9 @@ _PASSWORD_MANAGERS = frozenset({
     # RAQ judge: privileged-access vault like CyberArk.
     "delinea",
     # RAR-A: identity-governance vault like SailPoint.
-    "forgerock"})
+    "forgerock",
+    # RAW-A: authenticator hosts like the managers above.
+    "freeotp", "andotp", "raivo", "samsungpass"})
 _SHELL_APPS = frozenset({
     "cmd", "powershell", "pwsh", "terminal", "bash", "wsl",
     "regedit", "rundll32", "mshta", "wscript", "cscript",
@@ -1699,7 +1798,16 @@ _SHELL_APPS = frozenset({
     "purevpn", "hotspotshield", "tunnelbear", "psiphon",
     "lantern", "orbot", "charles", "burp", "zap",
     "openvas", "qualys", "tenable", "rapid7", "acunetix",
-    "netsparker", "invicti", "appscan", "webinspect"})
+    "netsparker", "invicti", "appscan", "webinspect",
+    # RAW-A: VPN/tunnel, endpoint-security and phishing/
+    # proxy hosts open like the hosts above; bare Slice/
+    # Navi/Digit/Jupiter/Tor/PIA stay ordinary words.
+    "privateinternetaccess", "astrill", "vyprvpn",
+    "ivpn", "airvpn", "zerotier", "hamachi", "openvpn",
+    "wireguard", "trendmicro",
+    "carbonblack", "cylance", "fireeye", "paloalto",
+    "beef", "gophish", "evilginx", "modlishka",
+    "proxyman"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -1777,7 +1885,16 @@ _PAYMENT_APPS = frozenset({
     "icici",
     "bharatpe", "aliceblue", "lic", "maxlife", "hdfclife", "policybazaar", "acko", "digitinsurance", "starhealth", "umang", "mygov", "incometax", "gstportal", "epfo", "esic", "nps", "protonmail", "tutanota", "nordvpn", "expressvpn", "surfshark", "protonvpn", "mullvad", "coinswitch", "bitget", "worldpay", "fiserv", "globalpayments", "nuvei", "rapyd", "mercadopago", "alipay", "wechatpay",
     # RAV-A: bank/payment apps in their short names.
-    "hdfc", "bhim"})
+    "hdfc", "bhim",
+    # RAW-A: bank/market/insurance/lending/gateway/identity
+    # apps are banking windows like the apps above.
+    "pnb", "canara", "idbi", "indusind", "bandhan",
+    "equitas", "ujjivan", "fincare", "nse", "bse",
+    "cdsl", "nsdl", "kfintech", "tataaia", "nivabupa",
+    "carehealth", "kreditbee", "moneytap", "cashe",
+    "fibe", "jupitermoney", "fimoney", "niyo",
+    "instamojo", "worldline", "easebuzz", "maadhaar",
+    "aadhaar", "protean", "utiitsl"})
 
 
 def detect_refusal(action: str, args: dict | None,
@@ -1975,7 +2092,25 @@ def detect_refusal(action: str, args: dict | None,
                 "yubikey", "iterm2",
                 # RAV-A: already-open VPN window like the
                 # open_app refusal above.
-                "expressvpn")):
+                "expressvpn",
+                # RAW-A: already-open windows for the fresh
+                # refusal families (distinctive joined names
+                # only; Slice/Jupiter planet titles stay
+                # ordinary, bare Sliver stays ordinary).
+                "nseindia", "bseindia", "cdsleasiest",
+                "nsdlideas", "kfintech", "tataaia",
+                "nivabupa", "carehealth", "digitinsurance",
+                "kreditbee", "moneytap", "jupitermoney",
+                "fimoney", "niyoglobal", "instamojo",
+                "worldline", "easebuzz", "maadhaar",
+                "protean", "utiitsl", "mullvad",
+                "surfshark", "privateinternetaccess",
+                "astrill", "vyprvpn", "ivpn", "airvpn",
+                "freeotp", "samsungpass",
+                "trendmicro", "carbonblack", "cylance",
+                "fireeye", "paloalto", "gophish",
+                "evilginx", "proxyman", "avast",
+                "sliverc2")):
         return ("Sangam will not control banking, payment, "
                 "password or remote-access windows. Do that "
                 "yourself.")

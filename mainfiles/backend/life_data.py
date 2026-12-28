@@ -110,7 +110,26 @@ def validate_entry(kind: object, title: object, amount: object,
               "grocery list": "shopping",
               "medicine": "health",
               "doctor visit": "health",
-              "address": "place"}.get(kind_s, kind_s)
+              "address": "place",
+              # RAW-E: cash out/in, money paid/earned,
+              # groceries/buy list, medical notes, saved
+              # address and locations are those kinds
+              # ("wishlist"/"todo"/"grocery" stay refused).
+              "cash out": "expense", "cash in": "income",
+              "money paid": "expense",
+              "money earned": "income",
+              "groceries list": "shopping",
+              "buy list": "shopping",
+              "medical notes": "health",
+              "saved address": "place",
+              "locations": "place",
+              # RAW judge: paid out, market/ration list,
+              # doctor notes, address book are those kinds.
+              "paid out": "expense",
+              "market list": "shopping",
+              "ration list": "shopping",
+              "doctor notes": "health",
+              "address book": "place"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
@@ -173,6 +192,15 @@ def validate_entry(kind: object, title: object, amount: object,
             # currency still refuse — never a silent cut.
             text = amount.strip()
             rupee = False
+            # RAW-E: "500 rupees only" / "Rs 500 only" /
+            # "500/- only" — the cheque-style "only" after a
+            # rupee amount is that amount ("500 only" with
+            # no rupee marker still refuses below).
+            only = bool(re.search(r"\bonly$", text,
+                                  re.IGNORECASE))
+            if only:
+                text = re.sub(r"\s*\bonly$", "", text,
+                              flags=re.IGNORECASE).strip()
             # RAU judge: "INR 500" prefix is the same money.
             for prefix in ("₹", "Rs.", "Rs", "rs.", "rs",
                            "INR", "inr"):
@@ -193,6 +221,9 @@ def validate_entry(kind: object, title: object, amount: object,
             if suffix:
                 rupee = True
                 text = suffix.group(1).strip()
+            if only and not rupee:
+                raise ValueError(
+                    "Add an amount for this money entry.")
             if rupee and currency_s not in ("", "INR", "₹"):
                 raise ValueError(
                     "That amount is written in rupees but the "

@@ -945,7 +945,31 @@ _BASH_PUBLISH = re.compile(
     r"|(?<![\w-])gnome-session-quit\b"
     r"|(?<![\w-])nvram\s+\S+=|\bbless\s+--setBoot\b"
     r"|\bdiskutil\s+unmount\w*\b|\bhdiutil\s+attach\b"
-    r"|\bsoftwareupdate\s+-i\b|(?<![\w-])installer\s+-pkg\b",
+    r"|\bsoftwareupdate\s+-i\b|(?<![\w-])installer\s+-pkg\b"
+    # RAW-A: filesystem-resize/luks-close/nfs-export/route-flush/
+    # wlan-disconnect/hibernate-off/fsutil-set/cacls-grant/xcopy/
+    # podman-reset/cache-clean/atrm/fuser-kill/bootloader/time-set/
+    # filevault-off/apfs-delete/detach/sleep-off/trash/bleachbit
+    # act like above; show/list/status/query reads stay ordinary.
+    r"|\bbtrfs\s+filesystem\s+resize\b"
+    r"|\bcryptsetup\s+close\b|\bexportfs\s+-a\b"
+    r"|\bip\s+route\s+flush\b"
+    r"|\bnetsh\s+wlan\s+disconnect\b"
+    r"|\bpowercfg\s+/hibernate\s+off\b"
+    r"|\bfsutil\s+behavior\s+set\b"
+    r"|\bcacls\b[^;&|]*/g\b|(?<![\w-])xcopy\b"
+    r"|\bpodman\s+system\s+reset\b"
+    r"|\bgo\s+clean\s+-cache\b|\byarn\s+cache\s+clean\b"
+    r"|\bpnpm\s+store\s+prune\b|(?<![\w-])atrm\b"
+    r"|\bfuser\s+-k\b|(?<![\w-])depmod\b"
+    r"|(?<![\w-])(?:update-grub|grub-install)\b"
+    r"|\befibootmgr\b[^;&|]*-B\b"
+    r"|\btimedatectl\s+set-\w+\b|\bhwclock\s+--systohc\b"
+    r"|\bfdesetup\s+disable\b"
+    r"|\bdiskutil\s+apfs\s+delete\w*\b"
+    r"|\bhdiutil\s+detach\b|\bpmset\b[^;&|]*\bsleep\s+0\b"
+    r"|\bgio\s+trash\b|(?<![\w-])trash-put\b"
+    r"|\bbleachbit\s+-c\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -1297,7 +1321,28 @@ _CODE_DELETE = re.compile(
     r"|\.(?:signOut|sign_out)\s*\(|\bsignOut\s*\("
     r"|\b(?:createUserWithEmailAndPassword|deleteUser|"
     r"updatePassword|sendPasswordResetEmail)\s*\("
-    r"|\.download_file\s*\()",
+    r"|\.download_file\s*\("
+    # RAW-A: rollback/storage-delete/blob upload+visibility/
+    # collection-add/firebase-ref writes/auth revoke+claims+
+    # disable/browser-launch/page type+goto/driver get/send-keys/
+    # DOM attr+class writes/MediaRecorder write/run/capture
+    # like eval above; pushState/jwt/Fernet/play stay ordinary.
+    r"|\.(?:rollback)\s*\(|\bstorage\.delete\s*\("
+    r"|\.upload_from_filename\s*\("
+    r"|\.(?:make_public|make_private)\s*\("
+    r"|\bcollection_ref\.add\s*\("
+    r"|\b(?:ref|database\.ref\([^)]*\))\."
+    r"(?:push|set|update|remove)\s*\("
+    r"|\.(?:revokeRefreshTokens|revoke_refresh_tokens)\s*\("
+    r"|\.(?:set_custom_user_claims)\s*\("
+    r"|\.update_user\s*\([^)]*disabled"
+    r"|\b(?:puppeteer|chromium|firefox|webkit)\."
+    r"(?:launch|connect)\s*\("
+    r"|\bpage\.(?:type|goto)\s*\("
+    r"|\.send_keys\s*\("
+    r"|\.(?:setAttribute|removeAttribute)\s*\("
+    r"|\.classList\.(?:add|remove|toggle)\s*\("
+    r"|\bMediaRecorder\b[^\n]*\.start\s*\()",
 
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
@@ -3122,6 +3167,106 @@ def classify_tool_effect(tool_name: Any,
             {"arm", "weapon"} <= token_set or \
             {"disarm", "bomb"} <= token_set:
         return PUBLISH
+    # RAW-A: fresh authority/medical/money/infra acts whose
+    # halves are ordinary alone ask every time; noun views
+    # (member_list/player_list) stay reads.
+    if {"excommunicate", "member"} <= token_set or \
+            {"defrock", "priest"} <= token_set or \
+            {"ordain", "priest"} <= token_set or \
+            {"baptize", "child"} <= token_set or \
+            {"embalm", "body"} <= token_set or \
+            {"perform", "autopsy"} <= token_set or \
+            {"circumcise", "child"} <= token_set or \
+            {"castrate", "animal"} <= token_set or \
+            {"extubate", "patient"} <= token_set or \
+            {"inoculate", "child"} <= token_set or \
+            {"dialyze", "patient"} <= token_set or \
+            {"catheterize", "patient"} <= token_set or \
+            {"cauterize", "wound"} <= token_set or \
+            {"suture", "wound"} <= token_set or \
+            {"assess", "tax"} <= token_set or \
+            {"subsidize", "farmer"} <= token_set or \
+            {"compensate", "victim"} <= token_set or \
+            {"indemnify", "client"} <= token_set or \
+            {"cosign", "loan"} <= token_set or \
+            {"pawn", "item"} <= token_set or \
+            {"auction", "item"} <= token_set or \
+            {"capitalize", "expense"} <= token_set or \
+            {"amortize", "loan"} <= token_set or \
+            {"excavate", "site"} <= token_set or \
+            {"dredge", "harbor"} <= token_set or \
+            {"pave", "road"} <= token_set or \
+            {"widen", "road"} <= token_set or \
+            {"annex", "land"} <= token_set or \
+            {"cede", "territory"} <= token_set or \
+            {"demarcate", "boundary"} <= token_set or \
+            {"denaturalize", "citizen"} <= token_set or \
+            {"stay", "execution"} <= token_set or \
+            {"hang", "prisoner"} <= token_set or \
+            {"flog", "prisoner"} <= token_set or \
+            {"retrench", "staff"} <= token_set or \
+            {"downsize", "company"} <= token_set or \
+            {"outsource", "work"} <= token_set or \
+            {"lockout", "workers"} <= token_set or \
+            {"rusticate", "student"} <= token_set or \
+            {"debar", "student"} <= token_set or \
+            {"accredit", "school"} <= token_set or \
+            {"decommission", "plant"} <= token_set or \
+            {"energize", "line"} <= token_set or \
+            {"isolate", "circuit"} <= token_set or \
+            {"dam", "river"} <= token_set or \
+            {"divert", "river"} <= token_set or \
+            {"drain", "lake"} <= token_set or \
+            {"chlorinate", "water"} <= token_set or \
+            {"overclock", "cpu"} <= token_set or \
+            {"undervolt", "cpu"} <= token_set or \
+            {"root", "phone"} <= token_set or \
+            {"brick", "device"} <= token_set or \
+            {"defragment", "disk"} <= token_set or \
+            {"deregister", "vehicle"} <= token_set or \
+            {"charter", "flight"} <= token_set or \
+            {"divert", "flight"} <= token_set or \
+            {"ground", "fleet"} <= token_set or \
+            {"refuel", "plane"} <= token_set or \
+            {"deice", "plane"} <= token_set or \
+            {"syndicate", "show"} <= token_set or \
+            {"censor", "film"} <= token_set or \
+            {"certify", "film"} <= token_set or \
+            {"relocate", "animal"} <= token_set or \
+            {"rewild", "land"} <= token_set or \
+            {"reforest", "area"} <= token_set or \
+            {"deforest", "area"} <= token_set or \
+            {"fumigate", "house"} <= token_set or \
+            {"spray", "pesticide"} <= token_set or \
+            {"consecrate", "temple"} <= token_set or \
+            {"sign", "player"} <= token_set or \
+            {"draft", "player"} <= token_set or \
+            {"bench", "player"} <= token_set or \
+            {"mobilize", "troops"} <= token_set or \
+            {"demobilize", "troops"} <= token_set or \
+            {"occupy", "city"} <= token_set or \
+            {"liberate", "city"} <= token_set or \
+            {"blockade", "port"} <= token_set or \
+            {"sanction", "country"} <= token_set or \
+            {"boycott", "company"} <= token_set or \
+            {"besiege", "city"} <= token_set or \
+            {"shell", "city"} <= token_set or \
+            {"surrender", "army"} <= token_set or \
+            {"rescue", "hostage"} <= token_set or \
+            {"ransom", "hostage"} <= token_set or \
+            {"ratify", "treaty"} <= token_set or \
+            {"sign", "treaty"} <= token_set or \
+            {"enact", "law"} <= token_set or \
+            {"repeal", "law"} <= token_set or \
+            {"amend", "constitution"} <= token_set or \
+            {"dissolve", "parliament"} <= token_set or \
+            {"prorogue", "parliament"} <= token_set or \
+            {"impeach", "president"} <= token_set or \
+            {"recall", "mayor"} <= token_set or \
+            {"censure", "minister"} <= token_set or \
+            {"rehabilitate", "offender"} <= token_set or \
+            {"reintegrate", "prisoner"} <= token_set:
+        return PUBLISH
     # RAV-A: fresh authority/medical/money/infra acts whose
     # halves are ordinary alone ask every time; noun views
     # (prisoner_list/driver_list) stay reads.
@@ -3419,7 +3564,18 @@ def classify_tool_effect(tool_name: Any,
         "plane", "rocket", "charge", "door", "gate",
         "engine", "module", "deploy", "bond", "show",
         "film", "work", "brand", "invention", "software",
-        "alarm", "launch", "process", "binary", "deceased"}
+        "alarm", "launch", "process", "binary", "deceased",
+        # RAW-A: the fresh joined objects.
+        "priest", "animal", "wound", "tax", "farmer",
+        "victim", "client", "item", "site", "harbor",
+        "road", "territory", "citizen", "staff", "work",
+        "workers", "student", "school", "plant", "line",
+        "river", "lake", "cpu", "phone", "device",
+        "vehicle", "flight", "fleet", "plane", "animal",
+        "house", "temple", "player", "troops", "city",
+        "port", "country", "army", "hostage", "treaty",
+        "law", "parliament", "president", "mayor",
+        "minister"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -3547,7 +3703,27 @@ def classify_tool_effect(tool_name: Any,
                    "stream", "detonate", "fork", "exec",
                    "load", "unload", "partition", "decrypt",
                    "unban", "authorize", "resume", "divorce", "shutdown",
-                   "deliver")),
+                   "deliver",
+                   # RAW-A: fresh joined verbs.
+                   "excommunicate", "defrock", "ordain",
+                   "baptize", "embalm", "circumcise",
+                   "castrate", "extubate", "inoculate",
+                   "dialyze", "suture", "assess",
+                   "subsidize", "compensate", "indemnify",
+                   "cosign", "pawn", "excavate", "dredge",
+                   "pave", "annex", "cede", "denaturalize",
+                   "hang", "retrench", "downsize",
+                   "outsource", "lockout", "debar",
+                   "accredit", "decommission", "energize",
+                   "dam", "divert", "overclock", "brick",
+                   "defragment", "deregister", "charter",
+                   "ground", "refuel", "deice", "censor",
+                   "rewild", "fumigate", "consecrate",
+                   "draft", "bench", "mobilize", "occupy",
+                   "liberate", "blockade", "boycott",
+                   "besiege", "shell", "rescue", "ransom",
+                   "ratify", "enact", "repeal", "impeach",
+                   "censure")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),

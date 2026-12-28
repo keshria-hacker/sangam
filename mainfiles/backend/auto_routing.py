@@ -225,7 +225,18 @@ LOCAL_PROVIDERS = frozenset({
     # alpaca and framework names stay unknown.
     "text-embeddings-inference",
     "text-embeddings-inference-local", "infinity-local",
-    "alpaca-cpp"})
+    "alpaca-cpp",
+    # RAW-A: image/training/speech/OCR/doc/runtime local
+    # engines in their bare provider ids are known-free
+    # too; UI aggregators/launchers (lobe-chat/cherry-
+    # studio/pinokio/forge) and frameworks stay unknown.
+    "comfy-ui", "invoke-ai", "sdnext", "swarmui",
+    "kohya", "ai-toolkit", "onetrainer", "parakeet",
+    "moonshine", "kokoro", "f5-tts", "so-vits-svc",
+    "ace-step", "musicgen", "paddleocr", "easyocr",
+    "tesseract", "surya", "marker", "docling",
+    "mineru", "rapidocr", "onnx-runtime", "ncnn",
+    "mnn", "tvm", "executorch", "litert", "mlx-vlm"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1202,7 +1213,17 @@ def _needs_from_request(
                                          # parts are documents
                                          # too.
                                          "archive", "zip",
-                                         "database", "folder")
+                                         "database", "folder",
+                                         # RAW-A: html/xml/
+                                         # yaml/log parts are
+                                         # documents too;
+                                         # json/markdown/code/
+                                         # table/email/note/
+                                         # font/binary parts
+                                         # stay ordinary
+                                         # (RAQ/RAR/RAS pins).
+                                         "html", "xml",
+                                         "yaml", "log")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
@@ -1263,7 +1284,11 @@ def _needs_from_request(
                                          "mindmap",
                                          "scanner", "xray",
                                          "mri", "ultrasound",
-                                         "ecg")
+                                         "ecg",
+                                         # RAW-A: painting
+                                         # parts need image
+                                         # input too.
+                                         "painting")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)
@@ -1331,7 +1356,11 @@ def _needs_from_request(
                                          # browser/website
                                          # parts likewise.
                                          "tv", "film",
-                                         "browser", "website")
+                                         "browser", "website",
+                                         # RAW-A: screen-
+                                         # recording parts
+                                         # need vision too.
+                                         "screen-recording")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

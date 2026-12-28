@@ -99,7 +99,8 @@ _QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                 # RAT-B: low-9 quote wrapping.
                 "\u201e": "\u201c", "\u201a": "\u2018",
                 # RAU-B: closing quotes on both sides.
-                "\u2019": "\u2019", "\u201d": "\u201d"}
+                "\u2019": "\u2019", "\u201d": "\u201d",
+                "»": "«", "›": "‹", "《": "》"}  # RAW-B/judge
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -215,6 +216,25 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|desktop\s+folder|backup\s+folder"
                    r"|pictures\s+folder)"
                    r"\s*[:=：;|]?\s*(.+)\u2018$",
+                   # RAW-B: "»Folder: /path«" + new labels too.
+                   r"^»(?:folder(?:\s+path)?|path|directory|dir"
+                   r"|location|workspace|project\s+folder"
+                   r"|chosen\s+folder|folder\s+location"
+                   r"|documents|home\s+folder|docs\s+folder"
+                   r"|my\s+docs|project\s+path"
+                   r"|documents\s+folder|my\s+documents"
+                   r"|data\s+folder|local\s+folder"
+                   r"|directory\s+path|folder\s+address"
+                   r"|selected\s+folder|working\s+directory"
+                   r"|storage\s+folder|files\s+folder"
+                   r"|your\s+folder|project\s+directory"
+                   r"|main\s+folder|downloads?\s+folder"
+                   r"|desktop\s+folder|backup\s+folder"
+                   r"|pictures\s+folder|code\s+folder"
+                   r"|app\s+folder|sangam\s+folder"
+                   r"|user\s+folder|personal\s+folder"
+                   r"|music\s+folder|videos\s+folder)"
+                   r"\s*[:=：;|]?\s*(.+)«$",
                    r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
@@ -290,7 +310,12 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|project\s+directory|main\s+folder"
         r"|downloads?\s+folder|desktop\s+folder"
         r"|backup\s+folder|pictures\s+folder"
-        r"|folder\s+location)"
+        # RAW-B: code/app/sangam/user/personal/music/videos
+        # folder labels; a full path must still follow.
+        r"|code\s+folder|app\s+folder|sangam\s+folder"
+        r"|user\s+folder|personal\s+folder"
+        r"|music\s+folder|videos\s+folder"
+        r"|work\s+directory|folder\s+location)"  # RAW judge
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
         r"|[-–—]\s+)(.+)$",
@@ -327,7 +352,11 @@ def clean_folder_path_input(raw: Any) -> str:
                 (_QUOTE_PAIRS.get(text[0]) == text[-1]
                 # RAV-B: opening quotes on both sides.
                 or (text[0] in "\u2018\u201c"
-                    and text[-1] == text[0])):
+                    and text[-1] == text[0])
+                # RAW-B: mixed/low-both wraps.
+                or (text[0], text[-1]) in (("‘", '"'), ('"', "‘"),
+                    ("“", "'"), ("'", "”"), ("‚", "‚"),
+                    ("„", "„"))):
             text = text[1:-1].strip()
         for opener, closer in (("**", "**"), ("__", "__"),
                                ("<", ">"), ("(", ")"), ("[", "]"),
@@ -354,7 +383,11 @@ def clean_folder_path_input(raw: Any) -> str:
                             stripped[-1]
                             or (stripped[0] in "\u2018\u201c"
                                 and stripped[-1]
-                                == stripped[0])):
+                                == stripped[0])
+                            or (stripped[0], stripped[-1]) in
+                            (("‘", '"'), ('"', "‘"), ("“", "'"),
+                             ("'", "”"), ("‚", "‚"),
+                             ("„", "„"))):
                         stripped = stripped[1:-1].strip()
                     for op2, cl2 in (("**", "**"), ("__", "__"),
                                      ("<", ">"), ("(", ")"),
