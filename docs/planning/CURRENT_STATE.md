@@ -9,6 +9,17 @@ password/eval/import/rerun doors, restore consent switches,
 secret stores, Auto local/spreadsheet); test_ran_a 9 passed,
 neighbours 113 passed isolated in total. Details in
 CHANGELOG. Gate not passed, not perfect.
+Round AN lane B (2026-12-28, local `ran/b`, base RAM seam
+0c402bce9; no file/push/merge): beginner journeys — reset
+page label shape preserved, forgot/sign-in username paste
+mirror, setup key/gateway bold/dash/list/label paste,
+folder list/sentence/env + page cd/label mirror, code/pair
+verification/OTP/wrapping/fullwidth shapes, settings
+sign-up/hotspot/guest/scam guides, draft snapshot over cap
+keeps newest (was zero). test_ran_b 6 failed-first then
+passed, neighbours 175 + 4 pin tests passed isolated,
+first-load 423,717/455,000 B gz (31,283 headroom).
+Details in CHANGELOG. Gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AM seam complete, local only, no
 file/push/merge: lanes D/E/F + independent judge merged

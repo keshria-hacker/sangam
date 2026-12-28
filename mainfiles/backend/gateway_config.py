@@ -102,11 +102,19 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     # url = "http://…" from setup docs refused. The url word
     # only counts with "=", so a LAN host named url:8080 stays
     # an address; a real http(s) address must still follow.
-    ep = re.sub(r"^(?:url|uri|address|gateway(?:\s+address)?"
-                r"|server\s+address)\s*:\s*"
+    # RAN-B: list lines, "Base URL:" / "Server:" / "Ollama:" /
+    # "Your gateway is …" labels and a trailing " # local"
+    # comment refused an exact address. Only known label shapes
+    # come off, and a real http(s) address must still follow.
+    ep = re.sub(r"^(?:[-*+•·→]|\d+[.)])\s+"
+                r"(?=[\"'`*(\[]?https?://)", "", ep)
+    ep = re.sub(r"^(?:your\s+gateway\s+is\s+"
+                r"|(?:url|uri|address|base\s+url|server|ollama"
+                r"|gateway(?:\s+address)?|server\s+address)\s*:\s*)"
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
     ep = re.sub(r"^(?:url|uri)\s*=\s*(?=[\"']?https?://)",
                 "", ep, flags=re.IGNORECASE)
+    ep = re.split(r"\s+#", ep, maxsplit=1)[0].strip()
     for _ in range(4):
         before = ep
         ep = ep.strip().strip('"\'`').strip()

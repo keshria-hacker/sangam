@@ -1039,17 +1039,23 @@ def clean_pasted_code(code: str) -> str:
     import unicodedata
 
     normalised = unicodedata.normalize("NFKC", code or "")
+    # RAN-B: "verification code: …", a dash label, a list line
+    # and a sentence "!" are the same paste shape.
+    normalised = re.sub(r"^\s*(?:[-*+•·→]|\d+[.)])\s+",
+                        "", normalised)
     labelled = re.fullmatch(
-        r"\s*(?:your\s+)?(?:code|otp|one[- ]time code)"
-        r"\s*(?:is|:|=)?\s*(\d{6})\.?\s*",
+        r"\s*(?:your\s+)?(?:verification\s+code|code|otp"
+        r"|one[- ]time code)"
+        r"\s*(?:is\s+|[:=]\s*|\s+-\s+)?(\d{3})[-. ]?(\d{3})"
+        r"[.!]?\s*",
         normalised, re.IGNORECASE)
     if labelled:
-        return labelled.group(1)
+        return labelled.group(1) + labelled.group(2)
     grouped = re.fullmatch(
-        r"\s*(\d{3})[-. ](\d{3})\.?\s*", normalised)
+        r"\s*(\d{3})[-. ](\d{3})[.!]?\s*", normalised)
     if grouped:
         return grouped.group(1) + grouped.group(2)
-    bare = re.fullmatch(r"\s*(\d{6})\.?\s*", normalised)
+    bare = re.fullmatch(r"\s*(\d{6})[.!]?\s*", normalised)
     if bare:
         return bare.group(1)
     # RAH judge: invisible characters and (code)/[code] wrapping.

@@ -76,6 +76,27 @@ export function cleanFolderPathInput(raw) {
   // they are part of real emoji/script folder names.
   let path = String(raw || '')
     .replace(/[\ufeff\u200b\u2060\u00ad]/g, '').trim();
+  // RAN-B: mirror the server's list / sentence / env / cd /
+  // label cleaning — those pastes died here as a "short name"
+  // and never reached the server that already cleans them.
+  // Only when a full path follows, so a relative name is
+  // never widened.
+  const fullish = (text) => looksLikeFullPath(text)
+    || text.startsWith('$');
+  for (const shape of [
+    /^(?:[-*+•·→]|\d+[.)])\s+(.+)$/s,
+    /^your\s+(?:folder|directory|path)\s+is\s+(.+)$/is,
+    /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
+    /^cd\s+(.+)$/is,
+    /^(?:path|folder|directory|dir)\s*[:=]\s*(.+)$/is,
+  ]) {
+    const match = path.match(shape);
+    if (match) {
+      const inner = match[1].trim().replace(/^["']|["']$/g, '');
+      if (fullish(inner)) path = match[1].trim();
+      break;
+    }
+  }
   // RAI-B: markdown link paste ([Docs](/path)) mirrors server.
   const mdLink = path.match(/^\[[^\]]*\]\((.+)\)$/s);
   if (mdLink && (looksLikeFullPath(mdLink[1].trim())
