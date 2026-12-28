@@ -51,6 +51,25 @@
   first-load pin test (re-pinned 422,956/455,000 B gz,
   32,044 headroom, budget unchanged) isolated. Gate not
   passed, not perfect.
+- Round AP lane C (2026-12-28, local `rap/c` only, base
+  `35ad17781`; no file/push/merge; blocked rai-d/raj-c/
+  ral-a/ral-b/ram-c untouched): defensive/browser fresh
+  variants fixed failing-first — approval preview unwraps
+  [email]/[[email]] recipients and names the tel/sms/
+  whatsapp destination number (prose stays ordinary),
+  tin/upi/upi_id/vpa/esn/iccid redacted; fill plan hides
+  #tin/#gstin/#esn/#iccid/#vpa (destination/tint readable);
+  batch read keeps /a//b distinct from /a/b (/a/./b still
+  one page); fix-verify accepts :10,20 line ranges; paired
+  phone cannot export eval suites/runs (reads/create/chat
+  ordinary); tracker hosts rudderlabs/snowplowanalytics/
+  statcounter/getclicky/woopra/evergage/blueconic/
+  webengage/moengage/clevertap/useinsider/optimove/
+  goatcounter/simpleanalyticscdn blocked; SSRF driver
+  judges hex mapped IPv6 (::ffff:808:808 public,
+  ::ffff:7f00:1 refused) like Python. test_rap_c 8
+  failed-first then passed; lane-C neighbours + RAO judge
+  96 passed isolated. Gate not passed, not perfect.
 - Round AO seam complete (2026-12-28, local only): lanes
   A-F + judge merged serially, evidence 56/browser 562
   PASS/PoC/secret 0, first-load 422,667/455,000 B gz.

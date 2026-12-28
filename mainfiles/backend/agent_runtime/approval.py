@@ -125,6 +125,10 @@ _SECRET_KEY_SEGMENTS = frozenset({
     "kerberos", "keytab",
     # RAO-C: ein (employer tax id) rode verbatim, like ssn.
     "ein",
+    # RAP-C: tin/upi/vpa/esn/iccid identity + payment
+    # identifiers rode verbatim (segment match keeps
+    # destination/tint readable).
+    "tin", "upi", "vpa", "esn", "iccid",
 })
 _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "signingkey",
@@ -367,7 +371,9 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "licenceplate",
                       # RAO-C: esim/sim codes and employer_id
                       # (the EIN twin) rode verbatim.
-                      "esimcode", "simcode", "employerid")
+                      "esimcode", "simcode", "employerid",
+                      # RAP-C: joined upi_id spelling.
+                      "upiid")
 # Secrets also hide inside plain strings: a command line
 # (--token=… / --password …), a URL query (?api_key=…), a header
 # line (Authorization: …, Cookie: …), URL userinfo.
@@ -699,11 +705,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     break
             if unwrapped:
                 continue
+            # RAP-C: a bracketed recipient ([bob@evil.example],
+            # [[bob@evil.example]]) hid the same way — the
+            # unwrap only knew :// / www. / mailto: spellings.
             if len(text) > 2 and text[0] == "[" \
                     and text[-1] == "]" and (
                         "://" in text[1:-1]
+                        or "@" in text[1:-1]
                         or text[1:-1].lower().startswith(
-                            ("www.", "mailto:"))):
+                            ("www.", "mailto:", "tel:", "sms:",
+                             "whatsapp:"))):
                 text = text[1:-1].strip()
                 continue
             if len(text) > 2 and text[0] in "`{<\"'(" \
@@ -720,7 +731,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # A data: value carries commas itself — judge it whole
         # before any joined-address split.
         if re.fullmatch(
-                r"(?i)(tel|sms|data|javascript|blob|view-source):\S+",
+                r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source):\S+",
                 text):
             return True
         tokens = [t for t in re.split(r"[\s,;|]+", text) if t]
@@ -734,7 +745,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # and a bare IPv4 quad are exact destinations too; a
         # three-part version (1.2.3) stays ordinary.
         if re.fullmatch(
-                r"(?i)(tel|sms|data|javascript|blob|view-source):\S+",
+                r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source):\S+",
                 text) or re.fullmatch(
                 r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?", text):
             return True
@@ -942,8 +953,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     if unwrapped:
                         continue
                     if len(cleaned) > 2 and cleaned[0] == "[" \
-                            and cleaned[-1] == "]" \
-                            and "://" in cleaned[1:-1]:
+                            and cleaned[-1] == "]" and (
+                                "://" in cleaned[1:-1]
+                                or "@" in cleaned[1:-1]):
                         cleaned = cleaned[1:-1]
                         continue
                     if cleaned[:1] in "<\"'(`{":
@@ -1054,6 +1066,12 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                         .rstrip(".")
                     host = (f"mailto:{domain}" if scheme
                             else domain)
+                elif scheme in ("tel", "sms", "whatsapp") \
+                        and parsed.path:
+                    # RAP-C: tel:/sms: named no destination —
+                    # the number IS the recipient the owner
+                    # judges (a phone key already shows it).
+                    host = f"{scheme}:{parsed.path}"
                 elif scheme == "file" and parsed.path:
                     # RAK-C: file:///etc/passwd read "(no site
                     # named)" — it is a local file, and the

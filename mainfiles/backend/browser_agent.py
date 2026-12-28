@@ -557,6 +557,9 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "upi",
     # RAO-C: ein (employer tax id) showed its value, like ssn.
     "ein",
+    # RAP-C: tin/gstin/esn/iccid/vpa fields showed values
+    # (segment match keeps destination/tint readable).
+    "tin", "gstin", "esn", "iccid", "vpa",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
