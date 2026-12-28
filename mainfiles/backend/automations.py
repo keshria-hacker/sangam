@@ -99,7 +99,16 @@ BRIEFING_SECTION_ALIASES = {
     # calendar/telling sections in plain words.
     "meetings": "calendar", "my meetings": "calendar",
     "alerts": "telling", "notifications": "telling",
-    "my alerts": "telling"}
+    "my alerts": "telling",
+    # RAU-E: upcoming events/today's schedule/my agenda,
+    # action needed, things to do/my to-do list are those
+    # sections ("pending work"/"unread messages"/
+    # "my documents" stay unknown — ambiguous/narrower).
+    "upcoming events": "calendar",
+    "today's schedule": "calendar",
+    "todays schedule": "calendar", "my agenda": "calendar",
+    "action needed": "telling", "things to do": "tasks",
+    "my to-do list": "tasks", "my todo list": "tasks"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -223,6 +232,32 @@ def _canonical_trigger(trigger: Any) -> Any:
         # dot-time/seconds rewrites, so "every monday@9.30am"
         # and "every day@09:00:00" read like their twins.
         text = re.sub(r"\s*@\s*", "@", text)
+        # RAU-E: "on mondays at 9am", "daily at 9 o'clock",
+        # "each morning at 9", "1st of the month at 9am" and
+        # "9:00 every morning" are the stated schedules in
+        # plain words ("every other day" stays refused — no
+        # alternate-day interval to store).
+        text = re.sub(r"^on\s+([a-z]+?)s?\s+at\s+(.+)$",
+                      r"every \1 at \2", text,
+                      flags=re.IGNORECASE)
+        text = re.sub(
+            r"(\d{1,2}(?::[0-5]\d)?)\s*o'?clock$",
+            r"\1", text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^each\s+(morning|evening|afternoon|night)"
+            r"(\s+at\s+.+)$", r"every \1\2", text,
+            flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(\d{1,2})(?:st|nd|rd|th)\s+of\s+the\s+month"
+            r"(?:\s+at)?\s+(.+)$", r"monthly \1st \2",
+            text, flags=re.IGNORECASE)
+        text = re.sub(
+            r"^(\d{1,2}(?::[0-5]\d)?)\s*(am|pm)?\s+"
+            r"(?:every|each)\s+"
+            r"(morning|evening|afternoon|night)$",
+            lambda m: (f"every {m.group(3).lower()} at "
+                       f"{m.group(1)}{m.group(2) or ''}"),
+            text, flags=re.IGNORECASE)
         # RAT judge: "mon-fri at 9am" / "monday to friday at
         # 9am", "daily at 9 in the morning", "monday morning
         # at 9" and "every week monday 9am" are the stated
@@ -516,6 +551,17 @@ def canonical_automation_action(action: Any) -> Any:
             "take backup": "backup",
             "check for dependency updates":
                 "dependency-brief",
+            # RAU-E: show briefing/do a backup/dependency
+            # updates/message in chat are the same choices
+            # (email me/remind me stay refused — email
+            # never auto-sends, remind names no action).
+            "show my briefing": "briefing",
+            "show me my briefing": "briefing",
+            "do a backup": "backup",
+            "check dependency updates":
+                "dependency-brief",
+            "message me in chat": "chat",
+            "send a message in chat": "chat",
         }.get(cleaned, cleaned)
     return action
 _HINDI_PERIOD_PM = {"shaam", "sham", "raat", "dopahar",

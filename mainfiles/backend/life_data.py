@@ -87,7 +87,13 @@ def validate_entry(kind: object, title: object, amount: object,
               "earnings": "income",
               "shopping list": "shopping", "to buy": "shopping",
               "saved place": "place", "places": "place",
-              "reminders": "reminder"}.get(kind_s, kind_s)
+              "reminders": "reminder",
+              # RAU-E: spent/received/buy/saved places are
+              # those kinds ("groceries" could be a
+              # shopping item or money spent).
+              "spent": "expense", "received": "income",
+              "buy": "shopping",
+              "saved places": "place"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
@@ -155,6 +161,14 @@ def validate_entry(kind: object, title: object, amount: object,
                     rupee = True
                     text = text[len(prefix):].strip()
                     break
+            # RAU-E: "500/-" / "750 rupees" — the rupee
+            # spelling after the amount, same money.
+            suffix = re.fullmatch(
+                r"(.+?)\s*(?:/-|rupees?|rs\.?|₹)",
+                text, re.IGNORECASE)
+            if suffix and not rupee:
+                rupee = True
+                text = suffix.group(1).strip()
             if rupee and currency_s not in ("", "INR", "₹"):
                 raise ValueError(
                     "That amount is written in rupees but the "
