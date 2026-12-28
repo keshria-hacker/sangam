@@ -553,6 +553,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "giftcard",
     # RAN-C: csc/psk/secretkey/valid-thru halves showed values.
     "csc", "psk", "secretkey", "thru",
+    # RAN judge: UPI fields showed their values.
+    "upi",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -595,6 +597,10 @@ def _is_credential_field(*labels: str) -> bool:
                 "code", "key", "card", "answer"):
             return True
         if {"sort", "code"} <= set(segments):
+            return True
+        # RAN judge: national insurance is identity material;
+        # #national / #insurance alone stay readable.
+        if {"national", "insurance"} <= set(segments):
             return True
         # RAK-C: *-key credential fields (#encryption-key,
         # #master-key, #license-key, #activation-key,
@@ -1292,7 +1298,17 @@ def consequential_action(action: dict) -> dict | None:
                 ({"euthanize", "pet"}, "form"),
                 ({"vote", "now"}, "form"),
                 ({"check", "in"}, "form"),
-                ({"tip", "driver"}, "purchase")):
+                ({"tip", "driver"}, "purchase"),
+                # RAN judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"demolish", "building"}, "form"),
+                ({"evacuate", "building"}, "form"),
+                ({"return", "item"}, "purchase"),
+                ({"sign", "petition"}, "form"),
+                ({"agree", "continue"}, "form"),
+                ({"lay", "off"}, "form"),
+                ({"reschedule", "flight"}, "purchase"),
+                ({"mute", "chat"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

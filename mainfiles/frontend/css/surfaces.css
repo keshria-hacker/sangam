@@ -3327,3 +3327,12 @@ details.sg-panel-collapse > summary,
 @media (pointer:coarse){
 .create-ed-tools .btn-secondary,.sheet-toolbar .btn-secondary,
 .slide-toolbar .btn-secondary,.slide-block-tools .btn-secondary{min-height:44px}}
+/* RAN judge: this sheet loads last, so its non-coarse
+   sub-44 rules beat the eager coarse floors for sheet tabs,
+   outline items, poster/slide controls, calendar chips and
+   formula rows. Last, coarse only, 44px. */
+@media (pointer:coarse){
+.sheet-tab,.create-doc-outline-item,.poster-layer-btn,
+.slide-thumb-move button,.calendar-more,.calendar-chip,
+.create-ed-bar .btn-sm,.sheet-formula{min-height:44px}
+.poster-layer-btn,.slide-thumb-move button{min-width:44px}}

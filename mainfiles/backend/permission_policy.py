@@ -2152,6 +2152,9 @@ def is_secret_file_path(path: str) -> bool:
     # token/auth/session/cookie text files and the rclone/
     # ansible-vault configs are credential stores by exact
     # name; the guides beside them stay readable.
+    # RAN judge: identity/financial/medical documents by name
+    # are sensitive material like a passport value; resume/
+    # photo/notes/degree/contract stay readable.
     return "secret" in name or "credential" in name or \
         "private_key" in name or "private-key" in name or \
         name.startswith((
@@ -2169,7 +2172,22 @@ def is_secret_file_path(path: str) -> bool:
         name in ("recovery.txt", "otp.txt", "2fa.txt",
                  "tokens.txt", "auth.txt", "session.txt",
                  "cookie.txt", ".rclone.conf",
-                 "ansible-vault.txt")
+                 "ansible-vault.txt",
+                 # RAN judge: a whole backup/database file
+                 # carries every secret inside it.
+                 "backup.zip", "database.sqlite") or \
+        name.startswith((
+            "aadhaar", "aadhar", "pan-card", "pan_card",
+            "passport", "driving-licence", "driving-license",
+            "bank-statement", "bank_statement", "salary-slip",
+            "salary_slip", "tax-return", "tax_return",
+            "medical-record", "medical_record", "prescription",
+            "insurance-policy", "insurance_policy", "will.",
+            "deed.", "id-card", "id_card", "voter-id",
+            "voter_id", "ration-card", "ration_card",
+            "birth-certificate", "birth_certificate",
+            "marriage-certificate", "marriage_certificate",
+            "marksheet"))
 
 
 def is_git_config_path(path: str) -> bool:

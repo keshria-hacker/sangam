@@ -179,6 +179,14 @@ _ID_LABEL_RE = re.compile(
     r"|(passport)(\s*[:=]\s*)[^\s\"'<>]+"
     r"|(licen[cs]e key)(\s*[:=]\s*)[^\s\"'<>]+)",
     re.IGNORECASE)
+# RAN judge: dob/routing/sort/swift/maiden/security-answer
+# values are identity/bank material with their label; the
+# guides beside them (no label colon) stay readable.
+_BANK_ID_LABEL_RE = re.compile(
+    r"\b(dob|date of birth|routing number|sort code|swift|"
+    r"mother maiden name|security answer)"
+    r"(\s*[:=]\s*)[^\s\"'<>]+(?: [^\s\"'<>]+)?",
+    re.IGNORECASE)
 _DIGEST_RESPONSE_RE = re.compile(
     r"(Authorization:\s*Digest\b[^\n]*?\bresponse\s*=\s*)"
     r"[^\s\",']+", re.IGNORECASE)
@@ -223,6 +231,7 @@ def _scrub_uri_credentials(text: str) -> str:
         + (m.group(2) or m.group(4) or m.group(6)
            or m.group(8) or m.group(10))
         + "[REDACTED]", text)
+    text = _BANK_ID_LABEL_RE.sub(r"\1\2[REDACTED]", text)
     text = _SSN_RE.sub("[REDACTED]", text)
     text = _URI_USERINFO_RE.sub(r"\1[REDACTED]@", text)
     text = _URI_CREDENTIAL_PARAM_RE.sub(r"\1[REDACTED]", text)
@@ -441,7 +450,13 @@ class MCPClient:
                         "GEM_PATH", "GEM_HOME", "BUNDLE_GEMFILE",
                         "COMPOSER_HOME", "GOPATH", "CARGO_HOME",
                         "RUSTUP_HOME", "DOTNET_ROOT", "SHELLOPTS",
-                        "IFS"}
+                        "IFS",
+                        # RAN judge: venv/java/maven/gradle/
+                        # rust/c/perl/ruby homes and flags
+                        # redirect code the same way.
+                        "VIRTUAL_ENV", "JAVA_HOME", "MAVEN_OPTS",
+                        "GRADLE_OPTS", "RUSTFLAGS", "CFLAGS",
+                        "PERL5LIB", "RUBYLIB"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -568,7 +583,9 @@ class MCPClient:
                         # RAN-A: iban/private/pwd/passphrase/
                         # sessionid keys leak like the rest.
                         "iban", "private", "pwd", "passphrase",
-                        "sessionid"}:
+                        "sessionid",
+                        # RAN judge: dob keys leak like ssn.
+                        "dob", "date_of_birth"}:
                 raise ValueError(
                     "MCP url must be an http or https address")
         if forward_identity is not None and (

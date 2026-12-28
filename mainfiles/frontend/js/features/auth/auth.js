@@ -182,16 +182,15 @@ function passwordRuleError(password) {
   return bad ? `Password must contain ${bad[1]}.` : null;
 }
 
-// RAN-B: one username paste cleaner for sign-in and forgot —
-// the forgot page blocked "Username: beginner" / "@beginner"
-// outright and sign-in refused shapes the server accepts.
+// RAN-B/judge: one username paste cleaner for sign-in and
+// forgot, mirroring the server shapes.
 function cleanUsernamePaste(value) {
   return String(value || '')
     .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim()
-    .replace(/^(?:[-*+•·→]|\d+[.)])\s+/, '')
+    .replace(/^(?:[-*+•·→➜>]|\d+[.)])\s+/, '')
     .replace(/^\*\*(.+?)\*\*\s*/s, '$1 ')
-    .replace(/^(?:your\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle)\s*(?:is\s+|[:=]\s*|\s+-\s+)/i, '')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|[:=]\s*|\s+-\s+)/i, '')
     .trim().replace(/^(\*\*|["'`\u201c\u2018(\[{<])+|(\*\*|["'`\u201d\u2019)\]}>])+$/g, '').trim()
     .replace(/^@(?=[^@]+$)/, '')
     .replace(/^[.,;:!?]+|[.,;:!?]+$/g, '');
@@ -206,9 +205,9 @@ function cleanResetCode(raw) {
   for (let round = 0; round < 6; round += 1) {
     const before = text;
     text = text
-      .replace(/^(?:[-*+•·→]|\d+[.)])\s+/, '')
+      .replace(/^(?:[-*+•·→➜>]|\d+[.)])\s+/, '')
       .replace(/^\*\*(.+?)\*\*\s*/s, '$1 ')
-      .replace(/^(?:your\s+)?(?:password\s+)?reset\s+code\s*(?:is\s+|[:=]\s*|\s+-\s+)/i, '')
+      .replace(/^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*(?:is\s+|[:=]\s*|\s+-\s+)/i, '')
       .replace(/^code\s*(?:[:=]\s*|\s+-\s+)/i, '')
       .trim();
     if (text === before) break;

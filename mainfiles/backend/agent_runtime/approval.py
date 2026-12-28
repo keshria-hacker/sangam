@@ -662,6 +662,15 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # key names counted. Prose mentioning an address
         # stays ordinary text.
         text = value.strip()
+        # RAN judge: a markdown link ([click](url)) and a
+        # chat link (<url|label>) name their destination —
+        # under an unlisted key both hid behind a long sibling.
+        markdown = re.fullmatch(r"\[[^\]]*\]\((\S+)\)", text)
+        if markdown:
+            text = markdown.group(1)
+        chat = re.fullmatch(r"<(\S+)\|[^>]*>", text)
+        if chat:
+            text = chat.group(1)
         # RAL judge: backtick/brace wrapping is a spelling,
         # like the quote/bracket wraps RAL-C unwrapped.
         # RAN-C: angle/quote/paren wraps under an unlisted key

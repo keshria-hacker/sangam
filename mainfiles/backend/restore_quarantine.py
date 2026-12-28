@@ -530,7 +530,16 @@ def _quarantine_scheduled_runs(conn, tables, counts):
         for key, count_key in (
                 ("analyticsOptIn", "analytics_opt_in_off"),
                 ("customCssEnabled", "custom_css_off"),
-                ("geolocationEnabled", "geolocation_off")):
+                ("geolocationEnabled", "geolocation_off"),
+                # RAN judge: opt-in auto web search, pixel-RAG
+                # screenshot reading and voice auto-speak/
+                # auto-send are consent/send switches too.
+                # webSearchEnabled is default-on opt-out, so
+                # it stays as the owner left it.
+                ("autoWebSearchEnabled", "auto_web_search_off"),
+                ("pixelRagEnabled", "pixel_rag_off"),
+                ("voiceAutoSpeak", "voice_auto_speak_off"),
+                ("voiceAutoSend", "voice_auto_send_off")):
             if blob.get(key) is True:
                 blob[key] = False
                 counts[count_key] = counts.get(count_key, 0) + 1
@@ -759,6 +768,10 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "analytics_opt_in_off": "analytics consent switched off",
         "custom_css_off": "custom CSS switched off",
         "geolocation_off": "location sharing switched off",
+        "auto_web_search_off": "automatic web search switched off",
+        "pixel_rag_off": "screenshot page reading switched off",
+        "voice_auto_speak_off": "voice auto-speak switched off",
+        "voice_auto_send_off": "voice auto-send switched off",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]

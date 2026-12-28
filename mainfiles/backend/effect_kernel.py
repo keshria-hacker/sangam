@@ -465,7 +465,14 @@ _BASH_DELETE_CORE = (
     r"|\bpromtool\s+tsdb\s+delete\b"
     r"|\bkafka-topics\b[^;&|]*--delete\b"
     r"|\brabbitmqctl\s+delete_\w+\b"
-    r"|\bpulsar-admin\s+topics\s+delete\b")
+    r"|\bpulsar-admin\s+topics\s+delete\b"
+    # RAN judge: helm/vercel/netlify/vultr/hcloud/gpg deletes
+    # destroy like helm uninstall / flyctl destroy.
+    r"|\bhelm\s+(?:delete|uninstall)\b"
+    r"|\bvercel\s+(?:remove|rm)\b"
+    r"|\bnetlify\s+sites:delete\b"
+    r"|\b(?:vultr-cli|hcloud)\b[^;&|]*\bdelete\b"
+    r"|\bgpg\s+--(?:delete-keys|delete-secret-keys)\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -824,7 +831,13 @@ _CODE_DELETE = re.compile(
     r"deactivateUser|delete_user|delete_namespaced_pod)\s*\("
     r"|\bprisma\.\w+\.(?:delete|create|update|upsert)\s*\("
     r"|\b[A-Z]\w*\.(?:destroy|create)\s*\(\s*\{"
-    r"|\bcache\.clear\s*\()",
+    r"|\bcache\.clear\s*\("
+    # RAN judge: file writes overwrite like rename/replace —
+    # write_text/write_bytes, fs write/append, open(...,'w').
+    r"|\.(?:write_text|write_bytes)\s*\("
+    r"|\bfs\.(?:writeFile|appendFile)(?:Sync)?\s*\("
+    r"|\bopen\s*\([^)]*,\s*['\"][wa][btx+]*['\"]\s*\)"
+    r"\s*\.\s*write\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -913,7 +926,9 @@ _CODE_SEND = re.compile(
     r"|\.send_transaction\s*\(|\.sign_transaction\s*\("
     r"|\.transact\s*\(|\bwallet\.send\s*\("
     r"|\bfabric\.Connection\b|\bansible_runner\.run\s*\("
-    r"|\.containers\.run\s*\(",
+    r"|\.containers\.run\s*\("
+    # RAN judge: a bare smtp handle sends like smtplib.
+    r"|\.sendmail\s*\(",
     re.IGNORECASE)
 
 
@@ -1188,6 +1203,40 @@ def classify_tool_effect(tool_name: Any,
     token_set: set[str] = set()
     for token in tokens:
         token_set.update(_token_stems(token))
+    # RAN judge: a noun view (renew_passport_status,
+    # deport_person_status) only reads — the two-token blocks
+    # below judged the act inside it and asked. Judge the view
+    # first; a strong leading verb (delete_history) still floors.
+    if tokens and tokens[-1] in {"history", "status", "settings",
+                                  "details", "overview", "summary",
+                                  "methods", "list", "runs",
+                                  "book", "schedule", "transfers",
+                                  "offers", "policy"} \
+            and tokens[0] not in {"delete", "remove", "cancel",
+                                  "clear", "make", "place",
+                                  "confirm", "change", "set",
+                                  "update", "reset"}:
+        return None
+    # RAN judge: fresh acts whose halves are ordinary alone —
+    # evacuation/demolition/repossession/impound/layoff destroy
+    # or end a thing, tipping/betting/gambling spend, resetting
+    # a branch / muting a chat / ending a stream ends a live
+    # thing, rescheduling/warranty/complaint/petition bind.
+    if token_set & {"evacuate", "demolish", "repossess",
+                    "impound", "layoff"} or \
+            {"lay", "off"} <= token_set or \
+            {"reset", "branch"} <= token_set or \
+            {"mute", "chat"} <= token_set or \
+            token_set & {"start", "end"} and "stream" in token_set:
+        return DELETE
+    if {"tip", "waiter"} <= token_set or \
+            token_set & {"bet", "gamble"} and \
+            token_set & {"money", "cash", "funds"} or \
+            {"reschedule", "flight"} <= token_set or \
+            {"warranty", "claim"} <= token_set or \
+            {"file", "complaint"} <= token_set or \
+            {"sign", "petition"} <= token_set:
+        return SPEND
     # ``post`` publishes only as a leading verb (post_to_twitter,
     # postMessage); a trailing noun (blog_post) is just a thing.
     if tokens and tokens[0] == "post" and not (
@@ -2769,6 +2818,10 @@ _PAIRED_REFUSALS = (
     (frozenset({"PATCH", "DELETE"}), re.compile(
         r"^/eval-suites/[^/]+$"),
      "edit or delete evaluation suites"),
+    # RAN judge: deleting a case removes the same record.
+    (frozenset({"DELETE"}), re.compile(
+        r"^/eval-suites/[^/]+/cases/[^/]+$"),
+     "delete evaluation cases"),
 )
 
 

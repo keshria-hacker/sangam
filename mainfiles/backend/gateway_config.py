@@ -109,7 +109,12 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     ep = re.sub(r"^(?:[-*+•·→]|\d+[.)])\s+"
                 r"(?=[\"'`*(\[]?https?://)", "", ep)
     ep = re.sub(r"^(?:your\s+gateway\s+is\s+"
+                # RAN judge: "API endpoint: …" / "Host: …"
+                # labels from setup docs; a real http(s)
+                # address must still follow, so a LAN host
+                # named host:8080 stays an address.
                 r"|(?:url|uri|address|base\s+url|server|ollama"
+                r"|api\s+endpoint|host"
                 r"|gateway(?:\s+address)?|server\s+address)\s*:\s*)"
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
     ep = re.sub(r"^(?:url|uri)\s*=\s*(?=[\"']?https?://)",

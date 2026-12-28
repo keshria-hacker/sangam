@@ -235,11 +235,13 @@ def _clean_reset_code(raw: str) -> str:
         # RAN-B: list lines, a bold chat label and a dash label
         # are the same paste shape; "!" is sentence wrapping
         # (the code alphabet has no "!").
-        text = re.sub(r"^(?:[-*+•·→]|\d+[.)])\s+", "", text)
+        # RAN judge: quote/arrow markers ("> code", "➜ code")
+        # and the hyphen label ("reset-code: …") are paste too.
+        text = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+", "", text)
         text = re.sub(r"^\*\*(.+?)\*\*\s*", r"\1 ", text,
                       flags=re.DOTALL)
         text = re.sub(
-            r"^(?:your\s+)?(?:password\s+)?reset\s+code\s*"
+            r"^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*"
             r"(?:is\s+|[:=]\s*|\s+-\s+)", "", text,
             flags=re.IGNORECASE)
         text = re.sub(r"^code\s*(?:[:=]\s*|\s+-\s+)", "", text,

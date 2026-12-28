@@ -122,7 +122,9 @@ def clean_folder_path_input(raw: Any) -> str:
     # env line ("FOLDER_PATH=…") copied from a note were "not
     # found" — only when a full path follows, so a relative name
     # is never widened.
-    for _shape in (r"^(?:[-*+•·→]|\d+[.)])\s+(.+)$",
+    # RAN judge: a quote marker ("> /path") is the same list
+    # shape; a full path must still follow.
+    for _shape in (r"^(?:[-*+•·→➜>]|\d+[.)])\s+(.+)$",
                    r"^your\s+(?:folder|directory|path)\s+is\s+(.+)$",
                    r"^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH"
                    r"\s*=\s*(.+)$"):
@@ -149,7 +151,9 @@ def clean_folder_path_input(raw: Any) -> str:
     # (path: /… / folder: C:\…) — only when a full path
     # follows, so a relative name is never widened.
     label = re.match(
-        r"^(?:path|folder|directory|dir)\s*[:=]\s*(.+)$",
+        # RAN judge: a "Location: /path" label copied from a
+        # file manager/note; a full path must still follow.
+        r"^(?:path|folder|directory|dir|location)\s*[:=]\s*(.+)$",
         text, re.IGNORECASE | re.DOTALL)
     if label:
         inner = label.group(1).strip()

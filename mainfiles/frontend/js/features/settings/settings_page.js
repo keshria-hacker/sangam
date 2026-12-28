@@ -467,8 +467,10 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'video call calling camera meeting zoom'],
     // RAI-B: "microphone/location/notification permission"
     // dead-ended; device permissions are not Sangam switches.
-    ['Device permissions', 'Microphone, camera, location and notification permission are your browser or device settings — there is no permission switch in Sangam. Voice recording is in Voice, and the honest guide is in Data overview.',
-      '[data-device-permission-guide]', 'device permission permissions microphone mic camera location notification notifications allow access browser'],
+    ['Device permissions', 'Microphone, camera, location, notification, storage and file permission are your browser or device settings — there is no permission switch in Sangam. Voice recording is in Voice, folders you choose to share are in Agents & safety, and the honest guide is in Data overview.',
+      // RAN judge: "storage permission" / "file permission"
+      // dead-ended beside the other device permissions.
+      '[data-device-permission-guide]', 'device permission permissions microphone mic camera location notification notifications allow access browser storage permission file permission'],
     // RAI judge: printer/autofill/password manager dead-ended;
     // honest guides like camera (device/browser settings).
     ['Printer', 'There is no printer switch in Sangam — printing uses your browser or device print dialog, and your printer itself is a device setting, in Data overview.',
@@ -485,7 +487,8 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'private mode temporary incognito no save guest'],
     // RAK-B: "battery" dead-ended; honest guide, no fake switch.
     ['Battery', 'There is no battery switch in Sangam — a local model uses this computer like any app, and your device battery settings own power saving. What Sangam tells you is in Telling you things; this guide is in Data overview.',
-      '[data-camera-guide]', 'battery power saving saver drain charge data saver'],
+      // RAN judge: "power saver" / "battery saver" dead-ended.
+      '[data-camera-guide]', 'battery power saving saver drain charge data saver power saver battery saver'],
     // RAN-B: "guest" dead-ended; there is no guest mode.
     ['Guest mode', 'There is no guest mode in Sangam — a chat that saves nothing is a temporary chat (the Temporary button in chat), and letting someone else use this computer safely means signing out in Profile & password. This guide is in Data overview.',
       '[data-camera-guide]', 'guest visitor anonymous without account someone else'],
@@ -517,6 +520,24 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'download folder where downloads go default browser open links'],
     ['Stickers & GIFs', 'There is no sticker or GIF switch in Sangam — you can attach a picture or GIF file with the attach button beside the message box. This guide is in Data overview.',
       '[data-camera-guide]', 'stickers gif sticker'],
+    // RAN judge: focus/reading/eye/cursor/transparency/
+    // ringtone/blocklist/dictionary words dead-ended; honest
+    // guides naming the device/browser owner or the real
+    // Sangam place, no fake switch.
+    ['Focus mode & reading mode', 'There is no focus mode or reading mode switch in Sangam — focus mode is your device setting, reading mode is your browser or device, and quiet hours in Telling you things hold non-urgent tellings. This guide is in Data overview.',
+      '[data-camera-guide]', 'focus mode reading mode concentration reader'],
+    ['Eye comfort & blue light', 'There is no eye comfort or blue light switch in Sangam — those are your device display settings. Sangam\u2019s own theme and colours are in Appearance; this guide is in Data overview.',
+      '[data-camera-guide]', 'eye comfort blue light night light eye strain'],
+    ['Cursor size & pointer size', 'There is no cursor size or pointer size switch in Sangam — pointer size and speed are your device accessibility settings. This guide is in Data overview.',
+      '[data-camera-guide]', 'cursor size pointer size mouse pointer bigger cursor'],
+    ['Transparency & blur', 'There is no transparency or blur switch in Sangam — background artwork choices are in Appearance, and window transparency is your device setting. This guide is in Data overview.',
+      '[data-camera-guide]', 'transparency transparent blur glass frosted'],
+    ['Ringtone & notification sound', 'There is no ringtone or notification sound switch in Sangam — sounds are your browser or device settings, and what Sangam tells you is in Telling you things. This guide is in Data overview.',
+      '[data-camera-guide]', 'ringtone notification sound alert sound message tone'],
+    ['Blocklist, allowlist & blocked sites', 'There is no blocklist, allowlist or blocked-sites switch for browsing in Sangam — blocked sites are your browser or device controls, and filters you set yourself are in Agents & safety. This guide is in Data overview.',
+      '[data-camera-guide]', 'blocklist allowlist blocked sites block site whitelist blacklist'],
+    ['Dictionary & spell check', 'There is no dictionary or spell check switch in Sangam — spell check and your personal dictionary are your browser or device keyboard settings. This guide is in Data overview.',
+      '[data-camera-guide]', 'dictionary spell check spelling autocorrect keyboard'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -537,7 +558,7 @@ const CUSTOM_CONTROLS = {
     ['Date & time format', 'There is no date format or 24 hour switch in Sangam — dates and times follow your device, and quiet hours use the Timezone here, in Telling you things.', '[data-telling-timezone]', 'date format 24 hour 12 hour clock format am pm military'],
     // RAI judge: bedtime/alarm/timer/celsius dead-ended beside
     // quiet hours and reminders; honest guides, no fake switch.
-    ['Bedtime, alarm & timer', 'There is no alarm or timer switch in Sangam — quiet hours hold tellings overnight here, and reminders are set by asking Sangam. Your device clock app owns alarms and timers.', '[data-telling-quiet-start]', 'bedtime alarm timer wake up clock reminder reminders pomodoro focus timer study timer'],
+    ['Bedtime, alarm & timer', 'There is no alarm, timer, stopwatch or world clock switch in Sangam — quiet hours hold tellings overnight here, and reminders are set by asking Sangam. Your device clock app owns alarms, timers, the stopwatch and world clock.', '[data-telling-quiet-start]', 'bedtime alarm timer wake up clock reminder reminders pomodoro focus timer study timer stopwatch world clock'],
     ['Temperature units (Celsius / Fahrenheit)', 'There is no temperature or distance unit switch in Sangam — weather and distance answers follow the words you ask with; ask for Celsius or Fahrenheit, kilometres or miles, in the message itself.', '[data-telling-timezone]', 'celsius fahrenheit temperature weather units degrees metric imperial kilometres kilometers miles distance'],
     ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence bedtime sleep sleep mode bedtime mode silent mode distraction free focus'],
   ],

@@ -543,12 +543,15 @@ def clean_username_paste(value: str) -> str:
     # Only the known label shapes come off.
     # RAN-B: list lines, a bold chat label and a dash label
     # ("username - beginner") are the same paste shape.
-    text = re.sub(r"^(?:[-*+•·→]|\d+[.)])\s+", "", text)
+    # RAN judge: a quote marker ("> beginner") is paste too.
+    text = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+", "", text)
     text = re.sub(r"^\*\*(.+?)\*\*\s*", r"\1 ", text,
                   flags=re.DOTALL)
     text = re.sub(
-        r"^(?:your\s+)?(?:username|user\s+name|user|login\s+id"
-        r"|login|account|handle)\s*"
+        # RAN judge: "My username is …" and an "ID: …" label
+        # copied from a note are the same known label shapes.
+        r"^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id"
+        r"|login|account|handle|id)\s*"
         r"(?:is\s+|[:=]\s*|\s+-\s+)", "", text, flags=re.IGNORECASE)
     pairs = {'"': '"', "'": "'", "`": "`",
              "\u201c": "\u201d", "\u2018": "\u2019",
@@ -575,7 +578,9 @@ def clean_username_paste(value: str) -> str:
     # shape (user@example.com) is left whole to refuse plainly.
     if text.startswith("@") and "@" not in text[1:]:
         text = text[1:]
-    return text.strip(".,;:!?")
+    # RAN judge: a bold whole name ("**beginner**") left a
+    # trailing space from the bold-label step above.
+    return text.strip(" .,;:!?")
 
 
 class AuthCredentialsIn(BaseModel):

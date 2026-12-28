@@ -125,14 +125,19 @@ def clean_pasted_api_key(raw: Any) -> str:
     # "env: NAME=key" setup line saved the wrapping too.
     # RAN-B: bullet/arrow list lines, a bold chat label
     # ("**API key:** …") and a dash label ("API key - …") too.
-    text = re.sub(r"^(?:[-*+•·→]|\d+[.)])\s+", "", text)
+    # RAN judge: a quote marker ("> key") is paste too.
+    text = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+", "", text)
     text = re.sub(r"^\*\*(.+?)\*\*\s*", r"\1 ", text,
                   flags=re.DOTALL)
     text = re.sub(r"^env\s*:\s*(?=[A-Za-z_][A-Za-z0-9_]*\s*=)",
                   "", text, flags=re.IGNORECASE)
     text = re.sub(
-        r"^(?:your\s+)?(?:api\s+key|secret\s+key|access\s+token"
-        r"|key|token|secret)\s*(?:is\s*:?\s+|[:=]\s*|\s+-\s+)",
+        # RAN judge: "My API key is …" and "Access key: …"
+        # are the same known label shapes; arbitrary sentences
+        # are still never mined.
+        r"^(?:(?:your|my)\s+)?(?:api\s+key|secret\s+key|access\s+key"
+        r"|access\s+token|key|token|secret)"
+        r"\s*(?:is\s*:?\s+|[:=]\s*|\s+-\s+)",
         "", text, flags=re.IGNORECASE)
     # RAK-B: the client line from setup docs
     # (client = OpenAI(api_key="…")) — extract only the known

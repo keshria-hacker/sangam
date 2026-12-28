@@ -373,6 +373,10 @@ def _parse_robots_groups(
         # RAI-C: User_agent / "User agent" key spellings
         # dropped the whole group.
         key = re.sub(r"[\s_]+", "-", key.strip().lower())
+        # RAN judge: CrawlDelay / UserAgent camel spellings
+        # dropped the delay / whole group.
+        key = {"crawldelay": "crawl-delay",
+               "useragent": "user-agent"}.get(key, key)
         value = value.strip()
         if key == "user-agent":
             # A User-agent line after rules starts a new group;

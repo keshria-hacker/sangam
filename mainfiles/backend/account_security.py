@@ -270,6 +270,12 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/ledgers/(egress|proof)(/|$)"),
     re.compile(r"^/privacy/chat-shares$"),
     re.compile(r"^/voice/egress$"),
+    # RAN judge: config-audit, archive-review and the
+    # abstention/improvement ledgers are the same audit/
+    # privacy record class; memory/audit stays pinned ordinary.
+    re.compile(r"^/config-audit$"),
+    re.compile(r"^/privacy/archive-review$"),
+    re.compile(r"^/ledgers/(abstention|improvement)(/|$)"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -855,6 +861,9 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/eval-depth/skill-gate$"),
     re.compile(r"^/artifacts/import-sheet$"),
     re.compile(r"^/media/[^/]+/rerun$"),
+    # RAN judge: deleting an eval case removes attestation
+    # material like deleting the suite; creating/reading stay.
+    re.compile(r"^/eval-suites/[^/]+/cases/[^/]+$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -1041,21 +1050,24 @@ def clean_pasted_code(code: str) -> str:
     normalised = unicodedata.normalize("NFKC", code or "")
     # RAN-B: "verification code: …", a dash label, a list line
     # and a sentence "!" are the same paste shape.
-    normalised = re.sub(r"^\s*(?:[-*+•·→]|\d+[.)])\s+",
+    # RAN judge: a quote marker ("> 123456") is paste too.
+    normalised = re.sub(r"^\s*(?:[-*+•·→➜>]|\d+[.)])\s+",
                         "", normalised)
     labelled = re.fullmatch(
+        # RAN judge: "PIN: …" / "Passcode: …" labels and a
+        # sentence comma glued on are paste shape too.
         r"\s*(?:your\s+)?(?:verification\s+code|code|otp"
-        r"|one[- ]time code)"
+        r"|one[- ]time code|pin|passcode)"
         r"\s*(?:is\s+|[:=]\s*|\s+-\s+)?(\d{3})[-. ]?(\d{3})"
-        r"[.!]?\s*",
+        r"[.!]?,?\s*",
         normalised, re.IGNORECASE)
     if labelled:
         return labelled.group(1) + labelled.group(2)
     grouped = re.fullmatch(
-        r"\s*(\d{3})[-. ](\d{3})[.!]?\s*", normalised)
+        r"\s*(\d{3})[-. ](\d{3})[.!]?,?\s*", normalised)
     if grouped:
         return grouped.group(1) + grouped.group(2)
-    bare = re.fullmatch(r"\s*(\d{6})[.!]?\s*", normalised)
+    bare = re.fullmatch(r"\s*(\d{6})[.!]?,?\s*", normalised)
     if bare:
         return bare.group(1)
     # RAH judge: invisible characters and (code)/[code] wrapping.
@@ -1065,7 +1077,9 @@ def clean_pasted_code(code: str) -> str:
         changed = False
         for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
                                ("`", "`"), ("\u201c", "\u201d"),
-                               ("(", ")"), ("[", "]"), ("{", "}")):
+                               ("(", ")"), ("[", "]"), ("{", "}"),
+                               # RAN judge: <123456> angle wrap.
+                               ("<", ">")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)]

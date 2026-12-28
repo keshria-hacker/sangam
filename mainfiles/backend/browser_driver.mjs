@@ -355,6 +355,12 @@ const TRACKER_HOST_SUFFIXES = [
   'ads.yahoo.com', 'analytics.yahoo.com', 'flurry.com',
   'kochava.com', 'applovin.com', 'vungle.com',
   'inmobi.com', 'mopub.com', 'bidswitch.net', 'media.net',
+  // RAN judge: more well-known tracker/analytics subresource
+  // hosts that still loaded.
+  'driftt.com', 'drift.com', 'crisp.chat', 'tawk.to',
+  'intercomcdn.com', 'zdassets.com', 'heapanalytics.com',
+  'analytics.pinterest.com', 'pinimg.com',
+  'dc.ads.linkedin.com', 'analytics.reddit.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

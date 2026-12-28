@@ -61,7 +61,7 @@ def _eager_files() -> list[Path]:
 def test_first_load_pin_unchanged():
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in _eager_files())
-    assert source_gz == 423_071, source_gz  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
+    assert source_gz == 423_061, source_gz  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
     assert source_gz <= 455_000             # budget unchanged
 
 

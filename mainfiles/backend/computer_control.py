@@ -477,6 +477,13 @@ _FLOOR_PHRASES = (
     ("delete", "euthanize pet"), ("publish", "vote now"),
     ("publish", "check in"), ("spend", "tip driver"),
     ("delete", "cancel ride"),
+    # RAN judge: fresh authority phrases in label spelling.
+    ("delete", "demolish building"),
+    ("delete", "evacuate building"),
+    ("spend", "return item"), ("publish", "sign petition"),
+    ("publish", "agree and continue"),
+    ("delete", "lay off"), ("spend", "reschedule flight"),
+    ("delete", "mute chat"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -822,7 +829,14 @@ _SHELL_APPS = frozenset({
     "supremo", "ammyyadmin", "litemanager",
     "remoteutilities", "dameware", "netsupport",
     "mspy", "flexispy", "refog", "webwatcher", "cocospy",
-    "spyzie", "ikeymonitor"})
+    "spyzie", "ikeymonitor",
+    # RAN judge: more remote-access and spyware hosts.
+    "screenconnect", "beyondtrust", "bomgar", "kaseya",
+    "ninjaone", "atera", "jumpdesktop", "remmina",
+    "vncconnect", "tigervnc", "x11vnc", "dwservice",
+    "meshcentral", "moonlight", "airdroid", "scrcpy",
+    "vysor", "spyrix", "hoverwatch", "kidsguard",
+    "famisafe", "keylogger"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.

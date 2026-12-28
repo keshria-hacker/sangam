@@ -485,7 +485,10 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
     # without its surrounding spaces.
     account_id = (account_id or "").strip() or None
     folder = (folder or "").strip() or None
-    category = (category or "").strip() or None
+    # RAN judge: category is Sangam's own enum (personal/…),
+    # so case/spaces read like life kind; folder stays exact
+    # because the mail server owns its spelling.
+    category = (category or "").strip().lower() or None
     stmt = select(EmailMessageRow).where(
         EmailMessageRow.user_id == user.id)
     if account_id:

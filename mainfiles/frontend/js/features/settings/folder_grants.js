@@ -84,11 +84,13 @@ export function cleanFolderPathInput(raw) {
   const fullish = (text) => looksLikeFullPath(text)
     || text.startsWith('$');
   for (const shape of [
-    /^(?:[-*+•·→]|\d+[.)])\s+(.+)$/s,
+    // RAN judge: mirror the server — quote marker and a
+    // "Location: /path" label; a full path must follow.
+    /^(?:[-*+•·→➜>]|\d+[.)])\s+(.+)$/s,
     /^your\s+(?:folder|directory|path)\s+is\s+(.+)$/is,
     /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
     /^cd\s+(.+)$/is,
-    /^(?:path|folder|directory|dir)\s*[:=]\s*(.+)$/is,
+    /^(?:path|folder|directory|dir|location)\s*[:=]\s*(.+)$/is,
   ]) {
     const match = path.match(shape);
     if (match) {
