@@ -280,6 +280,17 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     # stays ordinary.
     "chunkSize", "chunkOverlap", "chunkSeparator",
     "retrievalFullTextThreshold", "imageMaxWidth",
+    # RBA-A: profileBio is substituted into the account
+    # system prompt every turn (the accountSystemPrompt
+    # twin), defaultMode picks the spend mode for every
+    # new chat, chunkMode separator activates the
+    # chunkSeparator text, and a lowered
+    # pasteLargeTextThreshold turns ordinary pastes into
+    # file attachments sent to the model. A paired phone
+    # or PAT could flip all four in the blob.
+    # pasteLargeTextAsFile/displayName stay ordinary.
+    "profileBio", "defaultMode", "chunkMode",
+    "pasteLargeTextThreshold",
 })
 
 

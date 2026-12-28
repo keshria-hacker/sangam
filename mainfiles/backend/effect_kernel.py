@@ -1849,7 +1849,9 @@ def classify_tool_effect(tool_name: Any,
                                ["assign", "policy"],
                                # RAS-A: convert_policy is the
                                # act itself, not a policy view.
-                               ["convert", "policy"]):
+                               ["convert", "policy"],
+                               # RBA-A: reinsure_policy likewise.
+                               ["reinsure", "policy"]):
         # RAP judge: renew_policy / topup_balance are the
         # act itself, not a policy/balance view (a longer
         # renew_*_status name still reads, above).
@@ -3349,6 +3351,76 @@ def classify_tool_effect(tool_name: Any,
             {"fell", "tree"} <= token_set or \
             {"drain", "wetland"} <= token_set:
         return PUBLISH
+    # RBA-A: fresh authority/money/medical acts whose
+    # halves are ordinary alone ask every time; noun views
+    # (defendant_list/security_list) and chores stay reads.
+    if {"arraign", "defendant"} <= token_set or \
+            {"penalize", "company"} <= token_set or \
+            {"charter", "school"} <= token_set or \
+            {"deed", "property"} <= token_set or \
+            {"confirm", "member"} <= token_set or \
+            {"install", "pastor"} <= token_set or \
+            {"depose", "king"} <= token_set or \
+            {"succeed", "throne"} <= token_set or \
+            {"inherit", "estate"} <= token_set or \
+            {"bequeath", "estate"} <= token_set or \
+            {"contest", "will"} <= token_set or \
+            {"authenticate", "document"} <= token_set or \
+            {"seal", "document"} <= token_set or \
+            {"stamp", "document"} <= token_set or \
+            {"franchise", "business"} <= token_set or \
+            {"reinsure", "policy"} <= token_set or \
+            {"adjust", "claim"} <= token_set or \
+            {"divest", "fund"} <= token_set or \
+            {"hedge", "portfolio"} <= token_set or \
+            {"probate", "estate"} <= token_set or \
+            {"disclaim", "inheritance"} <= token_set or \
+            {"renounce", "citizenship"} <= token_set or \
+            {"declare", "bankruptcy"} <= token_set or \
+            {"consolidate", "debt"} <= token_set or \
+            {"sublet", "apartment"} <= token_set or \
+            {"permit", "building"} <= token_set or \
+            {"certify", "building"} <= token_set or \
+            {"license", "dog"} <= token_set or \
+            {"insure", "pet"} <= token_set or \
+            {"operate", "pet"} <= token_set or \
+            {"discipline", "employee"} <= token_set or \
+            {"reverse", "split"} <= token_set or \
+            {"cover", "short"} <= token_set or \
+            {"default", "bond"} <= token_set or \
+            {"underwrite", "bond"} <= token_set or \
+            {"syndicate", "loan"} <= token_set or \
+            {"originate", "loan"} <= token_set or \
+            {"insure", "loan"} <= token_set or \
+            {"collateralize", "loan"} <= token_set or \
+            {"securitize", "assets"} <= token_set or \
+            {"list", "security"} <= token_set or \
+            {"delist", "security"} <= token_set or \
+            {"register", "security"} <= token_set or \
+            {"offer", "security"} <= token_set or \
+            {"underwrite", "security"} <= token_set or \
+            {"waitlist", "student"} <= token_set or \
+            {"tenure", "faculty"} <= token_set or \
+            {"accredit", "program"} <= token_set or \
+            {"certify", "teacher"} <= token_set or \
+            {"license", "teacher"} <= token_set or \
+            {"immunize", "patient"} <= token_set or \
+            {"anesthetize", "patient"} <= token_set or \
+            {"deliver", "baby"} <= token_set or \
+            {"fingerprint", "suspect"} <= token_set or \
+            {"interrogate", "suspect"} <= token_set or \
+            {"try", "defendant"} <= token_set or \
+            {"parole", "convict"} <= token_set or \
+            {"forfeit", "bail"} <= token_set or \
+            {"serve", "warrant"} <= token_set or \
+            {"search", "house"} <= token_set or \
+            {"boot", "car"} <= token_set or \
+            {"clamp", "car"} <= token_set or \
+            {"ticket", "driver"} <= token_set or \
+            {"issue", "license"} <= token_set or \
+            {"certify", "driver"} <= token_set or \
+            {"license", "marriage"} <= token_set:
+        return PUBLISH
     # RAY-A: fresh authority/medical/money/infra acts whose
     # halves are ordinary alone ask every time; noun views
     # (voter_list/bank_list) and chores stay reads.
@@ -3711,7 +3783,13 @@ def classify_tool_effect(tool_name: Any,
         "money", "judge", "bank",
         # RAZ-A: the fresh joined objects.
         "officer", "factory", "ballot", "war", "peace",
-        "wetland", "market", "zone", "professor", "tree"}
+        "wetland", "market", "zone", "professor", "tree",
+        # RBA-A: the fresh joined objects.
+        "defendant", "pastor", "estate", "fund",
+        "portfolio", "citizenship", "bankruptcy",
+        "apartment", "dog", "split", "short",
+        "security", "faculty", "program", "teacher",
+        "baby"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -3888,7 +3966,14 @@ def classify_tool_effect(tool_name: Any,
                    "reinstate", "unionize", "litigate",
                    "boot", "matriculate", "tenure",
                    "disinherit", "count", "recount",
-                   "curfew", "lockdown", "fell")),
+                   "curfew", "lockdown", "fell",
+                   # RBA-A: fresh joined verbs.
+                   "penalize", "deed", "confirm", "succeed",
+                   "inherit", "bequeath", "stamp", "franchise",
+                   "adjust", "divest", "probate", "disclaim",
+                   "renounce", "permit", "cover", "originate",
+                   "collateralize", "anesthetize", "fingerprint",
+                   "interrogate", "try", "ticket")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
