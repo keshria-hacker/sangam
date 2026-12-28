@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 423_234, source_gz  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
+    assert source_gz == 422_588, source_gz  # RAN-F re-pin (budget 455,000, headroom 32,412 B)
     assert source_gz <= 455_000

@@ -140,5 +140,5 @@ def test_first_load_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 423_234, total  # RAM judge re-pin (budget 455,000, headroom 31,766 B)
+    assert total == 422_588, total  # RAN-F re-pin (budget 455,000, headroom 32,412 B)
     assert total <= 455_000
