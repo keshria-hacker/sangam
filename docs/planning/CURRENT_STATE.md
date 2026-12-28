@@ -174,6 +174,29 @@ First-load 419,958 -> 420,591/455,000 B gz (34,409
 headroom), pins + AGENTS re-pinned truthfully, budget
 unchanged. Rejects in test docstring. Gate not passed,
 not perfect; Windows/live/phone/laptop/CI owed.
+Updated 2026-12-28 (Round AZ lane F, local `raz/f`,
+base development `560c9320e`; no file/push/merge):
+tweaks-panel coarse 44px floor (select 38, checkbox row
+text-height), custom unchecked checkbox boundary
+border-strong 1.57-2.10:1 -> border-control >=3:1,
+pressed Speak + selected poster layer row inset line
+(colour-only before), settings guides backlog/semester/
+counselling/merit, bijli/pani/cyber-crime/consumer,
+mehndi/makeup/banquet/recipe, widow-pension/ladli/
+trademark/udyam (no filing/booking/paying/live data),
+field-stack/setting-row/advanced-section/search-overlay/
+project-plan/sg-skeleton/sg-empty + utilities deferred
+to lazy sheet (sg-panel/sg-card/home/composer guards
+eager, skeleton pulse keyframes stay for home rows).
+Failing-first test_raz_f 5 failed/1 passed, then lane +
+neighbours 74 passed isolated, scratch
+`/dev/shm/sangam-raz-f` (test_rav_f dialog-menu failure
+pre-existing on base, profile-popup-item eager).
+First-load 419,958 -> 419,490/455,000 B gz (35,510
+headroom), pins + AGENTS re-pinned truthfully, budget
+unchanged. Rejects in test docstring. Gate not passed,
+not perfect; Windows/live/phone/laptop/CI proof owed.
+
 Updated 2026-12-28 (Round AY judge, local `ray/judge`,
 seam `fb6c1afeb`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_ray_judge 10
