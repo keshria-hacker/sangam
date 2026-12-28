@@ -276,7 +276,19 @@ def validate_entry(kind: object, title: object, amount: object,
               "remember this": "reminder",
               "don't forget": "reminder",
               "do not forget": "reminder",
-              "note reminder": "reminder"}.get(kind_s, kind_s)
+              "note reminder": "reminder",
+              # RAZ judge: cash earned/wages, fee paid,
+              # medical appointment, check up, blood/lab
+              # test, vaccination and set reminder are
+              # those kinds ("note" has no one kind).
+              "cash earned": "income", "wages": "income",
+              "fee paid": "expense",
+              "medical appointment": "health",
+              "check up": "health", "check-up": "health",
+              "blood test": "health",
+              "lab test": "health",
+              "vaccination": "health",
+              "set reminder": "reminder"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):

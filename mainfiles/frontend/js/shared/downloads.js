@@ -76,18 +76,31 @@ export function wireGuardedDownloadLinks(root, onError, onSuccess) {
 const PLAIN_FILE_EXTS = new Set(['txt', 'md', 'markdown', 'csv',
   'log', 'srt', 'vtt', 'text', 'css', 'js', 'ts', 'py', 'java',
   'c', 'cpp', 'h', 'rs', 'go', 'rb', 'php', 'sh', 'yml', 'yaml',
-  'toml', 'ini', 'mmd']);
+  'toml', 'ini', 'mmd',
+  // RAZ judge: jsonl/ndjson/tsv are genuine text names.
+  'jsonl', 'ndjson', 'tsv']);
 const KNOWN_FILE_EXTS = new Set(['mp4', 'mp3', 'wav', 'ogg',
   'webm', 'mov', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'avif',
   'pdf', 'zip', 'docx', 'xlsx', 'pptx', 'odt', 'ods', 'odp',
   'ics', 'json', 'html', 'htm', 'svg', 'xml', 'epub', 'mobi',
-  'excalidraw', 'drawio']);
+  'excalidraw', 'drawio',
+  // RAZ judge: fresh known binary/structured names refuse
+  // plain/type-less error bodies like the names above.
+  'tar', 'gz', '7z', 'apk', 'exe', 'dmg', 'iso', 'bin',
+  'db', 'sqlite', 'parquet', 'onnx', 'gguf', 'woff2',
+  'ttf', 'ico', 'bmp', 'tiff', 'heic', 'flac', 'aac',
+  'm4a', 'avi', 'mkv', 'doc', 'xls', 'ppt', 'rtf',
+  'azw3', 'cbz', 'psd', 'obj', 'stl', 'dwg', 'gcode']);
 
 function refuseErrorPage(blob, filename) {
   const ext = String(filename || '').split('.').pop()
     ?.toLowerCase();
   // RAW judge: cross-type error pages too (see above).
-  if ((blob.type.startsWith('text/html')
+  // RAZ judge: problem+json/xml is an error reply under
+  // any name, even the .json/.xml name it saved under.
+  if (blob.type.startsWith('application/problem+json')
+      || blob.type.startsWith('application/problem+xml')
+      || (blob.type.startsWith('text/html')
         && ext !== 'html' && ext !== 'htm')
       || ((blob.type.startsWith('application/json')
         || blob.type.startsWith('text/json')

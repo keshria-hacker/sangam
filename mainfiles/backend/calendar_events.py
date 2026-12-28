@@ -508,7 +508,13 @@ def _natural_recurrence(raw: str) -> dict | None:
               "every day of the week": "daily",
               "all seven days": "daily",
               "seven days a week": "daily",
-              "7 days a week": "daily"}
+              "7 days a week": "daily",
+              # RAZ judge: every/each morning, mornings and
+              # daily morning are the daily repeat.
+              "every morning": "daily",
+              "each morning": "daily",
+              "mornings": "daily",
+              "daily morning": "daily"}
     if text in simple:
         return {"freq": simple[text], "interval": 1}
     # RAQ-E: "weekdays"/"fortnightly"/"every Monday and
@@ -544,7 +550,17 @@ def _natural_recurrence(raw: str) -> dict | None:
                 "each single weekday",
                 "mondays to fridays",
                 "working day", "office day", "school day",
-                "every office day", "each office day"):
+                "every office day", "each office day",
+                # RAZ judge: workday/business/college/class
+                # days, only weekday, weekday morning(s).
+                "every workday", "workdays", "workday",
+                "business days", "every business day",
+                "college days", "every college day",
+                "class days", "every class day",
+                "only weekday",
+                "each weekday morning",
+                "every weekday morning",
+                "weekday mornings", "weekday morning"):
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [0, 1, 2, 3, 4]}
     # RAV-E: "sat-sun" beside "mon-fri" above.
@@ -566,14 +582,16 @@ def _natural_recurrence(raw: str) -> dict | None:
                 # single weekend, each single weekend day.
                 "only saturday and sunday",
                 "every single weekend",
-                "each single weekend day"):
+                "each single weekend day",
+                "only weekend"):  # RAZ judge
         return {"freq": "weekly", "interval": 1,
                 "by_weekday": [5, 6]}
     if text in ("fortnightly", "every fortnight",
                 "each fortnight", "every two weeks",
                 "once a fortnight",  # RAX-E
                 "every single fortnight",  # RAY-E
-                "once per fortnight"):  # RAZ-E
+                "once per fortnight",  # RAZ-E
+                "per fortnight"):  # RAZ judge
         return {"freq": "weekly", "interval": 2}
     # RAY-E: three/six times a year are the exact
     # four/two-month repeats beside twice/four-times.

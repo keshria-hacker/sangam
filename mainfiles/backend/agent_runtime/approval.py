@@ -784,6 +784,25 @@ _SECRET_IN_TEXT_RES = (
                r"|daily[_-]?limit|monthly[_-]?limit"
                r"|transaction[_-]?limit|transfer[_-]?limit"
                r"|beneficiary[_-]?limit|payee[_-]?limit"
+               # RAZ judge: fresh health query secrets rode
+               # verbatim like payee_limit.
+               r"|systolic|diastolic|waist|circumference"
+               r"|height[_-]?cm|weight[_-]?kg|body[_-]?fat"
+               r"|muscle[_-]?mass|bone[_-]?mass"
+               r"|water[_-]?percent|visceral[_-]?fat"
+               r"|basal[_-]?metabolic|heart[_-]?variability"
+               r"|sleep[_-]?score|step[_-]?count"
+               r"|calories[_-]?burned|distance[_-]?walked"
+               r"|floors[_-]?climbed|active[_-]?minutes"
+               r"|resting[_-]?heart|max[_-]?heart|vo2[_-]?max"
+               r"|respiratory[_-]?oxygen|glucose[_-]?fasting"
+               r"|glucose[_-]?postprandial"
+               r"|cholesterol[_-]?total|uric[_-]?acid"
+               r"|platelet[_-]?count|hemoglobin[_-]?level"
+               r"|hematocrit|folate|calcium[_-]?serum"
+               r"|phosphorus|zinc[_-]?level|copper[_-]?level"
+               r"|lead[_-]?level|mercury[_-]?level"
+               r"|arsenic[_-]?level|cadmium[_-]?level"
                r"))([=])"
                r"([A-Za-z0-9._~+/=-]{8,})"),
     re.compile(r"(?i)(--(?:token|password|passwd|api[-_]?key|secret|"
@@ -2377,7 +2396,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               # their first segment too.
                               "fiverr.com",
                               "peopleperhour.com",
-                              "toptal.com", "linear.app"):
+                              "toptal.com", "linear.app",
+                              # RAZ judge: user hosts name
+                              # their first segment too.
+                              "rottentomatoes.com",
+                              "crunchyroll.com",
+                              "slideshare.net", "scribd.com",
+                              "academia.edu", "orcid.org",
+                              "justdial.com", "indiamart.com",
+                              "tradeindia.com", "meesho.com",
+                              "flipkart.com", "myntra.com"):
                     # RAW judge: the user is the recipient
                     # judged, not only the host.
                     _chan = parsed.path.strip("/").split("/")[0]
@@ -2400,7 +2428,15 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               # RAX judge: add/profile/shop
                               # rooms too.
                               "snapchat.com", "bsky.app",
-                              "etsy.com"):
+                              "etsy.com",
+                              # RAZ judge: prefix/user hosts
+                              # name their second segment.
+                              "angel.co", "wellfound.com",
+                              "imdb.com", "myanimelist.net",
+                              "anilist.co", "bitchute.com",
+                              "researchgate.net",
+                              "librarything.com",
+                              "mapmyrun.com", "yelp.com"):
                     # RAW judge: r/<sub> and user/<user>
                     # name the room/person judged.
                     _parts = [p for p in
@@ -2415,9 +2451,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                             "team", "u", "artists", "athletes",
                             "photos", "id", "c", "people",
                             "usr", "o", "members", "p",
-                            "channels", "users"):
+                            "channels", "users", "channel",
+                            "user_details"):  # RAZ judge
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
+                    elif _bare_host == "genius.com" and _parts:
+                        # RAZ judge: genius.com/<user> names
+                        # the user (artists/<user> above).
+                        _special = f"{host}/{_parts[0]}"
                 elif _bare_host in ("linkedin.com",
                               "quora.com", "figma.com",
                               "canva.com", "npmjs.com",

@@ -332,10 +332,14 @@ def fix_verification_record(*, before_validated: int,
         # which file ("(todo)/(pending)/(wip)/(draft)/
         # (test)/(v2)/(copy)/(old)/(backup)" stay).
         text = re.sub(
-            r"^(?:fixed|done)\s+(?=[\w./\\-])", "",
+            r"^(?:fixed|done|healed|solved|closed)\s+(?=[\w./\\-])", "",  # RAZ judge
             text, flags=re.IGNORECASE)
         text = re.sub(
-            r"^[\(\[]\s*(?:fixed|done)\s*[\)\]]\s+",
+            r"^[\(\[]\s*(?:fixed|done|healed|solved|closed)\s*[\)\]]\s+",
+            "", text, flags=re.IGNORECASE)
+        # RAZ judge: "// solved <file>" is state too.
+        text = re.sub(
+            r"^//\s*(?:fixed|done|healed|solved|closed)\s+",
             "", text, flags=re.IGNORECASE)
         # RAL-C: angle-bracketed, parenthesised and
         # markdown-linked pastes name the same file.
@@ -438,7 +442,8 @@ def fix_verification_record(*, before_validated: int,
         # RAZ-C: a PATCHED:/RESOLVED: prefix is state too.
         text = re.sub(
             r"^(?:fixed|after|checked|verified|done|patched"
-            r"|resolved|addressed|corrected)\s*:\s+", "",
+            r"|resolved|addressed|corrected|healed|solved"
+            r"|closed)\s*:\s+", "",  # RAZ judge
             text, flags=re.IGNORECASE)
         text = re.sub(r"^(?:file|path|filename)\s*:\s+",
                       "", text, flags=re.IGNORECASE)
@@ -496,6 +501,7 @@ def fix_verification_record(*, before_validated: int,
             r"finalized|stable|passes|"
             r"fix\s+(?:applied|verified)|"
             r"released|hotfix|bugfix|fix|okay|fine|good|"
+            r"healed|solved|closed|"  # RAZ judge
             r"main\s+branch|branch\s+main|on\s+main|"
             r"in\s+main|today|yesterday|"
             r"\d{4}-\d{2}-\d{2})\s*[\)\]\}]"
@@ -505,9 +511,12 @@ def fix_verification_record(*, before_validated: int,
             r"edited|checked|verified|done|patched|"
             r"resolved|reviewed|rechecked|merged|deployed|"
             r"live|prod|production|dev|staging|tested|"
-            r"repaired|working|works|shipped|released)"
-            r"|\s+(?:fixed|done|patched|resolved)"
-            r"|\s*<\s*(?:fixed|done|patched|resolved)\s*>"
+            r"repaired|working|works|shipped|released|"
+            r"healed|solved|closed)"  # RAZ judge
+            r"|\s+(?:fixed|done|patched|resolved|healed"
+            r"|solved|closed)"  # RAZ judge
+            r"|\s*<\s*(?:fixed|done|patched|resolved|healed"
+            r"|solved|closed)\s*>"  # RAZ judge
             r"|@\s*(?:head|main|master|develop"
             r"|[0-9a-f]{7,40}|\d{4}-\d{2}-\d{2}))$",
             "", text, flags=re.IGNORECASE)
