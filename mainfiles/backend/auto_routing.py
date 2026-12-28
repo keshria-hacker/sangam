@@ -190,7 +190,17 @@ LOCAL_PROVIDERS = frozenset({
     "openwebui-local", "tabby-local",
     # RAR judge: tabbyapi/trtllm -local spellings are
     # known-free too (framework names stay unknown).
-    "tabbyapi-local", "trtllm-local"})
+    "tabbyapi-local", "trtllm-local",
+    # RAS-A: the same local engines/models/media/speech
+    # tools in their -local spellings are known-free
+    # too. A cloud twin (dia-cloud) is not known-free.
+    "librechat-local", "open-webui-local",
+    "swarmui-local", "kohya-local",
+    "onnxruntime-local", "dia-local", "orpheus-local",
+    "canary-local", "speechbrain-local",
+    "funasr-local", "sensevoice-local",
+    "qwen-image-local", "hunyuan-video-local",
+    "wan-video-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1136,7 +1146,18 @@ def _needs_from_request(
                                          "form",
                                          # RAR judge: deck
                                          # parts likewise.
-                                         "deck")
+                                         "deck",
+                                         # RAS-A: calendar/
+                                         # identity/medical/
+                                         # school document
+                                         # parts likewise.
+                                         "calendar",
+                                         "prescription",
+                                         "resume",
+                                         "certificate",
+                                         "marksheet",
+                                         "passport",
+                                         "aadhaar")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
@@ -1187,7 +1208,17 @@ def _needs_from_request(
                                          "thumbnail", "avatar",
                                          "banner", "poster",
                                          "flyer", "brochure",
-                                         "infographic")
+                                         "infographic",
+                                         # RAS-A: flowchart/
+                                         # mindmap/scanner/
+                                         # medical-imaging
+                                         # parts need image
+                                         # input too.
+                                         "flowchart",
+                                         "mindmap",
+                                         "scanner", "xray",
+                                         "mri", "ultrasound",
+                                         "ecg")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)

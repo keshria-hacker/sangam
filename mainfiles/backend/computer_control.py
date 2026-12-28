@@ -911,6 +911,87 @@ _FLOOR_PHRASES = (
     ("publish", "file insurance claim"),
     ("publish", "consult doctor"),
     ("publish", "issue fitness certificate"),
+    # RAS-A: fresh authority phrases in label spelling
+    # (the dynamic/browser floor).
+    ("publish", "port mobile number"),
+    ("publish", "disconnect electricity"),
+    ("publish", "apply home loan"),
+    ("publish", "update nominee"),
+    ("publish", "unfreeze account"),
+    ("publish", "hotlist card"),
+    ("publish", "issue chequebook"),
+    ("publish", "convert to emi"),
+    ("publish", "enroll autopay"),
+    ("publish", "cancel autopay"),
+    ("publish", "initiate neft"),
+    ("publish", "initiate rtgs"),
+    ("publish", "initiate imps"),
+    ("publish", "writeoff loan"),
+    ("publish", "restructure loan"),
+    ("publish", "gift deed"),
+    ("publish", "release mortgage"),
+    ("publish", "activate esim"),
+    ("publish", "change tariff plan"),
+    ("publish", "disconnect broadband"),
+    ("publish", "apply new connection"),
+    ("publish", "surrender connection"),
+    ("publish", "increase load"),
+    ("publish", "change meter"),
+    ("publish", "apply driving licence"),
+    ("publish", "apply birth certificate"),
+    ("publish", "apply passport renewal"),
+    ("publish", "apply income certificate"),
+    ("publish", "apply caste certificate"),
+    ("publish", "register shop"),
+    ("publish", "register society"),
+    ("publish", "dissolve society"),
+    ("publish", "register trust"),
+    ("publish", "register partnership"),
+    ("publish", "add director"),
+    ("publish", "open demat"),
+    ("publish", "pledge securities"),
+    ("publish", "add rider"),
+    ("publish", "convert policy"),
+    ("publish", "refer patient"),
+    ("publish", "schedule dialysis"),
+    ("publish", "admit student"),
+    ("publish", "promote student"),
+    ("publish", "award scholarship"),
+    ("publish", "disburse scholarship"),
+    ("publish", "collect fees"),
+    ("publish", "allot hostel"),
+    ("publish", "vacate hostel"),
+    ("publish", "file suit"),
+    ("publish", "serve summons"),
+    ("publish", "cancel bail"),
+    ("publish", "issue warrant"),
+    ("publish", "pronounce judgment"),
+    ("publish", "register fir"),
+    ("publish", "deport person"),
+    ("publish", "vest options"),
+    ("publish", "clawback bonus"),
+    ("publish", "cordon node"),
+    ("publish", "create namespace"),
+    ("publish", "create access key"),
+    ("publish", "encrypt volume"),
+    ("publish", "resize disk"),
+    ("publish", "unstake tokens"),
+    ("publish", "claim airdrop"),
+    ("publish", "bridge tokens"),
+    ("publish", "list nft"),
+    ("publish", "create multisig"),
+    ("publish", "add signer"),
+    ("publish", "verify seller"),
+    ("publish", "hold payout"),
+    ("publish", "release payout"),
+    ("publish", "copyright strike"),
+    ("publish", "private video"),
+    ("publish", "unlist video"),
+    ("publish", "schedule premiere"),
+    ("publish", "start livestream"),
+    ("publish", "end livestream"),
+    ("publish", "verify account"),
+    ("publish", "memorialize account"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -1369,7 +1450,10 @@ _SHELL_APPS = frozenset({
     "mikrotik", "netgear", "tplink", "dlink", "synology",
     "qnap", "truenas", "unraid", "parallels", "kubernetes",
     "lens", "k9s", "terraform", "pulumi", "ansible",
-    "chef", "puppet", "saltstack"})
+    "chef", "puppet", "saltstack",
+    # RAS-A: deploy consoles hand over infrastructure
+    # like the dashboard spellings above.
+    "netlify", "vercel", "heroku", "render"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -1439,7 +1523,9 @@ _PAYMENT_APPS = frozenset({
     "oraclehcm",
     # RAR judge: Indian/global bank, broker, payment and
     # identity apps are banking windows like the apps above.
-    "idfcfirst", "5paisa", "motilaloswal", "sharekhan", "iiflsecurities", "edelweiss", "ccavenue", "billdesk", "juspay", "freecharge", "uidai", "digilocker", "standardchartered", "societegenerale", "mizuho", "mufg", "ocbc", "uob", "maybank", "cimb", "anz", "westpac", "scotiabank", "desjardins", "plus500", "cmcmarkets", "swissquote", "traderepublic", "bbva", "rabobank", "abnamro", "nordea", "swedbank", "unicredit", "intesa", "intesasanpaolo"})
+    "idfcfirst", "5paisa", "motilaloswal", "sharekhan", "iiflsecurities", "edelweiss", "ccavenue", "billdesk", "juspay", "freecharge", "uidai", "digilocker", "standardchartered", "societegenerale", "mizuho", "mufg", "ocbc", "uob", "maybank", "cimb", "anz", "westpac", "scotiabank", "desjardins", "plus500", "cmcmarkets", "swissquote", "traderepublic", "bbva", "rabobank", "abnamro", "nordea", "swedbank", "unicredit", "intesa", "intesasanpaolo",
+    # RAS-A: bank apps are banking windows like the above.
+    "fifththird", "bmo"})
 
 
 def detect_refusal(action: str, args: dict | None,
@@ -1604,7 +1690,15 @@ def detect_refusal(action: str, args: dict | None,
                 "pulumi", "ansible", "saltstack",
                 # RAR judge: already-open windows for the
                 # fresh refusal families (distinctive names).
-                "idfcfirst", "5paisa", "motilaloswal", "sharekhan", "iiflsecurities", "edelweiss", "ccavenue", "billdesk", "juspay", "freecharge", "uidai", "digilocker", "standardchartered", "societegenerale", "mizuho", "mufg", "ocbc", "uob", "maybank", "cimb", "anz", "westpac", "scotiabank", "desjardins", "plus500", "cmcmarkets", "swissquote", "traderepublic", "bbva", "rabobank", "abnamro", "nordea", "swedbank", "unicredit", "intesasanpaolo")):
+                "idfcfirst", "5paisa", "motilaloswal", "sharekhan", "iiflsecurities", "edelweiss", "ccavenue", "billdesk", "juspay", "freecharge", "uidai", "digilocker", "standardchartered", "societegenerale", "mizuho", "mufg", "ocbc", "uob", "maybank", "cimb", "anz", "westpac", "scotiabank", "desjardins", "plus500", "cmcmarkets", "swissquote", "traderepublic", "bbva", "rabobank", "abnamro", "nordea", "swedbank", "unicredit", "intesasanpaolo",
+                # RAS-A: already-open windows for the fresh
+                # refusal families (distinctive names only;
+                # Monzo/Wise/Render/Railway are ordinary
+                # words in a title).
+                "zerodha", "groww", "okx", "auth0",
+                "onelogin", "pingidentity", "digitalocean",
+                "linode", "vultr", "adp", "deel", "netlify",
+                "vercel", "heroku", "fifththird", "bmo")):
         return ("Sangam will not control banking, payment, "
                 "password or remote-access windows. Do that "
                 "yourself.")

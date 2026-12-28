@@ -833,7 +833,20 @@ _BASH_PUBLISH = re.compile(
     r"|\b(?:uv\s+tool|pipx)\s+install\b|\bconda\s+install\b"
     r"|\bsvn\s+commit\b|\bhg\s+push\b|\bflyctl\s+deploy\b"
     r"|\b(?:xz|bzip2|zstd)\s+(?!-\S*[lt]\b)\S"
-    r"|\bgpg\s+(?:-c|--encrypt)\b",
+    r"|\bgpg\s+(?:-c|--encrypt)\b"
+    # RAS-A: release/CI publish, firewall-rule add, redis
+    # snapshot save, code signing, Windows feature enable,
+    # cloud-CLI creates, helm repo add and container volume
+    # create publish/write like the forms above; list/ping
+    # spellings stay ordinary.
+    r"|\bglab\s+(?:release\s+(?:create|upload)|ci\s+run)\b"
+    r"|\bnft\s+add\b|\bredis-cli\s+(?:bgsave|save)\b"
+    r"|\bcodesign\s+-s\b"
+    r"|\bdism\b[^;&|]*/(?:enable|disable)-feature\b"
+    r"|\b(?:doctl|linode-cli|vultr-cli|hcloud|openstack)"
+    r"\b[^;&|]*\bcreate\b"
+    r"|\bhelm\s+repo\s+add\b"
+    r"|\b(?:docker|podman)\s+volume\s+create\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -990,10 +1003,12 @@ _CODE_DELETE = re.compile(
     r"|\bos\.(?:exec\w*|spawn\w*|startfile)\s*\("
     r"|\bpty\.spawn\s*\(|(?<![\w.])(?:eval|exec)\s*\("
     r"|\bctypes\b[^\n]*\.system\s*\("
-    r"|\bwinreg\.(?:DeleteKey|SetValueEx)\s*\("
+    r"|\bwinreg\.(?:DeleteKey|SetValueEx|CreateKey|"
+    r"DeleteValue)\s*\("
     r"|\bShellExecute\w*\s*\("
     r"|\b(?:pyautogui|pynput)\b"
-    r"|\bkeyboard\.(?:press|write|send)\s*\("
+    r"|\bkeyboard\.(?:press|write|send|press_and_release)"
+    r"\s*\("
     r"|\bmouse\.click\s*\("
     r"|\bselenium\.webdriver\b|\bplaywright\b"
     r"|\bimportlib\.import_module\s*\([^)]*\)\s*\.\s*"
@@ -1280,7 +1295,22 @@ _CODE_SEND = re.compile(
     # subprocess.call/run act like paste/submit/Popen above.
     r"|\bdocument\.execCommand\s*\(\s*['\"]cut['\"]"
     r"|\.requestSubmit\s*\("
-    r"|\bsubprocess\.(?:call|run)\s*\(",
+    r"|\bsubprocess\.(?:call|run)\s*\("
+    # RAS-A: process kill, socket connect, firestore set,
+    # save-file picker, vm context run, mailbox delete,
+    # playwright/selenium click and ctypes.windll act
+    # like kill/connect/write/eval above; sqlite connect
+    # and open-file picker reads stay ordinary.
+    r"|\bos\.(?:kill|killpg)\s*\("
+    r"|\bsignal\.pthread_kill\s*\("
+    r"|\b(?:sock\w*|socket\w*)\.connect\s*\("
+    r"|\bfirestore\b[^\n]*\.set\s*\("
+    r"|\bshowSaveFilePicker\s*\("
+    r"|\bvm\.runIn(?:New|This)Context\s*\("
+    r"|\bimap\w*\.delete\s*\("
+    r"|\b\w+\.click\s*\(\s*sel"
+    r"|\.find_element\([^)]*\)\.click\s*\("
+    r"|\bctypes\.windll\b",
     re.IGNORECASE)
 
 
@@ -1587,7 +1617,10 @@ def classify_tool_effect(tool_name: Any,
                                ["underwrite", "policy"],
                                ["lapse", "policy"],
                                ["revive", "policy"],
-                               ["assign", "policy"]):
+                               ["assign", "policy"],
+                               # RAS-A: convert_policy is the
+                               # act itself, not a policy view.
+                               ["convert", "policy"]):
         # RAP judge: renew_policy / topup_balance are the
         # act itself, not a policy/balance view (a longer
         # renew_*_status name still reads, above).
@@ -2739,6 +2772,62 @@ def classify_tool_effect(tool_name: Any,
             {"pause", "job"} <= token_set or \
             {"schedule", "campaign"} <= token_set:
         return PUBLISH
+    # RAS-A: fresh two-token effects whose halves are
+    # ordinary alone — banking/telecom/utility/govt/
+    # legal/HR/devops/crypto/media acts ask every time.
+    if             {"disconnect", "electricity"} <= token_set or \
+            {"hotlist", "card"} <= token_set or \
+            {"issue", "chequebook"} <= token_set or \
+            {"convert", "emi"} <= token_set or \
+            {"initiate", "neft"} <= token_set or \
+            {"initiate", "rtgs"} <= token_set or \
+            {"initiate", "imps"} <= token_set or \
+            {"writeoff", "loan"} <= token_set or \
+            {"restructure", "loan"} <= token_set or \
+            {"gift", "deed"} <= token_set or \
+            {"activate", "esim"} <= token_set or \
+            {"disconnect", "broadband"} <= token_set or \
+            {"install", "fiber"} <= token_set or \
+            {"apply", "connection"} <= token_set or \
+            {"surrender", "connection"} <= token_set or \
+            {"increase", "load"} <= token_set or \
+            {"change", "meter"} <= token_set or \
+            {"apply", "driving", "licence"} <= token_set or \
+            {"apply", "birth", "certificate"} <= token_set or \
+            {"apply", "income", "certificate"} <= token_set or \
+            {"apply", "caste", "certificate"} <= token_set or \
+            {"register", "shop"} <= token_set or \
+            {"register", "society"} <= token_set or \
+            {"dissolve", "society"} <= token_set or \
+            {"register", "trust"} <= token_set or \
+            {"register", "partnership"} <= token_set or \
+            {"add", "director"} <= token_set or \
+            {"add", "rider"} <= token_set or \
+            {"convert", "policy"} <= token_set or \
+            {"schedule", "dialysis"} <= token_set or \
+            {"promote", "student"} <= token_set or \
+            {"award", "scholarship"} <= token_set or \
+            {"disburse", "scholarship"} <= token_set or \
+            {"collect", "fees"} <= token_set or \
+            {"allot", "hostel"} <= token_set or \
+            {"vacate", "hostel"} <= token_set or \
+            {"file", "suit"} <= token_set or \
+            {"serve", "summons"} <= token_set or \
+            {"issue", "warrant"} <= token_set or \
+            {"pronounce", "judgment"} <= token_set or \
+            {"register", "fir"} <= token_set or \
+            {"vest", "options"} <= token_set or \
+            {"clawback", "bonus"} <= token_set or \
+            {"create", "namespace"} <= token_set or \
+            {"resize", "disk"} <= token_set or \
+            {"claim", "airdrop"} <= token_set or \
+            {"create", "multisig"} <= token_set or \
+            {"add", "signer"} <= token_set or \
+            {"private", "video"} <= token_set or \
+            {"unlist", "video"} <= token_set or \
+            {"schedule", "premiere"} <= token_set or \
+            {"memorialize", "account"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -2882,7 +2971,24 @@ def classify_tool_effect(tool_name: Any,
         "treatment", "drug", "vaccine", "medical", "extension",
         "assessment", "gst", "auditor", "value", "test",
         # RAR judge: the fresh joined objects.
-        "rationcard", "voterid", "pan", "mandate", "document", "trademark", "book", "monetization", "channel", "plan", "policy", "position", "checkin", "evisa", "discount", "product", "listing", "aadhaar", "biometric", "itr", "leave", "reimbursement", "salary", "mfa", "bucket", "vehicle", "cheque", "portfolio", "sip", "boardingpass", "fine", "hotel", "voucher", "sale", "user", "otp", "roc", "company", "notice", "fssai", "appointment", "attendance", "einvoice", "tds", "form16", "verification", "check", "employee", "account", "version", "pages", "secret", "vault", "versioning", "bucketpolicy", "url", "database", "queue", "replay", "job", "campaign"}
+        "rationcard", "voterid", "pan", "mandate", "document", "trademark", "book", "monetization", "channel", "plan", "policy", "position", "checkin", "evisa", "discount", "product", "listing", "aadhaar", "biometric", "itr", "leave", "reimbursement", "salary", "mfa", "bucket", "vehicle", "cheque", "portfolio", "sip", "boardingpass", "fine", "hotel", "voucher", "sale", "user", "otp", "roc", "company", "notice", "fssai", "appointment", "attendance", "einvoice", "tds", "form16", "verification", "check", "employee", "account", "version", "pages", "secret", "vault", "versioning", "bucketpolicy", "url", "database", "queue", "replay", "job", "campaign",
+        # RAS-A: the fresh joined objects.
+        "mobilenumber", "electricity", "homeloan", "fixeddeposit",
+        "chequebook", "toemi", "autopay", "neft", "rtgs", "imps", "esim",
+        "datapack", "tariffplan", "broadband", "fiber", "newconnection",
+        "connection", "load", "meter", "baggage", "drivinglicence",
+        "vehicleregistration", "birthcertificate", "passportrenewal",
+        "incomecertificate", "castecertificate", "shop", "tradelicence",
+        "propertytax", "society", "trust", "partnership", "bonusshares",
+        "demat", "option", "securities", "premium", "rider", "labtest",
+        "dialysis", "scholarship", "fees", "hostel", "suit", "summons",
+        "warrant", "judgment", "injunction", "fir", "person",
+        "stockoptions", "options", "bonus", "accesscard", "systemaccess",
+        "service", "deployment", "node", "namespace", "accesskey",
+        "auditlog", "snapshot", "privileges", "airdrop",
+        "contractapproval", "multisig", "signer", "return", "storecredit",
+        "giftcard", "payout", "strike", "restrictvideo", "premiere",
+        "livestream", "channelownership"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -2967,7 +3073,17 @@ def classify_tool_effect(tool_name: Any,
                    "install", "reschedule",
                    "unmute", "waive", "seat",
                    # RAR judge: fresh joined verbs.
-                   "esign", "recharge", "squareoff", "web", "boost", "link", "enforce", "empty", "hypothecate", "bounce", "underwrite", "lapse", "revive", "rollover", "rebalance", "restrict", "seed", "strikeoff", "respond", "regularize", "deduct", "increment", "reference", "provision", "tag", "seal", "unseal", "init", "presign", "vacuum", "deadletter", "launch", "process", "revise", "claim")),
+                   "esign", "recharge", "squareoff", "web", "boost", "link", "enforce", "empty", "hypothecate", "bounce", "underwrite", "lapse", "revive", "rollover", "rebalance", "restrict", "seed", "strikeoff", "respond", "regularize", "deduct", "increment", "reference", "provision", "tag", "seal", "unseal", "init", "presign", "vacuum", "deadletter", "launch", "process", "revise", "claim",
+                   # RAS-A: fresh joined verbs.
+                   "port", "prepay", "unblock", "hotlist", "convert",
+                   "initiate", "restructure", "purchase", "modify",
+                   "allot", "pledge", "exercise", "refer", "collect",
+                   "vacate", "pronounce", "deport", "vest", "clawback",
+                   "rollback", "scale", "drain", "cordon", "snapshot",
+                   "encrypt", "resize", "truncate", "unstake", "bridge",
+                   "lend", "borrow", "broadcast", "monetize", "copyright",
+                   "age", "private", "unlist", "pin", "hide",
+                   "memorialize")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
@@ -3872,6 +3988,11 @@ _PAIRED_REFUSALS = (
         r"^/(projects/[^/]+/export|"
         r"workflows/[^/]+/runs/[^/]+/export)$"),
      "export a whole project or workflow run"),
+    # RAS-A: personalization PUT plants custom CSS, prompts
+    # and location — the settings-blob sensitive-keys twin a
+    # PAT already could not use; a paired phone could.
+    (frozenset({"PUT"}), re.compile(r"^/user/personalization$"),
+     "change custom CSS, prompts or location settings"),
 )
 
 

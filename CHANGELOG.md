@@ -1,5 +1,38 @@
 # Sangam changelog
 
+- Round AS lane A (2026-12-28, local `ras/a`, base RAR
+  seam `4440ebd1a`; no file/push/merge; blocked lanes
+  untouched): fresh stranger variants fixed failing-first
+  (test_ras_a 6 failed-first then 6 passed; RAR A/judge +
+  fix29 neighbours 25 passed with 1 pre-existing fix28
+  failure verified on base, RAQ/RAP A+judge + RAS-A 38
+  passed isolated) — dynamic/joined banking/telecom/
+  utility/govt/legal/HR/devops/crypto/commerce/media
+  acts ask every time (status/record views read), shell
+  glab-release/nft/redis-save/codesign/dism/cloud-CLI-
+  create/helm-repo/volume-create and code kill/socket-
+  connect/firestore-set/save-picker/vm-context/imap-
+  delete/playwright-selenium-click/windll/winreg ask,
+  browser/computer labels aligned, refusal Fifth Third/
+  BMO/Netlify/Vercel/Heroku/Render and already-open
+  Zerodha/Groww/OKX/Auth0/OneLogin/Ping/DigitalOcean/
+  Linode/Vultr/ADP/Deel windows (monitoring/ordinary
+  titles stay ordinary), MCP card/identity/health/device
+  query keys and JAVA_OPTS/PGDATA/AIRFLOW/DBT/cloud-
+  config env refused, salary/gps/imei/mac display
+  scrubbed, secret deel/bamboohr/sentry-dsn/statement/
+  form16/loan/deed/credit-report stores closed, Auto
+  librechat/open-webui/swarmui/kohya/onnxruntime/dia/
+  orpheus/canary/speechbrain/funasr/sensevoice/qwen-
+  image/hunyuan-video/wan-video-local known-free and
+  flowchart/mindmap/scanner/xray/mri/ultrasound/ecg/
+  calendar/prescription/resume/certificate/marksheet/
+  passport/aadhaar needs routed, PAT cannot flip auto
+  web search/full-upload/context-compression/response-
+  cache in the settings blob, paired phone cannot PUT
+  personalization, restore quarantines security-catalog
+  enablement and compression/cache consent. Gate not
+  passed, not perfect.
 - Round AR seam (2026-12-28, local only, no
   file/push/merge): lanes A/C/F + judge merged serially,
   B/D/E classifier-blocked (sangam-rar-b/d/e, zero

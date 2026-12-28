@@ -1,5 +1,37 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AS lane A, local `ras/a`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/sangam-rar-d/sangam-rar-e untouched):
+controller/agent/browser/MCP/model/file safety fresh
+variants fixed failing-first (dynamic/joined banking/
+telecom/utility/govt/legal/HR/devops/crypto/commerce/
+media acts ask every time, shell glab/nft/redis/
+codesign/dism/cloud-CLI/helm-repo/volume and code
+kill/socket/firestore/save-picker/vm/imap/playwright-
+selenium/windll/winreg spellings ask, browser/computer
+labels aligned, refusal Fifth Third/BMO/Netlify/Vercel/
+Heroku/Render + already-open distinctive windows, MCP
+card/identity/health/device query keys, JAVA_OPTS/
+PGDATA/cloud-config env pointers and salary/gps/imei/
+mac display scrubbing, secret HR/dsn/statement/deed/
+report stores, Auto librechat/open-webui/swarmui/kohya/
+speech/image/video -local and flowchart/mindmap/
+scanner/medical-imaging/calendar/identity-document
+needs; PAT settings-blob auto-search/full-upload/
+compression/cache switches and paired personalization
+PUT refused, restore security-catalog enablement and
+compression/cache consent quarantined; email never
+auto-sends, automations born off, reads/views ordinary,
+rejects reasoned in test_ras_a docstring); test_ras_a
+6 failed-first then 6 passed, RAR A/judge + fix29
+neighbours 25 passed (1 pre-existing fix28 failure on
+base, browserVoiceOutput default-True same-value save)
+and RAQ/RAP A+judge + RAS-A 38 passed isolated.
+First-load unchanged (no frontend change). Gate not
+passed, not perfect.
+
 Updated 2026-12-28 (Round AR seam complete, local only,
 no file/push/merge: lanes A/C/F + independent judge
 merged serially; lanes B/D/E classifier-blocked in new

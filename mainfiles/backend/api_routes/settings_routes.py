@@ -234,6 +234,14 @@ _PAT_SENSITIVE_SETTINGS = frozenset({
     "customQuickActions", "announcementBanner",
     "announcementBannerType", "labelOverrides",
     "customShortcuts",
+    # RAS-A: auto web search sends shortened queries out
+    # by itself (the webSearchEnabled twin), full-upload
+    # mode sends whole files to the model, and context
+    # compression / response cache change what is sent
+    # and reused — the restore-quarantine consent twins
+    # a PAT could flip in the blob.
+    "autoWebSearchEnabled", "defaultUploadMode",
+    "contextCompression", "responseCache",
 })
 
 
