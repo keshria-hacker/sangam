@@ -285,6 +285,11 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     # whole-store export twin; the paired floor refuses it
     # too. Ordinary code-graph reads stay ordinary.
     re.compile(r"^/code-graph/export$"),
+    # RAR-C: whole-project and workflow-run (audit trail)
+    # exports are the same whole-store export twin; the
+    # paired floor refuses them too.
+    re.compile(r"^/(projects/[^/]+/export|"
+               r"workflows/[^/]+/runs/[^/]+/export)$"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (

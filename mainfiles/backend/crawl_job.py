@@ -401,7 +401,7 @@ def _parse_robots_groups(
                 # RAQ-C: a list spelled with ; or |
                 # ("Sangam; Other") named the same group;
                 # only the comma spelling was split.
-                for part in re.split(r"[,;|]", value):
+                for part in re.split(r"[,;|&+]", value):
                     token = re.split(
                         r"[/\s(]", part.strip().strip("\"'").lower(),
                         maxsplit=1)[0].strip("\"'")
@@ -444,21 +444,26 @@ def _parse_robots_groups(
                     r"minutes?|mins?|m|hours?|hrs?|h)?")
             delay = -1.0
             if key == "request-rate":
-                match = re.match(
-                    rf"[\"']?\+?{number}\s*/\s*\+?{number}"
-                    rf"\s*{unit}\.?;?[\"']?$",
-                    value.strip().lower())
-                if match:
-                    count = float(
-                        match.group(1).replace(",", "."))
-                    period = float(
-                        match.group(2).replace(",", ".")) \
-                        * unit_seconds[match.group(3) or ""]
-                    if count > 0:
-                        delay = period / count
+                # RAR-C: "1 per 5 seconds" states the same
+                # rate, and several stated rates
+                # ("1/5s, 2/10s") take the slowest pause.
+                for rate in re.split(r",\s+", value.strip().lower()):
+                    match = re.match(
+                        rf"[\"']?\+?{number}\s*"
+                        rf"(?:/|per)\s*\+?{number}"
+                        rf"\s*{unit}\.?(?:\s*;.*)?[\"']?$",
+                        rate.strip())
+                    if match:
+                        count = float(
+                            match.group(1).replace(",", "."))
+                        period = float(
+                            match.group(2).replace(",", ".")) \
+                            * unit_seconds[match.group(3) or ""]
+                        if count > 0:
+                            delay = max(delay, period / count)
             else:
                 match = re.match(
-                    rf"[\"']?\+?{number}\s*{unit}\.?;?[\"']?$",
+                    rf"[\"']?\+?{number}\s*{unit}\.?(?:\s*;.*)?[\"']?$",
                     value.strip().lower())
                 if match:
                     delay = float(
@@ -547,8 +552,13 @@ def robots_crawl_delay(robots_txt: str | None,
     agent_key = re.split(r"[/\s(]", agent.strip().lower(),
                          maxsplit=1)[0]
     specific = [d for agents, _r, d in groups if agent_key in agents]
-    applicable = specific or [d for agents, _r, d in groups if "*" in agents]
-    stated = [d for d in applicable if d is not None]
+    stated = [d for d in specific if d is not None]
+    if not stated:
+        # RAR-C: a Sangam group stating no delay does not
+        # cancel the * group's stated pause (its own stated
+        # delay still wins, above).
+        stated = [d for agents, _r, d in groups
+                  if "*" in agents and d is not None]
     return max(stated) if stated else None
 
 

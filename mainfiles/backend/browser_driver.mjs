@@ -445,6 +445,13 @@ const TRACKER_HOST_SUFFIXES = [
   'selligent.com', 'pushwoosh.com', 'airship.com',
   'urbanairship.com', 'netcore.co.in', 'kaleyra.com',
   'msg91.com',
+  // RAR-C: more well-known tracker/analytics/ad
+  // subresource hosts that still loaded.
+  'serving-sys.com', 'adform.net', 'triplelift.com',
+  '33across.com', 'lijit.com', 'sonobi.com',
+  'flashtalking.com', 'innovid.com', 'eyeota.net',
+  'tapad.com', 'lotame.com', 'id5-sync.com', 'uidapi.com',
+  'imrworldwide.com', 'gemius.pl', 'yadro.ru',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

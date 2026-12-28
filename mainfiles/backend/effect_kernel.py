@@ -3512,6 +3512,13 @@ _PAIRED_REFUSALS = (
     # already refuses; ordinary code-graph reads stay.
     (_ANY, re.compile(r"^/code-graph/export$"),
      "export the whole code graph"),
+    # RAR-C: exporting a whole project or a workflow run
+    # with its audit trail is the same whole-store export
+    # twin; single chat/media/design exports stay ordinary.
+    (_ANY, re.compile(
+        r"^/(projects/[^/]+/export|"
+        r"workflows/[^/]+/runs/[^/]+/export)$"),
+     "export a whole project or workflow run"),
 )
 
 
