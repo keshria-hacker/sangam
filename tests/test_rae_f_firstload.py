@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 419_958, total  # RAY judge re-pin (budget 455,000, headroom 35,042 B)
+    assert total == 420_591, total  # RAZ-B re-pin (budget 455,000, headroom 34,409 B)
     assert 455_000 - total >= 20_000, total
 
 

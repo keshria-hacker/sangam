@@ -67,6 +67,28 @@
   auto-sent. No frontend change, first-load unchanged
   419,958/455,000 B gz. Rejects in test docstring. Gate
   not passed, not perfect.
+- Round AZ lane B (2026-12-28, local `raz/b`, base
+  development `560c9320e`; no file/push/merge): fresh
+  benign variants fixed failing-first (test_raz_b 10
+  failed/1 passed first, then 11 passed; RAZ+RAY+RAX+RAW
+  B + RAY judge + RAW-F neighbours 53 passed isolated,
+  scratch `/dev/shm/sangam-raz-b`) — editorial paste
+  wraps (⸢⸣ ⸤⸥ ⸨⸩ ⟬⟭ ❛❜) and plain labels on every
+  beginner surface with page mirrors (bank/upi pin, wifi
+  code, surname, computer folder stay out), draft
+  duplicate version/tombstone rows collapse to newest
+  (no newest-draft eviction, sent-word resurrection, or
+  cap-eating duplicates), settings everyday guides
+  (flight/train booking, certificates/police
+  verification/consumer court/grievance, insurance,
+  epf/pf/uan/esic/gratuity/fd/rd, first aid/snake/dog
+  bite, repair/ro/inverter/solar, laundry/pest/deep
+  cleaning/cobbler/key maker; honest, no live data),
+  Show/Hide touch caret at 0 kept + Caps Lock note on
+  click/tap before typing. First-load 419,958 ->
+  420,591/455,000 B gz (34,409 headroom), pins + AGENTS
+  re-pinned truthfully, budget unchanged. Rejects in
+  test docstring. Gate not passed, not perfect.
 - Round AY judge (2026-12-28, local `ray/judge`, seam
   `fb6c1afeb`; no file/push/merge): fresh benign stranger
   variants fixed failing-first (test_ray_judge 10 failed/

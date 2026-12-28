@@ -1143,7 +1143,7 @@ def clean_pasted_code(code: str) -> str:
             ("《", "》"),  # RAW judge double-angle
             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"),  # RAY-B
                         # RAU judge: "(code: 123456)" bracketed label.
             ("(", ")"), ("[", "]")):
         normalised = normalised[1:-1].strip()
@@ -1214,7 +1214,13 @@ def clean_pasted_code(code: str) -> str:
         # delivery otp, otp number (bank/upi pin stays out).
         r"|(?:sms|email|whatsapp|phone|app|authenticator"
         r"|security|bank|payment|transaction|delivery)"
-        r"\s+otp|otp\s+number)"
+        r"\s+otp|otp\s+number"
+        # RAZ-B: verify/call/voice/screen/secure pin,
+        # call/voice/screen/secure code, call/voice/
+        # secure otp (bank/upi pin stays out).
+        r"|(?:verify|call|voice|screen|secure)\s+pin"
+        r"|(?:call|voice|screen|secure)\s+code"
+        r"|(?:call|voice|secure)\s+otp)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"
         r"(?:\s*[.!?…;:,]+)?\s*",
@@ -1266,7 +1272,7 @@ def clean_pasted_code(code: str) -> str:
                                ("‚", "‚"), ("„", "„"), ("《", "》"),
                                ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"),  # RAY-B
                                            # RAT judge: TeX and
                                # low-open/high-close wraps.
                                ("``", "''"),

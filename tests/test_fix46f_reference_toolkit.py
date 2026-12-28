@@ -78,5 +78,5 @@ def test_first_load_budget_unchanged():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 419_958, source_gz  # RAY judge re-pin (budget 455,000, headroom 35,042 B)
+    assert source_gz == 420_591, source_gz  # RAZ-B re-pin (budget 455,000, headroom 34,409 B)
     # in FIX46-K: later FIX46 merges shrank first load; budget 455k

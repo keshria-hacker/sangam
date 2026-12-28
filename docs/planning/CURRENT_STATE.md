@@ -138,6 +138,42 @@ unchanged 419,958/455,000 B gz. Rejects in test
 docstring. Gate not passed, not perfect; Windows/live/
 phone/laptop owed.
 
+Updated 2026-12-28 (Round AZ lane B, local `raz/b`, base
+development `560c9320e`; no file/push/merge): fresh benign
+variants fixed failing-first (test_raz_b 10 failed/1 passed
+first, then 11 passed; RAZ+RAY+RAX+RAW B + RAY judge +
+RAW-F neighbours 53 passed isolated, scratch
+`/dev/shm/sangam-raz-b`) — editorial half-bracket/double-
+parenthesis/white-tortoise/turned-comma paste wraps
+(⸢⸣ ⸤⸥ ⸨⸩ ⟬⟭ ❛❜) and plain portal/website/app/chat
+username, member/profile login, online id, account holder
+name / latest/active/working/live code, latest/active pin,
+single-use / platform/website/online/digital/portal/
+account/user/member/customer token / platform/portal/
+website/online address/endpoint/url, app endpoint /
+upload(s)/received/sent/important/recent/saved/secret/
+hidden folder / verify/call/voice/screen/secure pin+code,
+call/voice/secure otp / join/lan pin/code/otp, add/new
+device, paired labels on every beginner surface with page
+mirrors (bank/upi pin, wifi code, surname, computer
+folder stay out), draft duplicate version/tombstone rows
+collapse to newest (older duplicate listed last no longer
+evicts the newest draft, resurrects sent words, or eats
+the 128 cap), settings everyday guides (flight status/
+train ticket booking, death/degree certificate, police
+verification, consumer court, grievance, insurance
+claim/health/life/vehicle, epf/pf/uan/esic/gratuity,
+fd/rd calculator, first aid/snake/dog bite, mobile/
+laptop/fridge/tv repair, ro/inverter/solar, laundry/
+dry cleaning/pest control/deep cleaning/cobbler/key
+maker; no booking/filing/paying/live data, emergency
+goes to hospital/emergency services first), Show/Hide
+touch pointerdown keeps a real caret at 0 and Caps Lock
+note reads on click/tap into the box before typing.
+First-load 419,958 -> 420,591/455,000 B gz (34,409
+headroom), pins + AGENTS re-pinned truthfully, budget
+unchanged. Rejects in test docstring. Gate not passed,
+not perfect; Windows/live/phone/laptop/CI owed.
 Updated 2026-12-28 (Round AY judge, local `ray/judge`,
 seam `fb6c1afeb`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_ray_judge 10

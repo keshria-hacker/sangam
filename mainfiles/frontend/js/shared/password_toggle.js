@@ -29,9 +29,14 @@ export function addPasswordShowHide(input, noun = 'password') {
   // the button takes focus) whether the box was focused;
   // never-focused means the caret belongs at the end.
   let boxWasFocused = false;
-  btn.addEventListener('mousedown', () => {
+  const rememberFocus = () => {
     boxWasFocused = document.activeElement === input;
-  });
+  };
+  btn.addEventListener('mousedown', rememberFocus);
+  // RAZ-B: a touch tap fires pointerdown, not always
+  // mousedown — tapping Show with the caret at position 0
+  // read as never-focused and jumped the caret to the end.
+  btn.addEventListener('pointerdown', rememberFocus);
   btn.addEventListener('click', () => {
     const show = input.type === 'password';
     // RAW-B: keep caret/selection (focus alone dropped it).
@@ -41,6 +46,7 @@ export function addPasswordShowHide(input, noun = 'password') {
     // selection still counts as focused.
     const hadCaret = boxWasFocused
       || input.selectionStart || input.selectionEnd;
+    boxWasFocused = false;  // RAZ-B: consume, never stale
     const start = hadCaret
       ? input.selectionStart : input.value.length;
     const end = hadCaret
@@ -84,6 +90,11 @@ export function addPasswordShowHide(input, noun = 'password') {
   };
   input.addEventListener('keydown', paintCaps);
   input.addEventListener('keyup', paintCaps);
+  // RAZ-B: clicking/tapping into the box reads Caps Lock
+  // before typing — the note used to appear only after
+  // the first capital was already typed.
+  input.addEventListener('click', paintCaps);
+  input.addEventListener('pointerdown', paintCaps);
   input.addEventListener('focus', () => {
     capsNote.classList.toggle('hidden', !capsOn);
   });
