@@ -214,7 +214,12 @@ LOCAL_PROVIDERS = frozenset({
     "anythingllm", "privategpt", "private-gpt",
     "llamafile", "ramalama",
     "msty", "librechat", "xinference-local",
-    "fastchat-local", "h2ogpt", "h2o-local"})
+    "fastchat-local", "h2ogpt", "h2o-local",
+    # RAU-A: Triton/mistral-rs/RWKV-Runner/KTransformers
+    # are local inference engines like vLLM; a cloud twin
+    # (triton-cloud) and bare framework names stay unknown.
+    "triton", "triton-local", "mistral-rs",
+    "mistral-rs-local", "rwkv-runner", "ktransformers"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1176,7 +1181,16 @@ def _needs_from_request(
                                          # blueprint parts are
                                          # documents too.
                                          "workbook",
-                                         "blueprint")
+                                         "blueprint",
+                                         # RAU-A: table/
+                                         # attachment/
+                                         # transcript/
+                                         # subtitle/ocr/
+                                         # email/note parts
+                                         # are documents too.
+                                         "attachment",
+                                         "transcript",
+                                         "subtitle", "ocr")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts

@@ -1,5 +1,43 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AU lane A, local `rau/a`,
+base RAT seam `d297cf414`; no file/push/merge): fresh
+stranger variants fixed failing-first (test_rau_a 9
+failed-first then 9 passed; RAT A/judge + RAS A/judge +
+RAR A neighbours 41 passed isolated incl. rau 50) —
+dynamic/joined quarantine/hospitalize/sterilize/
+liquidate/collect-debt/furlough/indict/naturalize/
+condemn/rezone/defuse/invade/shut-down/jailbreak/
+sideload family asks every time (noun views ordinary),
+shell sudo/su/suspend/radio-off/sfdisk/wevtutil/
+kubectl-autoscale/ansible-shell/vault-write/registry-
+repoint and code bulk-ORM/knex/redis/search-vector/
+setuid/Function/string-timer/Worker spellings ask
+(netsh advfirewall show, git tag/commit, notify-send
+stay ordinary), browser/computer labels aligned,
+refusal ICICI/fish/SecureCRT/offensive apps + already-
+open SQLMap/Hydra/Mimikatz/zsh/iTerm2/YubiKey windows
+(Wise/Monzo titles ordinary), MCP aadhar/pan-card/
+set-cookie/hmac/ifsc/upi/cc/visa-no/licence/birthdate
+query + GIT_DIR/UV-index env refused and aadhar/UPI/
+routing/licence/vehicle/income display scrubbed
+(env API keys stay allowed), paired skill-pack pin +
+skill bootstrap doors refused like a PAT (media
+approve/plan decide ordinary), restore restores a
+weakened approval gate (requireApproval/threshold;
+default-on switches stay), secret stores (Ethereum
+keystore/Authy/glab/jfrog/pip/conda/Jupyter/remmina/
+PuTTY/WinSCP/.kdb/agilekeychain/opvault/cloud-CLI)
+closed and public chain/fullchain/ssh-public-key
+readable, Auto triton/mistral-rs/rwkv-runner/
+ktransformers known-free + attachment/transcript/
+subtitle/ocr documents need (table/email/note and
+EventSource/insertAdjacentHTML stay ordinary per
+RAS/RAR pins). No frontend change, first-load
+unchanged 420,573/455,000 B gz (34,427 headroom,
+budget unchanged). Honest rejects in test docstring.
+Gate not passed, not perfect; Windows/live/phone/
+laptop owed.
 Updated 2026-12-28 (Round AT seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner approved blocked sangam-rai-d/raj-c/

@@ -1979,6 +1979,13 @@ _SECRET_FILE_BASENAMES = frozenset({
     "1password.sqlite", ".redis.conf", ".cqlshrc",
     "cqlshrc", "rclone.conf", "wifi.psk",
     "wpa_supplicant.conf", "ngrok.yml", "web data",
+    # RAU-A: pip/conda/Jupyter/WinSCP/KeePass-legacy/
+    # databricks credential stores read whole beside .netrc;
+    # guides and public certs stay readable.
+    "pip.conf", "pip.ini", ".condarc",
+    "jupyter_notebook_config.py", ".winscp.ini",
+    "database.kdb", ".databrickscfg", "databrickscfg",
+    ".vultr-cli.yaml",
 })
 _SECRET_FILE_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx",
                          ".keystore", ".jks",
@@ -2044,8 +2051,16 @@ def is_secret_file_path(path: str) -> bool:
     if name.endswith(".pem") and (
             name[:-4] in ("ca", "cert", "certificate", "public",
                           "public_key", "cacert", "ca-cert",
-                          "ca_bundle", "ca-bundle")
+                          "ca_bundle", "ca-bundle",
+                          # RAU-A: a public cert chain is public
+                          # material like cert.pem.
+                          "chain", "fullchain")
             or "public" in name):
+        return False
+    # RAU-A: an ssh public key text file is public material
+    # like id_rsa.pub; private-key files stay closed below.
+    if name in ("ssh-public-key.txt", "public-key.txt",
+                "public_key.txt"):
         return False
     # RAI judge: credentials.example.json / secrets.example.yml
     # are the example spelling with the format suffix after it —
@@ -2181,6 +2196,26 @@ def is_secret_file_path(path: str) -> bool:
         return True
     if name.startswith("wg") and name.endswith(".conf") \
             and name[2:-5].isdigit():
+        return True
+    # RAU-A: Ethereum keystore, Authy/1Password vault,
+    # glab/jfrog/remmina/PuTTY-session and cloud-CLI
+    # credential stores by location/name, like .docker/
+    # config.json; keepassxc.ini app config stays readable.
+    if name.startswith("utc--"):
+        return True
+    if {".authy", ".agilekeychain", ".opvault"} & \
+            set(lowered[:-1]):
+        return True
+    if len(lowered) >= 2 and (
+            lowered[-2] in (".glab-cli", ".jfrog", ".doctl",
+                            "linode-cli", ".aliyun", "aliyun",
+                            "scaleway", "upcloud", "netlify",
+                            "supabase", "turso", "planetscale",
+                            "neon", "upstash", "hcloud")
+            and name.startswith(("config", "cli", "auth"))
+            or lowered[-2] == "remmina"
+            or lowered[-2] == "sessions"
+            and {".putty", "putty"} & set(lowered[:-1])):
         return True
     if name in _SECRET_FILE_BASENAMES:
         return True
