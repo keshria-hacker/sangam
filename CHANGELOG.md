@@ -81,6 +81,17 @@
   recipients stored plain (never auto-send). No frontend
   change, first-load unchanged 419,884/455,000 B gz.
   Rejects in test docstring. Gate not passed, not perfect.
+- Round AY lane F (2026-12-28, local `ray/f`, base RAX
+  seam `fcdc41a42`; no file/push/merge): hub-goal coarse
+  width floor, pressed Keep/Undo/Favourite/toggle-pill
+  inset line, settings assignment/carpenter/jewellery/
+  lawyer guides, lib/kn/hub CSS deferral. test_ray_f 5
+  failed-first then 6 passed, neighbours 73 passed
+  isolated (2 pre-existing stale pins on base), Chromium
+  coarse 390-1280 no overflow; first-load 419,884 ->
+  419,460/455,000 B gz, pins re-pinned truthfully.
+  Rejects in test docstring. Gate not passed, not
+  perfect.
 - Round AX seam complete (2026-12-28, local only):
   56 passed, browser 562 PASS, PoC PASS 74/2,
   secret 0, first-load 419,884/455,000. Target 5,100.

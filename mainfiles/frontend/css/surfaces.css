@@ -4454,3 +4454,43 @@ label:has(>input[data-channel-event]),
    floor (container already 44). Last, coarse only. */
 @media (pointer:coarse){
 .sidebar-search input{min-height:44px}}
+
+/* RAY-F: moved from eager style.css — library/knowledge
+   section panels, hub header/grid/form-check and the
+   lib-card reserve cannot match welcome/login/chat/home
+   first paint; this sheet flips on first interaction/idle
+   after sign-in, before a tool renders. Later margin
+   overrides re-asserted after the panel base so sheet
+   order cannot clobber them. Coarse floor measured
+   sub-44 wide at every coarse width (short goal title
+   13.5 wide, goal link 34.3 wide, heights already 44).
+   Last, coarse only for the floor. */
+.lib-section,.kn-section{
+  background:var(--panel-bg); border:1px solid var(--panel-border);
+  border-radius:var(--panel-radius); box-shadow:var(--panel-shadow);
+  padding:var(--panel-pad); margin:0 0 var(--panel-gap);
+}
+.lib-section{margin-top:var(--space-10);}
+.kn-section{margin-bottom:var(--space-12);}
+.lib-section .lib-section,.kn-section .kn-section,
+.sg-panel .lib-section,.sg-panel .kn-section{
+  background:none; border:none; box-shadow:none; padding:0;
+  margin:var(--space-8) 0 0;
+}
+.lib-section .lib-section:first-child,.sg-panel .lib-section:first-child{margin-top:0;}
+.lib-section .settings-hint,.kn-section .settings-hint{max-width:72ch;}
+.hub-header{flex-wrap:wrap; gap:var(--space-4) var(--space-6);}
+.hub-header h3{flex:none;}
+.hub-header .settings-hint{flex:1 1 16rem; min-width:0; margin:0;}
+.hub-grid>.settings-hint{grid-column:1 / -1; margin-top:var(--space-4);}
+.tool-tab-body .hub-form label.popover-check{display:flex; flex-direction:row;
+  align-items:center; text-align:left; margin-bottom:var(--space-2);}
+.calendar-daynum{text-align:center}
+.lib-card{content-visibility:auto;contain-intrinsic-size:auto 15rem;}
+@media (max-width:760px){
+  .lib-card{contain-intrinsic-size:auto 20rem;}
+}
+@media (pointer:coarse){
+.hub-goal-title,.hub-goal-link{min-width:44px}}
+@media (max-width:760px){
+  .lib-section,.kn-section{padding:var(--space-7);}}

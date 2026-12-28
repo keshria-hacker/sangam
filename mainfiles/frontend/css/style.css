@@ -2900,23 +2900,10 @@ details.sg-panel-collapse > summary:focus-visible{
   outline:2px solid var(--focus-ring); outline-offset:2px; border-radius:var(--radius-4);
 }
 details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
-/* Existing section classes join the panel system so surfaces that
-   already group by section get separation without markup churn.
-   Nested sections flatten — a panel inside a panel is just a group. */
-.lib-section,.kn-section{
-  background:var(--panel-bg); border:1px solid var(--panel-border);
-  border-radius:var(--panel-radius); box-shadow:var(--panel-shadow);
-  padding:var(--panel-pad); margin:0 0 var(--panel-gap);
-}
-.lib-section .lib-section,.kn-section .kn-section,
-.sg-panel .lib-section,.sg-panel .kn-section{
-  background:none; border:none; box-shadow:none; padding:0;
-  margin:var(--space-8) 0 0;
-}
-.lib-section .lib-section:first-child,.sg-panel .lib-section:first-child{margin-top:0;}
+/* RAY-F: lib/kn section panel CSS in surfaces.css (tool-only). */
 /* Hints label, they do not narrate: cap the measure so a hint reads
    as a caption beside its control, not a paragraph block. */
-.sg-panel .settings-hint,.lib-section .settings-hint,.kn-section .settings-hint{max-width:72ch;}
+.sg-panel .settings-hint{max-width:72ch;}
 /* Skeleton loading (knowledge graph first; reusable anywhere). */
 .sg-skeleton{display:flex; flex-direction:column; gap:var(--space-5); padding:var(--panel-pad);}
 .sg-skeleton-line{
@@ -2937,7 +2924,7 @@ details.sg-panel-collapse[open] > summary{margin-bottom:var(--space-6);}
 /* Knowledge graph: content-first height, collapsed when empty so the
    landing is the actions, not a blank 480px panel. */
 @media (max-width:760px){
-  .sg-panel,.lib-section,.kn-section{padding:var(--space-7);}
+  .sg-panel{padding:var(--space-7);}
   .sg-panel-head{align-items:flex-start;}
 }
 /* P7-2b mobile checklist: safe areas, no iOS input zoom, 44px targets */
@@ -3276,7 +3263,7 @@ a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
 .query-mode-toggle:has(input:focus-visible){outline:3px solid var(--focus-ring); outline-offset:2px;}
 /* Category labels read as words, not shouts: sentence case at a
    readable size (was 10px uppercase). */
-.lib-kind,.sp-quick-label,.auth-kicker{
+.auth-kicker{
   font-size:var(--text-meta); text-transform:none; letter-spacing:0;
 }
 .auth-kicker{font-family:inherit; font-weight:600;}
@@ -3333,25 +3320,11 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 
 /* ---------- P10-UI round 3: comfort, no overlap, plain first ----------
    Fresh-eyes audit fixes. Tokens only; every rule earns its place. */
-/* Automations (and any hub) header: title, hint and action wrap with
-   air between them instead of the hint sliding over the title. */
-.hub-header{flex-wrap:wrap; gap:var(--space-4) var(--space-6);}
-.hub-header h3{flex:none;}
-.hub-header .settings-hint{flex:1 1 16rem; min-width:0; margin:0;}
-/* Empty text inside a card grid spans the grid (like .lib-grid) and
-   clears the action button above it — the hint's negative top margin
-   is for sitting under a heading, not under a button. */
-.hub-grid>.settings-hint{grid-column:1 / -1; margin-top:var(--space-4);}
-/* Briefing include checkboxes: rows with the box beside its words.
-   (.hub-form label{display:block} outranked .popover-check's flex,
-   so they rendered as centred stacks.) */
-.tool-tab-body .hub-form label.popover-check{display:flex; flex-direction:row;
-  align-items:center; text-align:left; margin-bottom:var(--space-2);}
+/* RAY-F: hub header/grid/form-check CSS in surfaces.css. */
 /* Disclosure rows people tap all day: a comfortable height, marker kept. */
 .tool-tab-body summary{padding-block:var(--space-3); min-height:36px;
   box-sizing:border-box; cursor:pointer;}
-/* Calendar day numbers are buttons; give them a real target. */
-.calendar-daynum{min-width:36px; min-height:36px; text-align:center;}
+/* RAY-F: calendar day-number base in surfaces.css. */
 /* Sign-in help link: comfortable target, same quiet look. */
 
 /* Canvas head hint wraps as its own line, never over the Starts row. */
@@ -3360,8 +3333,7 @@ html[data-script="nastaliq"] button,html[data-script="nastaliq"] input{line-heig
 /* Exact developer name under an extension's plain name. */
 /* Poster on a phone: the page first — opening a saved poster waits
    below the canvas instead of pushing it off the first screen. */
-/* Slide reorder arrows: real targets, not 24x22. */
-.slide-thumb-move button{min-width:36px; min-height:36px; cursor:pointer;}
+/* RAY-F: slide reorder base in surfaces.css. */
 
 
 /*P13-UI6/P51B79-C: 32px comfort floor; colour width was 6px.*/
@@ -3795,12 +3767,12 @@ li.thinking-step-done .thinking-step-text{color:var(--text-tertiary);}
    rewrapping text under the reader. Reserve the gutter always. */
 .tool-view-body,.chat-scroll,.settings-body,.chat-history{scrollbar-gutter:stable;}
 /* Card walls: skip off-screen layout */
-.lib-card,.sg-card{content-visibility:auto;contain-intrinsic-size:auto 15rem;}
+.sg-card{content-visibility:auto;contain-intrinsic-size:auto 15rem;}
 /* FIX29-C: one-column cards are taller (Skills median 348px at
    390px); a 240px placeholder made off-screen controls measure
    past the next section and jump on scroll. */
 @media (max-width:760px){
-  .lib-card,.sg-card{contain-intrinsic-size:auto 20rem;}
+  .sg-card{contain-intrinsic-size:auto 20rem;}
 }
 /* CLS reserves, loading-state only (:has the lone loading line), so a
    settled or search-filtered list never keeps a blank tail. Reserve
@@ -4198,6 +4170,9 @@ input[type="range"]{accent-color:var(--accent);}
 .palette-item.selected,.model-option.selected,
 .sg-segment[aria-pressed="true"],
 .code-more-menu .copy-code-btn[aria-pressed="true"],
+.change-review-card-head [aria-pressed="true"],
+.chat-overview-card [aria-pressed="true"],
+.toggle-pill.active,
 .chat-item.active{  /* RAX judge */
   box-shadow:inset 0 0 0 1px var(--border-control,var(--border-strong));}
 /* FIX11-UI: sidebar resize focus was a 2px 55%-accent line
@@ -5591,7 +5566,7 @@ h6{font-size:var(--text-meta);font-weight:600;line-height:1.4;}
 /* 3. Quiet but visible suggestion boundary (still no filled card). */
 .suggestion-card{border-color:var(--border);}
 /* 6. Group labels at the meta floor, weight calmed to match. */
-.sp-row-group{font-size:var(--text-meta);font-weight:650;}
+/* RAY-F: sp-row-group base in surfaces.css. */
 @media (max-width:640px){
   /* 4. Phone composer: give the model name the room. Icon buttons keep the 44px touch floor */
   body .composer-controls{gap:0;padding-inline:0;}
