@@ -68,6 +68,16 @@
   auto-sends). Misspelt/unknown/repeated keys refuse
   saving nothing; exact totals/paging. No frontend
   change, first-load unchanged 420,989/455,000 B gz.
+- Round AV lane F (2026-12-28, local `rav/f`, no
+  file/push/merge): coarse 44px floors (sp-check/privacy
+  40, chat-instructions memory 22, poster summary 32,
+  skills search 36.8), disabled icon words AA both
+  themes, colour-vision status-dot shapes at first
+  paint, settings calculator/certificate/job/wishes
+  guides, dialog/menu CSS deferred; first-load
+  420,989 -> 419,418/455,000 B gz, boot 37 pinned.
+  test_rav_f 5 failed-first then 7 passed, neighbours
+  52 passed; 2 pre-existing failures verified on base.
   Gate not passed, not perfect.
 
 - Round AU seam complete (2026-12-28, local only, no

@@ -147,6 +147,35 @@ monthly-on-the-1st calendar, every-2nd-monday, almost-
 done, brace recipient). No frontend change, first-load
 unchanged 420,989/455,000 B gz. Gate not passed, not
 perfect; Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AV lane F, local `rav/f`, base
+RAU seam `48a5ad9d4`; no file/push/merge): coarse floors
+(sp-check and privacy labels 40 — surfaces bases beat the
+eager floor — chat-instructions memory label 22,
+poster-group summary 32, skills-search input 36.8,
+measured Chromium coarse 360/768/1280), disabled icon/
+sidebar-filter words opacity .85->.9 (4.15:1 light on
+elevated-2, now AA both themes on real grounds),
+colour-vision status-dot shapes eager at first paint
+(online filled / local square / offline hollow ring,
+>=3:1 every palette), settings guides (calculators,
+certificates/rent agreement, jobs/scholarship/admission/
+exam practice, wishes/photo/PPT/poster makers),
+slash/trigger menus, approval strip, profile popup,
+notebook source picker and chat-compare/panel/budget,
+artifact-share, project-source, citation-passage dialog
+CSS deferred to surfaces (hidden guards eager, approval
+strip stays transparent), boot count pinned (37 eager
+files). test_rav_f 5 failed-first then 7 passed; RAV-F +
+RAU/RAT/RAS/RAR/RAQ-F + fix17/fix24 52 passed isolated,
+RAM/RAN/RAO/RAP-F + 17 pin files 115 passed with 2
+pre-existing failures verified on the base (RAM-F
+headphones term, roundo voice-caption pin), untouched.
+First-load 420,989 -> 419,418/455,000 B gz (1,571 B
+reclaimed, 35,582 headroom, budget unchanged), AGENTS +
+23 pins re-pinned truthfully. Residuals: Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect.
 Updated 2026-12-28 (Round AU seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner target: file at 5,100 commits, fixing
