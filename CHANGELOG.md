@@ -1,5 +1,14 @@
 # Sangam changelog
 
+- Round AU seam complete (2026-12-28, local only, no
+  file/push/merge; lanes A-F + judge merged serially;
+  owner target file at 5,100 commits, no package before):
+  evidence RAU A-F+judge+fix28+RAP 120 passed isolated,
+  docs-drift 3, browser EXIT 0 562 PASS (flake rerun),
+  PoC PASS no new HIGH (74 files, 2 baseline), secret 0,
+  first-load 420,989/455,000 B gz. 3 fix28 failures were
+  stale pins, re-pinned truthfully. Gate not passed.
+
 - Round AU independent judge (2026-12-28, local
   `rau/judge`, merged seam `99e7aca7f`; no file/push/
   merge; benign surfaces only): fresh stranger variants

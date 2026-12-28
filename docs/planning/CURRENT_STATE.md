@@ -1,5 +1,33 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AU seam complete, local only,
+no file/push/merge: lanes A-F + independent judge merged
+serially; owner target: file at 5,100 commits, fixing
+continues, no package before target -- A floors/refusal/
+MCP/secret/Auto/paired-skill doors/restore approval
+gate; B closing-quote/bullet paste, plain labels, draft
+front-eviction fix, settings guides, shared Show/Hide;
+C preview/hiding/review-binding/robots/fix-verify/
+trackers; D create stale/download/draft-secret honesty;
+E plain spellings born-off IST never-auto-send + 3
+pre-existing fix28 failures fixed truthfully (all stale
+pins: media exact counts, fade comment rename, search.js
+lazy); F coarse/AA/colour-vision/settings/CSS deferred;
+judge benign stranger variants + RAP urlopen re-pin).
+Seam evidence final tree: RAU A-F+judge+fix28 five files
++RAP judge 120 passed isolated, docs-drift 3 passed,
+browser release exact CI EXIT 0 562 PASS (picker timeout
+flake first run, rerun green; fixtures copied from RAT
+seam after CDN 403), PoC changed-files PASS no new HIGH
+(74 files, 2 known baseline), secret grep 0, first-load
+420,989/455,000 B gz (34,011 headroom, budget
+unchanged). Residuals: dynamic-name judging name-based
+with per-call approval; shell/code unconfined under
+Always stated in UI; Windows GUI/controller, live
+provider/mailbox/media/mic, real phone/screen-reader,
+owner laptop, CI green post-push; gate not passed, not
+perfect.
+
 Updated 2026-12-28 (Round AU independent judge, local
 `rau/judge`, merged seam `99e7aca7f`; no file/push/merge;
 benign surfaces only): fresh stranger variants fixed
