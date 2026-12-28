@@ -1,5 +1,27 @@
 # Sangam changelog
 
+- Round BA lane E (2026-12-28, local `rba/e`, base
+  `00ebb0a37`; no file/push/merge): fresh plain
+  spellings fixed failing-first (test_rba_e 5
+  failed-first then 5 passed; neighbours 35 passed
+  isolated, scratch `/dev/shm/sangam-rba-e`, 2
+  pre-existing stale pins raw_e/rav_e) — automation
+  sat-and-sun/each-and-every-day/monthly-1st-day
+  triggers born off at 9am IST exact 03:30 UTC,
+  brief/backup/notify/agent actions and pending-task/
+  inbox/calendar-list/run/approval-waiting sections,
+  calendar once-in-a, seven-days-per-week, once-every-
+  quarter/3/4-months and evening/night weekday repeats,
+  goal/task ongoing/commence/planned-already/fully-
+  done/no-longer-needed/reviewing/paused and do-now/
+  do-last/importance/level priority spellings, life
+  spent-out/came-in/to-purchase/needed/checkup/visit-
+  place/reminder kinds and exact/amount-is amounts
+  (approx refuse, totals exact), email draft bullet/
+  CJK-wrap/trailing-note recipients stored plain,
+  never auto-sent. No frontend change, first-load
+  unchanged 420,317/455,000 B gz. Rejects in test
+  docstring. Gate not passed, not perfect.
 - Round AZ judge (2026-12-28, local `raz/judge`, seam
   `a699f7c6b`; no file/push/merge): fresh benign
   stranger variants fixed failing-first (test_raz_judge

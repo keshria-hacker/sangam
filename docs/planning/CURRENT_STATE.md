@@ -1,5 +1,57 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round BA lane E, local `rba/e`, base
+`00ebb0a37`; no file/push/merge): fresh plain spellings
+fixed failing-first (test_rba_e 5 failed-first then 5
+passed; RBA+RAZ+RAY+RAX+RAW+RAV+RAU E + RAZ judge
+neighbours 35 passed isolated, scratch
+`/dev/shm/sangam-rba-e`, 2 pre-existing stale pins on
+base: raw_e slash-name, rav_e curly-name -- later-judge
+accepted forms) -- automation on-sat-and-sun/sat-&-sun/
+saturdays-&-sundays, in-the-morning saturdays-and-
+sundays, each-saturday-and-sunday, every-day-of-week/
+each-and-every-day (either order) and monthly-1st-day
+time-first triggers (born off, 9am IST exact 03:30 UTC,
+run refused, undo restores off), send-briefing-for-
+today, prepare/make-my-brief, show-today's-brief, brief-
+please, morning-brief-now, prepare/make-briefing-please,
+backup-sangam/my-data, notify-me-in-chat, ping/message-
+me-now, agent-run-please, tell/start/run-the-agent
+actions, pending-task, task-lists, unread-email-inbox,
+calendar-events-list, meetings-list, workflow-run-today
+and approval-waiting/items-waiting-approval sections
+(new-emails/unread-messages stay unknown), calendar
+once-in-a-day/week/month/year, every-day-of-week,
+seven/7-days-per-week, once-every-quarter/3/4-months
+and monday/tuesday-evening(s), friday-night(s) repeats,
+goal/task currently-ongoing, now-in-progress, work-
+underway, started-work, has/just-started, not/still-not-
+started-yet, yet-to/to-commence, waiting-to-start-work,
+planned-already, done-fully, fully-finished/completed,
+work-completed, cancelled-already, no-longer-needed,
+will-not/won't-do + task reviewing, waiting/check/
+pending-checking, blocked/stuck-now, cannot/can't-move,
+paused-work, priority do-(it)-now, right-now,
+immediately, at-once, topmost/number-one, highest/
+lowest-importance, do-(it)-last, medium/normal-level,
+average/standard-importance and priority:-high/medium/
+low spellings, life spent-out, spent-cash, total-
+expense, received-in, cash/salary-got, payment/income-
+came-in, wages-received, to-purchase/purchase-items,
+market/daily/home/kirana-needed, grocery-list-items,
+doctor-visit-note, clinic/hospital-checkup, health-
+note-visit, my-saved-place, saved-home-address, place-
+to-visit, remind-me-later, remember-later, note-to-
+remember, please-remind/reminder-please kinds and
+exact/amount-is/total-amount amounts + INR/-/rupees/-/
+Rs. /-/₹ /- currencies (approx amounts refuse, totals
+exact), email draft bullet name marks, CJK wraps
+《》〈〉〔〕〖〗 and <addr> -work/-- work/~ work notes
+stored plain (never auto-send). No frontend change,
+first-load unchanged 420,317/455,000 B gz. Rejects in
+test docstring. Gate not passed, not perfect;
+Windows/live/phone/laptop owed.
+
 Updated 2026-12-28 (Round AZ judge, local `raz/judge`,
 seam `a699f7c6b`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_raz_judge
