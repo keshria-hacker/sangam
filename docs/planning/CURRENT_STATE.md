@@ -1,5 +1,35 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AY lane C, local `ray/c`,
+base RAX seam `fcdc41a42`; no file/push/merge): fresh
+benign variants fixed failing-first (test_ray_c 10
+failed-first then 10 passed isolated, scratch
+`/dev/shm/sangam-ray-c`; neighbours RAY/RAX-C/RAX-judge/
+RAW-C/RAW-judge/RAV-C/RAU-C/RAT-C 79 passed with 1
+pre-existing failure — RAT-C Sangam* delay pin
+contradicts RAX-C's wildcard-token rule, untouched) —
+preview nested *_url/*_endpoint/returnTo landings named
+(bare source/ref/origin/page/path/route/go/proxy/fallback
+stay unnamed), fresh user/room hosts named (form/poll/
+event capability ids stay unnamed), labelled/fetch
+destinations named (prose mentions stay ordinary), fresh
+health/financial query values redacted, fresh health/
+financial fill values hidden (ordinary fields readable),
+robots backslash full-address and %24 rules honoured
+(%2F stays encoded data), fresh delay/rate spellings
+honoured (word/sleep/fraction/sum stay refused),
+fix-verify brace/semicolon/comma, repaired/working/
+shipped, branch/date, checked-box and DONE/FIXED
+annotations honest (unchecked/TODO/(test)/(v2) stay
+different-file), fresh tracker hosts blocked (functional
+hosts/CDN loadable), batch query/path sub-delim and
+scheme-less/protocol-relative spellings dedupe (semicolon-
+query/duplicate-pair/double-slash/tracking/duplicate-order/
+bare-vs-empty stay distinct); backend only, first-load
+unchanged 419,884/455,000 B gz. Rejects in test docstring.
+Gate not passed, not perfect; Windows/live/phone/laptop
+owed.
+
 Updated 2026-12-28 (Round AX seam complete, local only:
 lanes A-F + judge merged; target file at 5,100).
 Evidence: RAX A-F+judge+docs-drift 56 passed isolated,
