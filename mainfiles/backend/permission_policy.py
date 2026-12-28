@@ -2272,7 +2272,27 @@ def is_secret_file_path(path: str) -> bool:
                  "database.sqlite3", "app.db", "dump.sql",
                  "backup.sql", "users.csv", "customers.json",
                  "employees.json", "payroll.xlsx",
-                 "salary.xlsx") or \
+                 "salary.xlsx",
+                 # RAQ-A: password-manager/wallet/provider/
+                 # bank/HR/identity/cloud JSON stores and
+                 # mfa/session/refresh/connection/pgp/gpg
+                 # stores are credential material by exact
+                 # name; guides beside them stay readable.
+                 "keeper.json", "roboform.json", "enpass.json",
+                 "keepass.json", "proton-pass.json",
+                 "ledger-live.json", "trezor-suite.json",
+                 "exodus-wallet.json", "electrum-wallet.json",
+                 "phantom-wallet.json", "solflare.json",
+                 "trust-wallet.json", "kraken-api.json",
+                 "gemini-api.json", "bank-of-america.json",
+                 "capital-one.json", "workday.json",
+                 "rippling.json", "jumpcloud.json",
+                 "cyberark.json", "oracle-cloud.json",
+                 "snowflake-key.json", "databricks-token.json",
+                 "mfa-codes.txt", "session-token.json",
+                 "refresh-token.json", "database-url.txt",
+                 "connection-string.txt", "pgp-key.asc",
+                 "gpg-key.asc") or \
         (name.startswith("pulumi.") and
          name.endswith((".yaml", ".yml")) and
          name not in ("pulumi.yaml", "pulumi.yml")) or \

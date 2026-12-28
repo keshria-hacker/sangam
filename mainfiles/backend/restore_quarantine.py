@@ -553,7 +553,14 @@ def _quarantine_scheduled_runs(conn, tables, counts):
                 ("promptAutocomplete",
                  "prompt_autocomplete_off"),
                 ("autoCopyResponse",
-                 "auto_copy_response_off")):
+                 "auto_copy_response_off"),
+                # RAQ-A: render-user-markdown (default-off)
+                # is a consent switch too — restored on, the
+                # owner's own messages render markdown links/
+                # images again. Default-on title/tags/
+                # follow-up switches stay.
+                ("renderUserMarkdown",
+                 "render_user_markdown_off")):
             if blob.get(key) is True:
                 blob[key] = False
                 counts[count_key] = counts.get(count_key, 0) + 1

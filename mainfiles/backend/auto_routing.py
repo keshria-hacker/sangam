@@ -135,7 +135,16 @@ LOCAL_PROVIDERS = frozenset({
     "mistral-local", "qwen-local", "deepseek-local",
     "smollm-local", "controlnet-local", "whisperx",
     "vosk-local", "bark-local", "xtts-local",
-    "musicgen-local"})
+    "musicgen-local",
+    # RAQ-A: the same local engines in their -local
+    # spellings are known-free too. A cloud twin
+    # (vllm-cloud) is not known-free.
+    "text-generation-inference-local", "llamafile-local",
+    "exllama-local", "aphrodite-local", "tensorrt-local",
+    "openvino-local", "coreml-local", "tflite-local",
+    "ncnn-local", "mnn-local", "sherpa-local",
+    "deepspeech-local", "nemo-local", "espnet-local",
+    "fairseq-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1115,7 +1124,10 @@ def _needs_from_request(
                                          # microphone parts need
                                          # audio input too.
                                          "recording",
-                                         "microphone")
+                                         "microphone",
+                                         # RAQ-A: call parts need
+                                         # audio input too.
+                                         "call")
                    for p in parts):
                 needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
@@ -1136,7 +1148,14 @@ def _needs_from_request(
                                          "movie", "animation",
                                          # RAP judge: clip
                                          # parts need vision.
-                                         "clip")
+                                         "clip",
+                                         # RAQ-A: screen-share/
+                                         # livestream/webinar/
+                                         # meeting parts need
+                                         # vision too.
+                                         "screen-share",
+                                         "livestream", "webinar",
+                                         "meeting")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer
