@@ -175,7 +175,9 @@ function renderResult(container, result, sceneTitle = '') {
       `Download video: ${sceneTitle || 'motion explainer'}`);
     container.appendChild(link);
     wireGuardedDownloadLinks(container, (message) => showToast(
-      { type: 'error', title: 'Download failed', message }));
+      { type: 'error', title: 'Download failed', message }),
+      (name) => showToast(
+        { type: 'success', title: `Downloaded ${name}` }));
   }
   container.appendChild(el('<h4>Storyboard — review each step</h4>'));
   const grid = el('<div data-motion-storyboard></div>');
@@ -306,6 +308,7 @@ export async function renderMotionSection(bodyEl) {
   let templateValue = '';
   let renderActive = false;
   let renderedScene = null; // snapshot the shown video belongs to
+  let renderedJobId = null; // job that snapshot belongs to
   let sentChatId = null;
   let sentForJobId = null;
   let messageSentForJobId = null;
@@ -322,6 +325,11 @@ export async function renderMotionSection(bodyEl) {
     if (sceneSnapshot() !== renderedScene) {
       statusLine.textContent = 'The video below is from the earlier scene. '
         + 'Render again to see your changes; Send video to chat sends that earlier video.';
+    } else if (statusLine.textContent.startsWith(
+        'The video below is from the earlier scene.')) {
+      // RAN-D: editing back to the rendered scene left the
+      // stale word standing over a video that matches again.
+      statusLine.textContent = 'The video below matches the scene above.';
     }
   };
   for (const field of [titleInput, codeInput, qualitySelect]) {
@@ -403,6 +411,15 @@ export async function renderMotionSection(bodyEl) {
       const result = data.result || {};
       if (data.status === 'succeeded' && result.video) {
         currentResult = result;
+        // RAN-D: a history pick was judged against no scene (or
+        // another render's), so edits after picking gave no
+        // earlier-scene word. Snapshot the scene as picked;
+        // a render started here keeps its render-time snapshot
+        // so edits while rendering still count.
+        if (renderedJobId !== job.id) {
+          renderedJobId = job.id;
+          renderedScene = sceneSnapshot();
+        }
         statusLine.textContent = `Render succeeded (${result.engine || 'unknown engine'}).`;
         renderResult(resultBox, result, job.title || titleInput.value);
         const alreadySent = sentForJobId === job.id && sentChatId;
@@ -608,6 +625,7 @@ export async function renderMotionSection(bodyEl) {
       })).json();
       const job = { id: created.id, status: created.status, title: titleInput.value.trim() };
       renderedScene = sceneSnapshot();
+      renderedJobId = job.id;
       history.unshift(job);
       await refreshHistory();
       pollJob(job);

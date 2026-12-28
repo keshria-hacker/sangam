@@ -2091,6 +2091,14 @@ def is_secret_file_path(path: str) -> bool:
                 and name == "gradle.properties")
             or (lowered[-2] == ".kube" and name == "config")
             or (lowered[-2] == ".docker" and name == "config.json")
+            # RAN-A: minio/mc credential configs by location,
+            # like .docker/config.json.
+            or (lowered[-2] in (".minio", ".mc")
+                and name == "config.json")
+            or (lowered[-2] in (".borg", ".duplicati")
+                and name == "passphrase")
+            or (lowered[-2] == ".kopia"
+                and name == "repository.config")
             # RAI judge: cloud/CLI credential configs by
             # location, like gh hosts.yml.
             or lowered[-2] in (".oci", ".supabase")
@@ -2140,7 +2148,13 @@ def is_secret_file_path(path: str) -> bool:
     # RAJ-A: keychain/seed/mnemonic/recovery/private-key and
     # stream/bot token files likewise. RAK-A:
     # insecure_private_key carries the words in the middle,
-    # not only at the front.
+    # not only at the front. RAN-A: bare recovery/otp/2fa/
+    # token/auth/session/cookie text files and the rclone/
+    # ansible-vault configs are credential stores by exact
+    # name; the guides beside them stay readable.
+    # RAN judge: identity/financial/medical documents by name
+    # are sensitive material like a passport value; resume/
+    # photo/notes/degree/contract stay readable.
     return "secret" in name or "credential" in name or \
         "private_key" in name or "private-key" in name or \
         name.startswith((
@@ -2154,7 +2168,26 @@ def is_secret_file_path(path: str) -> bool:
             # by name, like the seed/mnemonic files.
             ".consul-token", ".nomad-token", "recovery-codes",
             "recovery_codes", "backup-codes", "backup_codes",
-            "totp.", "totp_", "cert9.db"))
+            "totp.", "totp_", "cert9.db")) or \
+        name in ("recovery.txt", "otp.txt", "2fa.txt",
+                 "tokens.txt", "auth.txt", "session.txt",
+                 "cookie.txt", ".rclone.conf",
+                 "ansible-vault.txt",
+                 # RAN judge: a whole backup/database file
+                 # carries every secret inside it.
+                 "backup.zip", "database.sqlite") or \
+        name.startswith((
+            "aadhaar", "aadhar", "pan-card", "pan_card",
+            "passport", "driving-licence", "driving-license",
+            "bank-statement", "bank_statement", "salary-slip",
+            "salary_slip", "tax-return", "tax_return",
+            "medical-record", "medical_record", "prescription",
+            "insurance-policy", "insurance_policy", "will.",
+            "deed.", "id-card", "id_card", "voter-id",
+            "voter_id", "ration-card", "ration_card",
+            "birth-certificate", "birth_certificate",
+            "marriage-certificate", "marriage_certificate",
+            "marksheet"))
 
 
 def is_git_config_path(path: str) -> bool:

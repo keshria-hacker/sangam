@@ -2341,7 +2341,7 @@ details.sg-panel-collapse > summary,
    the closing marker; as selector text it invalidated this whole
    rule, so disabled fields lost the sunken ground again. */
 .tool-tab-body :is(input,select,textarea):disabled{
-  opacity:.75;cursor:not-allowed;background:var(--surface-sunken);}
+  opacity:.9;cursor:not-allowed;background:var(--surface-sunken);}
 .tool-tab-body label:has(> input:disabled){
   cursor:not-allowed;color:var(--text-tertiary);}
 .tool-tab-body label:has(> input:disabled) input{cursor:not-allowed;}
@@ -2381,7 +2381,7 @@ textarea[aria-invalid="true"]:focus{
    opacity); class :disabled rules still win by specificity.
    RAL-F: .55 dimmed disabled words to ~3.4:1 (and stacked on
    the send button at ~2.1:1); .75 mirrors the .btn law. */
-button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.75;cursor:not-allowed;}
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.9;cursor:not-allowed;}
 /* Analytics: compared numbers align (tabular), bars are quiet pills
    that settle instead of jumping, grid header sticks + row hover. */
 .analytics-usage dd,.astat-total strong,.astat-row strong,.abar-count{
@@ -3252,3 +3252,87 @@ details.sg-panel-collapse > summary,
 .diag-group summary,.ca-run-options summary,
 .tune-row select,.model-tool-selection label{min-height:44px}
 .memory-row .memory-del{min-width:44px;min-height:44px}}
+
+/* RAN-F: moved from eager style.css — Devices pair card, model
+   fit, diagrams section, image ops, Writing Studio/polish,
+   privacy-overview grid and builder steps only render after
+   sign-in + interaction, by which time this sheet is
+   media="all". LAN banner and /pair page stay eager. */
+.privacy-overview-grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:var(--space-6); margin-block:var(--space-6);}
+.privacy-overview-grid section{min-width:0; overflow-wrap:anywhere; border:1px solid var(--border); border-radius:var(--radius-md); padding:var(--space-6);}
+.privacy-overview-grid h4{margin:0 0 var(--space-4);}
+/* P51B88-C: checkbox rows at switch-row height (40/44px), not ~20px text lines. */
+.privacy-overview-grid label{display:flex; align-items:center; gap:var(--space-3); min-height:var(--space-20); margin-block:var(--space-1); cursor:pointer;}
+.privacy-overview-grid [role="status"]{margin-block:var(--space-3);}
+/* Batch 6: Devices & LAN access (Settings → Devices) */
+.devices-section .lan-url-list{ margin: var(--space-3) 0 var(--space-3) var(--space-9); }
+.devices-section .lan-url-list code{ word-break: break-all; }
+.devices-note code{ word-break: break-all; }
+.devices-pair-form{ display: flex; gap: var(--space-4); flex-wrap: wrap; align-items: center; margin: var(--space-4) 0; }
+.devices-pair-form[hidden]{ display: none; }
+.pair-card{ border: 1px solid var(--border); border-radius:var(--radius-10); padding: var(--space-7); margin: var(--space-5) 0; max-width: 420px; }
+.qr-wrap{ background: #fff; border-radius:var(--radius-sm); padding: var(--space-5); display: inline-block; margin-bottom: var(--space-4); }
+.qr-wrap canvas{ display: block; }
+.pair-code{
+  font-family: var(--font-mono, monospace);
+  font-size: var(--text-hero);
+  letter-spacing: 8px;
+  font-weight: 700;
+  margin: var(--space-3) 0;
+}
+.device-row{ display: flex; gap: var(--space-5); align-items: center; justify-content: space-between; flex-wrap: wrap; padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }
+.device-row:last-child{ border-bottom: none; }
+.devices-unreachable{ border: 1px solid var(--border); border-radius:var(--radius-10); padding: var(--space-8); margin: var(--space-5) 0; }
+.devices-unreachable p:first-child{ font-weight: 600; }
+.threat-list{ margin: var(--space-3) 0 var(--space-6) var(--space-9); }
+.cert-fingerprint{ word-break: break-all; font-size: var(--text-meta); }
+/* Batch 7: Model Fit + Diagrams + Image Ops (appended only) */
+.fit-section .fit-form{ display: flex; gap: var(--space-4); flex-wrap: wrap; align-items: end; margin: var(--space-5) 0; }
+.fit-row{ display: flex; gap: var(--space-6); flex-wrap: wrap; align-items: baseline; padding: var(--space-4) 0; border-bottom: 1px solid var(--border); }
+.fit-label.fit-ok{ color: var(--success); font-weight: 600; }
+.fit-label.fit-no{ color: var(--danger); font-weight: 600; }
+.diagrams-section .diagrams-picker{ display: flex; gap: var(--space-4); flex-wrap: wrap; margin: var(--space-5) 0; }
+.diagrams-section .diagrams-brand-row{ display: flex; gap: var(--space-4); flex-wrap: wrap; margin: var(--space-5) 0; }
+.diagrams-section .diagrams-preview{ overflow: auto; margin-top: var(--space-5); }
+.image-ops{ margin: var(--space-8) 0; }
+.image-ops .image-gen-row{ margin: var(--space-4) 0; }
+/* Writing Studio (P3-6, P3-20): five small writing tools in Create. Token-based
+   only — no hardcoded colours or spacing. */
+.writing-studio{display:flex; flex-direction:column; gap:var(--space-8);}
+.writing-panel{padding:var(--space-6); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-md);}
+.writing-panel h4{margin:0 0 var(--space-2);}
+.writing-panel .settings-hint{margin:0 0 var(--space-4);}
+.writing-textarea{width:100%; box-sizing:border-box; font-family:var(--font-mono); font-size:var(--text-sm);}
+/* FIX41-D: writing output was a mono box inside the panel card
+   (same fill, border in border). Output now flows transparent on
+   the panel in reading type; code/BibTeX keep mono via .writing-code. */
+.writing-output{white-space:pre-wrap; word-break:break-word; padding:0; background:transparent; border:none; font:inherit; font-size:var(--text-sm); line-height:1.65; margin:var(--space-4) 0 0;}
+.writing-output.writing-code{font-family:var(--font-mono);}
+.writing-actions{display:flex; gap:var(--space-4); flex-wrap:wrap; align-items:center; margin-top:var(--space-4);}
+.writing-form{display:flex; flex-direction:column; gap:var(--space-4);}
+/* Writing polish (P3-20): underlines + per-suggestion accept/reject.
+   Token-based only — no hardcoded colours or spacing. */
+.polish-underline{text-decoration:underline wavy var(--danger) 2px; text-underline-offset:3px;}
+.polish-underline.polish-review{text-decoration-color:var(--warning);}
+.polish-suggestion{padding:var(--space-4); margin-top:var(--space-4); background:var(--bg-secondary); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
+.polish-suggestion p{margin:0 0 var(--space-2);}
+.polish-suggestion .settings-hint{margin:0 0 var(--space-2);}
+.polish-quote{font-family:var(--font-mono); font-size:var(--text-sm); background:var(--bg-surface); border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:0 var(--space-2);}
+.builder-steps{display:flex; gap:var(--space-2); flex-wrap:wrap; margin:var(--space-3) 0;}
+.builder-step{font-size:var(--text-sm); padding:var(--space-1) var(--space-3); border:1px solid var(--border-soft); border-radius:var(--radius-sm);}
+.builder-step.active{border-color:var(--accent, var(--border-soft)); font-weight:600;}
+/* RAN-F: create doc/sheet/slide toolbar buttons measured 36px
+   coarse — this sheet's toolbar min-height beat the eager
+   coarse 44px floors. Last, coarse only. */
+@media (pointer:coarse){
+.create-ed-tools .btn-secondary,.sheet-toolbar .btn-secondary,
+.slide-toolbar .btn-secondary,.slide-block-tools .btn-secondary{min-height:44px}}
+/* RAN judge: this sheet loads last, so its non-coarse
+   sub-44 rules beat the eager coarse floors for sheet tabs,
+   outline items, poster/slide controls, calendar chips and
+   formula rows. Last, coarse only, 44px. */
+@media (pointer:coarse){
+.sheet-tab,.create-doc-outline-item,.poster-layer-btn,
+.slide-thumb-move button,.calendar-more,.calendar-chip,
+.create-ed-bar .btn-sm,.sheet-formula{min-height:44px}
+.poster-layer-btn,.slide-thumb-move button{min-width:44px}}

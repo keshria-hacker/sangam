@@ -879,13 +879,23 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         .replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'source';
       const name = `${base}.${ext}`;
       const exportedContent = textarea.value;
+      const exportedTitle = wrap.querySelector('#ceTitle').value;
+      const exportedLanguage = wrap.querySelector('#ceLang')?.value || a.language;
       try {
         const { downloadText } = await import('../../shared/downloads.js');
         downloadText(exportedContent, name);
+        // RAN-D: a title/language pick changed while exporting
+        // was never named, unlike the words beside it.
+        const staleParts = [
+          textarea.value !== exportedContent
+            ? 'It holds the earlier words — you typed more while it exported.' : '',
+          wrap.querySelector('#ceTitle').value !== exportedTitle
+            ? 'It holds the earlier title — export again for the title now on screen.' : '',
+          (wrap.querySelector('#ceLang')?.value || a.language) !== exportedLanguage
+            ? 'It holds the earlier language pick — export again for the language now picked.' : '',
+        ].filter(Boolean);
         showToast({ type: 'success', title: `Exported ${name}`,
-          message: textarea.value !== exportedContent
-            ? 'It holds the earlier words — you typed more while it exported.'
-            : undefined });
+          message: staleParts.join(' ') || undefined });
       } catch {
         showToast({ type: 'error', title: 'Export failed',
           message: 'Nothing was downloaded.' });
@@ -909,6 +919,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
         exportBtn.setAttribute('aria-busy', 'true');
         exportBtn.textContent = 'Exporting…';
         const exportedContent = textarea.value;
+        const exportedTitle = wrap.querySelector('#ceTitle').value;
         const exportedVersion = viewVersion?.version;
         try {
           const res = await apiFetch(`/artifacts/${a.id}/export`, {
@@ -936,11 +947,15 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
           link.href = url; link.download = name; link.click();
           setTimeout(() => URL.revokeObjectURL(url), 1000);
           const note = exportNoteText(res);
-          const stale = textarea.value !== exportedContent
-            ? 'It holds the earlier words — you typed more while it exported.'
-            : exportedVersion
-              ? `It holds version ${exportedVersion}, the one you are viewing.`
-              : null;
+          const stale = [
+            textarea.value !== exportedContent
+              ? 'It holds the earlier words — you typed more while it exported.' : '',
+            // RAN-D: title changed while exporting was unnamed.
+            wrap.querySelector('#ceTitle').value !== exportedTitle
+              ? 'It holds the earlier title — export again for the title now on screen.' : '',
+            exportedVersion
+              ? `It holds version ${exportedVersion}, the one you are viewing.` : '',
+          ].filter(Boolean).join(' ') || null;
           showToast({ type: 'success', title: `Exported ${name}`,
             message: [stale, note].filter(Boolean).join(' ') || undefined });
         } catch (err) {

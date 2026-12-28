@@ -366,7 +366,7 @@ const CUSTOM_CONTROLS = {
     ['Save budgets', 'Save the budget limits and policies.', '#budgetSave', 'budget save'],
     // RAM-F: "premium"/"free plan"/"pricing" dead-ended (pricing
     // suggested "writing"); there is no Sangam subscription.
-    ['Sangam price & free plan', 'Sangam itself has no premium plan or subscription — it is free on this computer, and a local model is free too. Only an online provider may charge for its models; the spending limits here cap that.', '#budgetDailyHard', 'premium free plan pricing price subscription paid upgrade pro'], 
+    ['Sangam price & free plan', 'Sangam itself has no premium plan or subscription — it is free on this computer, and a local model is free too. Only an online provider may charge for its models; the spending limits here cap that.', '#budgetDailyHard', 'premium free plan pricing price subscription paid upgrade pro upi payment method coupon referral'], 
   ],
   // P51B85-C: a preset is a bundle, not the setting itself — its
   // description mentioning voice/usage/theme made it a search hit
@@ -467,8 +467,10 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'video call calling camera meeting zoom'],
     // RAI-B: "microphone/location/notification permission"
     // dead-ended; device permissions are not Sangam switches.
-    ['Device permissions', 'Microphone, camera, location and notification permission are your browser or device settings — there is no permission switch in Sangam. Voice recording is in Voice, and the honest guide is in Data overview.',
-      '[data-device-permission-guide]', 'device permission permissions microphone mic camera location notification notifications allow access browser'],
+    ['Device permissions', 'Microphone, camera, location, notification, storage and file permission are your browser or device settings — there is no permission switch in Sangam. Voice recording is in Voice, folders you choose to share are in Agents & safety, and the honest guide is in Data overview.',
+      // RAN judge: "storage permission" / "file permission"
+      // dead-ended beside the other device permissions.
+      '[data-device-permission-guide]', 'device permission permissions microphone mic camera location notification notifications allow access browser storage permission file permission'],
     // RAI judge: printer/autofill/password manager dead-ended;
     // honest guides like camera (device/browser settings).
     ['Printer', 'There is no printer switch in Sangam — printing uses your browser or device print dialog, and your printer itself is a device setting, in Data overview.',
@@ -482,10 +484,14 @@ const CUSTOM_CONTROLS = {
     // RAJ-B: "private mode" dead-ended, then led to public-link
     // review; the private mode a beginner means is temporary chat.
     ['Private mode (temporary chat)', 'Private mode in Sangam is a temporary (no-save) chat — start one from the Temporary button in chat, or make new chats temporary by default in Chat settings. This guide is in Data overview.',
-      '[data-camera-guide]', 'private mode temporary incognito no save'],
+      '[data-camera-guide]', 'private mode temporary incognito no save guest'],
     // RAK-B: "battery" dead-ended; honest guide, no fake switch.
     ['Battery', 'There is no battery switch in Sangam — a local model uses this computer like any app, and your device battery settings own power saving. What Sangam tells you is in Telling you things; this guide is in Data overview.',
-      '[data-camera-guide]', 'battery power saving saver drain charge data saver'],
+      // RAN judge: "power saver" / "battery saver" dead-ended.
+      '[data-camera-guide]', 'battery power saving saver drain charge data saver power saver battery saver'],
+    // RAN-B: "guest" dead-ended; there is no guest mode.
+    ['Guest mode', 'There is no guest mode in Sangam — a chat that saves nothing is a temporary chat (the Temporary button in chat), and letting someone else use this computer safely means signing out in Profile & password. This guide is in Data overview.',
+      '[data-camera-guide]', 'guest visitor anonymous without account someone else'],
     // RAL-F: "gesture"/"swipe"/"mouse speed" dead-ended; honest
     // guide, no fake switch (device owns pointer settings).
     ['Mouse, touchpad & gestures', 'There is no mouse, touchpad or gesture switch in Sangam — pointer speed, scrolling and swipe gestures are your device settings. Sangam using your mouse and keyboard with your approval is Computer control, in Agents & safety; this guide is in Data overview.',
@@ -501,7 +507,37 @@ const CUSTOM_CONTROLS = {
     ['Kids, parental control & safe search', 'There is no parental-control or safe-search switch in Sangam — content filters you set yourself are in Agents & safety (Your actions & filters), and a child\u2019s device controls stay with the device. This guide is in Data overview.',
       '[data-camera-guide]', 'kids parental control safe search children child safety family'],
     ['Full screen, landscape & keep screen on', 'There is no full-screen, landscape or keep-screen-on switch in Sangam — rotation, screen timeout and full screen are your browser or device settings; installing Sangam as an app is in Devices & LAN access. This guide is in Data overview.',
-      '[data-camera-guide]', 'fullscreen full screen landscape rotate screen orientation keep screen on screen timeout wake lock stay awake'],
+      '[data-camera-guide]', 'fullscreen full screen landscape rotate screen orientation keep screen on screen timeout wake lock stay awake split screen picture floating window always display auto rotate refresh rate'],
+    // RAN-F: beginner words that dead-ended (device/display/
+    // profile/browser-owned, or no such Sangam switch).
+    ['Cast, hotspot, AirDrop, NFC & roaming', 'There is no cast, hotspot, AirDrop, NFC or roaming switch in Sangam — those are your device settings. Pairing a phone with Sangam over your Wi-Fi is in Devices & LAN access; this guide is in Data overview.',
+      '[data-camera-guide]', 'cast tv hotspot airdrop nfc roaming nearby share'],
+    ['Gallery, photos & flashlight', 'There is no gallery or flashlight switch in Sangam — attach a photo with the attach button beside the message box, and gallery permission and the flashlight are your device settings. This guide is in Data overview.',
+      '[data-camera-guide]', 'gallery photos permission flashlight torch photo access'],
+    ['Read receipts, typing & last seen', 'Sangam is for one person, so there are no read receipts, typing indicator, last-seen or online-status switches — nobody else sees your chats unless you share a link, and public links are reviewed here in Data overview.',
+      '[data-camera-guide]', 'read receipts typing indicator last seen online status seen'],
+    ['Download folder & default browser', 'There is no download-folder or default-browser switch in Sangam — downloads go where your browser saves them, and which browser opens links is your device setting. This guide is in Data overview.',
+      '[data-camera-guide]', 'download folder where downloads go default browser open links'],
+    ['Stickers & GIFs', 'There is no sticker or GIF switch in Sangam — you can attach a picture or GIF file with the attach button beside the message box. This guide is in Data overview.',
+      '[data-camera-guide]', 'stickers gif sticker'],
+    // RAN judge: focus/reading/eye/cursor/transparency/
+    // ringtone/blocklist/dictionary words dead-ended; honest
+    // guides naming the device/browser owner or the real
+    // Sangam place, no fake switch.
+    ['Focus mode & reading mode', 'There is no focus mode or reading mode switch in Sangam — focus mode is your device setting, reading mode is your browser or device, and quiet hours in Telling you things hold non-urgent tellings. This guide is in Data overview.',
+      '[data-camera-guide]', 'focus mode reading mode concentration reader'],
+    ['Eye comfort & blue light', 'There is no eye comfort or blue light switch in Sangam — those are your device display settings. Sangam\u2019s own theme and colours are in Appearance; this guide is in Data overview.',
+      '[data-camera-guide]', 'eye comfort blue light night light eye strain'],
+    ['Cursor size & pointer size', 'There is no cursor size or pointer size switch in Sangam — pointer size and speed are your device accessibility settings. This guide is in Data overview.',
+      '[data-camera-guide]', 'cursor size pointer size mouse pointer bigger cursor'],
+    ['Transparency & blur', 'There is no transparency or blur switch in Sangam — background artwork choices are in Appearance, and window transparency is your device setting. This guide is in Data overview.',
+      '[data-camera-guide]', 'transparency transparent blur glass frosted'],
+    ['Ringtone & notification sound', 'There is no ringtone or notification sound switch in Sangam — sounds are your browser or device settings, and what Sangam tells you is in Telling you things. This guide is in Data overview.',
+      '[data-camera-guide]', 'ringtone notification sound alert sound message tone'],
+    ['Blocklist, allowlist & blocked sites', 'There is no blocklist, allowlist or blocked-sites switch for browsing in Sangam — blocked sites are your browser or device controls, and filters you set yourself are in Agents & safety. This guide is in Data overview.',
+      '[data-camera-guide]', 'blocklist allowlist blocked sites block site whitelist blacklist'],
+    ['Dictionary & spell check', 'There is no dictionary or spell check switch in Sangam — spell check and your personal dictionary are your browser or device keyboard settings. This guide is in Data overview.',
+      '[data-camera-guide]', 'dictionary spell check spelling autocorrect keyboard'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],
@@ -522,7 +558,7 @@ const CUSTOM_CONTROLS = {
     ['Date & time format', 'There is no date format or 24 hour switch in Sangam — dates and times follow your device, and quiet hours use the Timezone here, in Telling you things.', '[data-telling-timezone]', 'date format 24 hour 12 hour clock format am pm military'],
     // RAI judge: bedtime/alarm/timer/celsius dead-ended beside
     // quiet hours and reminders; honest guides, no fake switch.
-    ['Bedtime, alarm & timer', 'There is no alarm or timer switch in Sangam — quiet hours hold tellings overnight here, and reminders are set by asking Sangam. Your device clock app owns alarms and timers.', '[data-telling-quiet-start]', 'bedtime alarm timer wake up clock reminder reminders pomodoro focus timer study timer'],
+    ['Bedtime, alarm & timer', 'There is no alarm, timer, stopwatch or world clock switch in Sangam — quiet hours hold tellings overnight here, and reminders are set by asking Sangam. Your device clock app owns alarms, timers, the stopwatch and world clock.', '[data-telling-quiet-start]', 'bedtime alarm timer wake up clock reminder reminders pomodoro focus timer study timer stopwatch world clock'],
     ['Temperature units (Celsius / Fahrenheit)', 'There is no temperature or distance unit switch in Sangam — weather and distance answers follow the words you ask with; ask for Celsius or Fahrenheit, kilometres or miles, in the message itself.', '[data-telling-timezone]', 'celsius fahrenheit temperature weather units degrees metric imperial kilometres kilometers miles distance'],
     ['Quiet hours', 'Hold non-urgent tellings between these times — in Telling you things.', '[data-telling-quiet-start]', 'quiet hours do not disturb dnd night silence bedtime sleep sleep mode bedtime mode silent mode distraction free focus'],
   ],
@@ -530,7 +566,14 @@ const CUSTOM_CONTROLS = {
     ['Change password', 'Change your password in Profile & password.', '[data-pw-current]', 'password change forgot password reset password'],
     ['Display name & avatar', 'Your name and picture on your messages.', '[data-profile-name]', 'profile display name avatar photo bio username change name emoji'],
     ['Sign out', 'Sign out of Sangam on this device.', '[data-profile-signout]', 'sign out logout log out login'],
+    // RAN-B: "sign up" / "create account" dead-ended; a new
+    // account is made on the sign-in screen, not in Settings.
+    ['Sign up / create account', 'You are already signed in. A new account is created on the sign-in screen — sign out here first, then choose Create account there. This guide is in Profile & password.', '[data-profile-signout]', 'sign up signup create account register new account join'],
     ['Delete account', 'Permanently delete your account and its data, in Profile & password.', '[data-delete-account-password]', 'delete account remove account erase account close account deactivate clear data wipe everything'],
+    // RAN-F: "multiple/switch/add account" and personal-detail
+    // words dead-ended; profile holds name, picture, password.
+    ['Accounts & your details', 'Sangam is for one person on this computer — there is no add-account or switch-account switch, and no date-of-birth, gender, phone-number or recovery-email fields. Your name, picture and password are here in Profile & password; sign out to use another account.',
+      '[data-profile-name]', 'multiple accounts switch account add account date birth gender phone number recovery email'],
   ],
   backups: [
     ['Restore a backup by hand', 'Restoring is not a button yet — the by-hand steps, and what comes back switched off, are in Backups.', '[data-backup-restore-guide] summary', 'restore backup recover bring back data undo manual hand'],
@@ -544,11 +587,17 @@ const CUSTOM_CONTROLS = {
       '[data-totp-area]', 'antivirus malware hacked virus infected security check compromised'],
     ['Fingerprint, face unlock & screen lock', 'There is no fingerprint, face-unlock or screen-lock switch in Sangam — your device lock and your Sangam password protect it, and two-factor authentication here adds a code at sign-in, in Security.',
       '[data-totp-area]', 'fingerprint biometric face unlock screen lock app lock lock app pin code touch id face id'],
+    // RAN-B: "scam" / "fraud" dead-ended beside antivirus.
+    ['Scam, fraud & phishing messages', 'There is no scam switch in Sangam — Sangam never asks for your password or API key by message. If a message claims to be Sangam and asks for either, do not reply; change your password in Profile & password and turn on two-factor authentication here, in Security.',
+      '[data-totp-area]', 'scam fraud phishing fake message impersonation'],
   ],
   devices: [
     // RAJ-B: "qr code" led to the Camera guide; the QR a beginner
     // means is phone pairing, in Devices & LAN access.
     ['Link your phone (QR code)', 'Scan the QR code with your phone, or type the 6-digit code, in the Link your phone card in Devices & LAN access.', '[data-pair-name]', 'qr code scan pair pairing phone link connect'],
+    // RAN-B: "hotspot" dead-ended; pairing needs one shared
+    // network, and a phone hotspot can be that network.
+    ['Phone hotspot for pairing', 'There is no hotspot switch in Sangam — your phone and this computer must be on the same network to pair. A phone hotspot works if this computer joins that hotspot; pairing itself is in the Link your phone card in Devices & LAN access.', '[data-pair-name]', 'hotspot tethering same network wifi wi-fi'],
     ['Device name for pairing', 'Name another device before starting pairing, in the Link your phone card.', '[data-pair-name]', 'phone laptop pair pairing connect link'],
     ['Refresh pending device pairings', 'Check for new requests waiting for your approval.', '[data-pairings-refresh]', 'reload requests'],
     ['Revoke all paired devices', 'End access for all devices paired to this Sangam server.', '[data-revoke-all]'],

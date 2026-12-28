@@ -608,14 +608,21 @@ export function renderDesignTab(bodyEl) {
       }
       guideBusy = true;
       syncGuideBusy();
+      // RAN judge: the guide can be edited while the export
+      // fetches; snapshot what was pressed so the success
+      // words can name the earlier version honestly.
+      const exportedGuideText = guideEl.value.trim();
       try {
         const format = btn.dataset.dsExport;
         const res = await apiFetch(`/design-systems/${savedGuideId}/export?format=${format}`, { signal: lifetime.signal });
         const blob = await res.blob();
         if (!blob.size) throw new Error('The download came back empty.');
         downloadBlob(blob, format === 'markdown' ? 'DESIGN.md' : `tokens.${format}`);
-        showGuideStatus(format === 'markdown' ? 'Design guide downloaded.'
-          : format === 'css' ? 'CSS downloaded.' : 'Colours downloaded.');
+        const what = format === 'markdown' ? 'Design guide'
+          : format === 'css' ? 'CSS' : 'Colours';
+        showGuideStatus(guideEl.value.trim() !== exportedGuideText
+          ? `${what} downloaded — it is the earlier saved guide, not the words you just edited. Save the guide again to download the newer words.`
+          : `${what} downloaded.`);
       } catch (err) {
         // RAC-D: a bare reason left it unclear whether a file
         // had landed; say plainly that nothing was downloaded.

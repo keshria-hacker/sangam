@@ -102,7 +102,9 @@ def test_present_counter_readable_on_dark_backdrop():
 
 
 def test_design_preview_note_has_padding():
-    assert ".ds-preview > .settings-hint" in STYLE
+    # RAN judge: the rule lives in surfaces.css (lazy sheet),
+    # not eager style.css — pin where it actually is.
+    assert ".ds-preview > .settings-hint" in SURFACES
 
 
 def test_first_load_within_budget():

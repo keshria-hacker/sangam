@@ -262,6 +262,20 @@ _PAT_ALWAYS_BLOCKED_PATTERNS = (
     re.compile(r"^/(delete-account|change-password)$"),
     re.compile(r"^/security/runs/[^/]+/(downloads|screenshots)"
                r"(/|$)"),
+    # RAN-A: the paired-phone floor already refuses these
+    # reads — egress/proof ledgers, chat-share privacy and
+    # voice egress name hosts a leaked token must not take.
+    # Security-run reads stay ordinary (RAC-C pin); single-item
+    # chat export and ordinary reads unchanged.
+    re.compile(r"^/ledgers/(egress|proof)(/|$)"),
+    re.compile(r"^/privacy/chat-shares$"),
+    re.compile(r"^/voice/egress$"),
+    # RAN judge: config-audit, archive-review and the
+    # abstention/improvement ledgers are the same audit/
+    # privacy record class; memory/audit stays pinned ordinary.
+    re.compile(r"^/config-audit$"),
+    re.compile(r"^/privacy/archive-review$"),
+    re.compile(r"^/ledgers/(abstention|improvement)(/|$)"),
 )
 # Provider-key mutation/test and device management are session-only.
 _PAT_BLOCKED_MUTATION_PATTERNS = (
@@ -833,6 +847,23 @@ _PAT_BLOCKED_MUTATION_PATTERNS = (
     re.compile(r"^/eval-depth/trained-models(/|$)"),
     re.compile(r"^/distribution/eval-loop/datasets/[^/]+"
                r"(/cases/[^/]+)?$"),
+    # RAN-A: the paired-phone floor already refuses these
+    # classes — password doors spelled without /auth, a
+    # skill-proposal review, eval baseline/gate/label/
+    # score-offline/skill-gate verdicts, a bulk sheet import
+    # and a media rerun. Reads, cancels, creating a pending
+    # security run and ordinary admin-lite writes unchanged.
+    re.compile(r"^/(everyday/password|forgot-password|"
+               r"reset-password)$"),
+    re.compile(r"^/review/skill-proposal$"),
+    re.compile(r"^/eval-suites/[^/]+/(baseline|gate|"
+               r"score-offline|results/[^/]+/label)$"),
+    re.compile(r"^/eval-depth/skill-gate$"),
+    re.compile(r"^/artifacts/import-sheet$"),
+    re.compile(r"^/media/[^/]+/rerun$"),
+    # RAN judge: deleting an eval case removes attestation
+    # material like deleting the suite; creating/reading stay.
+    re.compile(r"^/eval-suites/[^/]+/cases/[^/]+$"),
 )
 
 # Extra writes the "chat" scope allows on top of read.
@@ -1017,17 +1048,26 @@ def clean_pasted_code(code: str) -> str:
     import unicodedata
 
     normalised = unicodedata.normalize("NFKC", code or "")
+    # RAN-B: "verification code: …", a dash label, a list line
+    # and a sentence "!" are the same paste shape.
+    # RAN judge: a quote marker ("> 123456") is paste too.
+    normalised = re.sub(r"^\s*(?:[-*+•·→➜>]|\d+[.)])\s+",
+                        "", normalised)
     labelled = re.fullmatch(
-        r"\s*(?:your\s+)?(?:code|otp|one[- ]time code)"
-        r"\s*(?:is|:|=)?\s*(\d{6})\.?\s*",
+        # RAN judge: "PIN: …" / "Passcode: …" labels and a
+        # sentence comma glued on are paste shape too.
+        r"\s*(?:your\s+)?(?:verification\s+code|code|otp"
+        r"|one[- ]time code|pin|passcode)"
+        r"\s*(?:is\s+|[:=]\s*|\s+-\s+)?(\d{3})[-. ]?(\d{3})"
+        r"[.!]?,?\s*",
         normalised, re.IGNORECASE)
     if labelled:
-        return labelled.group(1)
+        return labelled.group(1) + labelled.group(2)
     grouped = re.fullmatch(
-        r"\s*(\d{3})[-. ](\d{3})\.?\s*", normalised)
+        r"\s*(\d{3})[-. ](\d{3})[.!]?,?\s*", normalised)
     if grouped:
         return grouped.group(1) + grouped.group(2)
-    bare = re.fullmatch(r"\s*(\d{6})\.?\s*", normalised)
+    bare = re.fullmatch(r"\s*(\d{6})[.!]?,?\s*", normalised)
     if bare:
         return bare.group(1)
     # RAH judge: invisible characters and (code)/[code] wrapping.
@@ -1037,7 +1077,9 @@ def clean_pasted_code(code: str) -> str:
         changed = False
         for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
                                ("`", "`"), ("\u201c", "\u201d"),
-                               ("(", ")"), ("[", "]"), ("{", "}")):
+                               ("(", ")"), ("[", "]"), ("{", "}"),
+                               # RAN judge: <123456> angle wrap.
+                               ("<", ">")):
             if text.startswith(opener) and text.endswith(closer) \
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)]

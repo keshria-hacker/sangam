@@ -193,28 +193,87 @@ def set_goal_status(row: Goal, status: str) -> None:
 
 
 async def goal_tree(db: AsyncSession, user_id: str, goal_id: str) -> dict | None:
-    """A goal with nested subgoals and its tasks (one level of task
-    nesting is expanded inline; deeper nesting stays reachable via
-    the task's own parent_id). Returns None when missing/foreign."""
+    """A goal with its whole nested tree: subgoals and tasks at
+    every depth. RAN-E: only one level was expanded, so a
+    third-level task was counted in task_count but shown
+    nowhere and a sub-subgoal vanished entirely — a silent cut.
+    Returns None when missing/foreign. A legacy cycle or a
+    parent outside the fetched set can never hide a row: cycle
+    members are visited once and orphans surface at top level."""
     goal = await db.get(Goal, goal_id)
     if goal is None or goal.user_id != user_id:
         return None
     out = goal_out(goal)
-    children = (await db.execute(
-        select(Goal).where(Goal.user_id == user_id, Goal.parent_id == goal.id)
-        .order_by(Goal.created_at, Goal.id)
-    )).scalars().all()
-    out["subgoals"] = [goal_out(c) for c in children]
+    # Every descendant goal, level by level (single-person scale).
+    descendants: list[Goal] = []
+    frontier = [goal.id]
+    seen = {goal.id}
+    while frontier:
+        children = (await db.execute(
+            select(Goal).where(Goal.user_id == user_id,
+                               Goal.parent_id.in_(frontier))
+            .order_by(Goal.created_at, Goal.id)
+        )).scalars().all()
+        frontier = []
+        for child in children:
+            if child.id in seen:
+                continue
+            seen.add(child.id)
+            descendants.append(child)
+            frontier.append(child.id)
+    nodes = {goal.id: out}
+    for child in descendants:
+        nodes[child.id] = goal_out(child)
+    for node in nodes.values():
+        node["subgoals"] = []
+    for child in descendants:
+        parent = nodes.get(child.parent_id)
+        if parent is not None and child.parent_id != child.id:
+            parent["subgoals"].append(nodes[child.id])
+        elif child.id != goal.id:
+            out["subgoals"].append(nodes[child.id])
+
+    def _count(node: dict, guard: set) -> int:
+        total = 0
+        for sub in node["subgoals"]:
+            if sub["id"] in guard:
+                continue
+            guard.add(sub["id"])
+            total += 1 + _count(sub, guard)
+        node["subgoal_count"] = total
+        return total
+
+    _count(out, {goal.id})
     tasks = (await db.execute(
         select(Task).where(Task.user_id == user_id, Task.goal_id == goal.id)
         .order_by(Task.created_at, Task.id)
     )).scalars().all()
-    by_parent: dict[str | None, list[dict]] = {}
+    task_nodes = {t.id: task_out(t) for t in tasks}
+    for node in task_nodes.values():
+        node["subtasks"] = []
+    top_tasks: list[dict] = []
     for t in tasks:
-        by_parent.setdefault(t.parent_id, []).append(task_out(t))
-    for t in by_parent.get(None, []):
-        t["subtasks"] = by_parent.get(t["id"], [])
-    out["tasks"] = by_parent.get(None, [])
+        node = task_nodes[t.id]
+        parent = task_nodes.get(t.parent_id) \
+            if t.parent_id and t.parent_id != t.id else None
+        if parent is not None:
+            parent["subtasks"].append(node)
+        else:
+            top_tasks.append(node)
+    # A legacy parent cycle would otherwise hide its members.
+    reachable: set = set()
+    stack = list(top_tasks)
+    while stack:
+        node = stack.pop()
+        if node["id"] in reachable:
+            continue
+        reachable.add(node["id"])
+        stack.extend(node["subtasks"])
+    for t in tasks:
+        if t.id not in reachable:
+            top_tasks.append(task_nodes[t.id])
+            reachable.add(t.id)
+    out["tasks"] = top_tasks
     out["task_count"] = len(tasks)
     out["open_task_count"] = sum(
         1 for t in tasks if t.status not in ("done", "cancelled"))

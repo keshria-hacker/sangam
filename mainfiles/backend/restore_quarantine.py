@@ -523,6 +523,27 @@ def _quarantine_scheduled_runs(conn, tables, counts):
             counts["lan_access_off"] = \
                 counts.get("lan_access_off", 0) + 1
             changed = True
+        # RAN-A: consent switches in the same blob — a restored
+        # backup must not revive telemetry consent, custom CSS
+        # or location sharing the owner switched off after the
+        # backup. The CSS text / home location stay for review.
+        for key, count_key in (
+                ("analyticsOptIn", "analytics_opt_in_off"),
+                ("customCssEnabled", "custom_css_off"),
+                ("geolocationEnabled", "geolocation_off"),
+                # RAN judge: opt-in auto web search, pixel-RAG
+                # screenshot reading and voice auto-speak/
+                # auto-send are consent/send switches too.
+                # webSearchEnabled is default-on opt-out, so
+                # it stays as the owner left it.
+                ("autoWebSearchEnabled", "auto_web_search_off"),
+                ("pixelRagEnabled", "pixel_rag_off"),
+                ("voiceAutoSpeak", "voice_auto_speak_off"),
+                ("voiceAutoSend", "voice_auto_send_off")):
+            if blob.get(key) is True:
+                blob[key] = False
+                counts[count_key] = counts.get(count_key, 0) + 1
+                changed = True
         if changed:
             conn.execute(
                 "UPDATE user_preferences SET settings_json=? "
@@ -744,6 +765,13 @@ def plain_quarantine_summary(counts: dict[str, int]) -> str:
         "security_browser_approvals_dropped":
             "security-run browser approval(s) dropped "
             "(approve the run again to browse)",
+        "analytics_opt_in_off": "analytics consent switched off",
+        "custom_css_off": "custom CSS switched off",
+        "geolocation_off": "location sharing switched off",
+        "auto_web_search_off": "automatic web search switched off",
+        "pixel_rag_off": "screenshot page reading switched off",
+        "voice_auto_speak_off": "voice auto-speak switched off",
+        "voice_auto_send_off": "voice auto-send switched off",
     }
     parts = [f"{count} {labels[key]}" for key, count in counts.items()
              if key in labels]

@@ -551,6 +551,10 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "passkey", "mpin", "tpin", "yubikey", "sortcode",
     # RAL judge: joined giftcard spelling showed its value.
     "giftcard",
+    # RAN-C: csc/psk/secretkey/valid-thru halves showed values.
+    "csc", "psk", "secretkey", "thru",
+    # RAN judge: UPI fields showed their values.
+    "upi",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -594,6 +598,10 @@ def _is_credential_field(*labels: str) -> bool:
             return True
         if {"sort", "code"} <= set(segments):
             return True
+        # RAN judge: national insurance is identity material;
+        # #national / #insurance alone stay readable.
+        if {"national", "insurance"} <= set(segments):
+            return True
         # RAK-C: *-key credential fields (#encryption-key,
         # #master-key, #license-key, #activation-key,
         # #product-key, #serial-key) showed their values.
@@ -605,7 +613,9 @@ def _is_credential_field(*labels: str) -> bool:
                 "secret", "api", "access", "signing", "ssh",
                 "webhook", "jwt", "session", "auth",
                 # RAL-C: gpg/pgp/security/hardware keys.
-                "gpg", "pgp", "security", "hardware"}:
+                "gpg", "pgp", "security", "hardware",
+                # RAN-C: network/wpa/pre-shared keys.
+                "network", "wpa", "shared"}:
             return True
         # RAL-C: one-time/access code twins (login/sms/email/
         # access/door/lock/alarm code) and money cards showed
@@ -615,7 +625,13 @@ def _is_credential_field(*labels: str) -> bool:
                 "login", "sms", "email", "access", "door",
                 "lock", "alarm", "entry", "safe", "voucher",
                 # RAL judge: confirm/reset codes likewise.
-                "confirm", "reset"}:
+                "confirm", "reset",
+                # RAN-C: device/pairing/puk/branch codes.
+                "device", "pairing", "puk", "branch"}:
+            return True
+        # RAN-C: backup/key phrase twins of seed/recovery phrase.
+        if "phrase" in segments and set(segments) & {
+                "backup", "key", "seed", "recovery", "secret"}:
             return True
         if ({"gift", "card"} <= set(segments)
                 or {"prepaid", "card"} <= set(segments)
@@ -821,7 +837,10 @@ def consequential_action(action: dict) -> dict | None:
                          "meeting", "line",
                          # RAJ-A: cancelling an appointment
                          # likewise.
-                         "appointment"}
+                         "appointment",
+                         # RAN-A: cancelling insurance/a ride
+                         # ends a paid thing likewise.
+                         "insurance", "ride"}
         # RAG-A: Make/Confirm payment, Deactivate/Disable/Block,
         # Deploy/Merge, Upgrade/Renew/Make offer spend or end
         # access exactly like Pay/Delete/Publish — they clicked
@@ -1261,7 +1280,35 @@ def consequential_action(action: dict) -> dict | None:
                 ({"rotate", "password"}, "form"),
                 ({"export", "users"}, "form"),
                 ({"open", "account"}, "form"),
-                ({"migrate", "database"}, "form")):
+                ({"migrate", "database"}, "form"),
+                # RAN-A: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"issue", "passport"}, "form"),
+                ({"file", "tax"}, "form"),
+                ({"enroll", "course"}, "purchase"),
+                ({"schedule", "appointment"}, "message"),
+                ({"create", "group"}, "form"),
+                ({"start", "call"}, "message"),
+                ({"enable", "vpn"}, "form"),
+                ({"cast", "ballot"}, "form"),
+                ({"adopt", "child"}, "form"),
+                ({"register", "marriage"}, "form"),
+                ({"launch", "rocket"}, "form"),
+                ({"fire", "weapon"}, "form"),
+                ({"euthanize", "pet"}, "form"),
+                ({"vote", "now"}, "form"),
+                ({"check", "in"}, "form"),
+                ({"tip", "driver"}, "purchase"),
+                # RAN judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"demolish", "building"}, "form"),
+                ({"evacuate", "building"}, "form"),
+                ({"return", "item"}, "purchase"),
+                ({"sign", "petition"}, "form"),
+                ({"agree", "continue"}, "form"),
+                ({"lay", "off"}, "form"),
+                ({"reschedule", "flight"}, "purchase"),
+                ({"mute", "chat"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

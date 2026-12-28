@@ -1,5 +1,236 @@
 # Sangam changelog
 
+- Round AN seam (2026-12-28, local only, no file/push/merge):
+  lanes A-F + independent judge merged serially into
+  ran/seam; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched.
+  Seam evidence: RAN A-F+judge+docs-drift 59 passed
+  isolated, browser release exact CI EXIT 0 PASS, PoC
+  changed-files PASS no new HIGH (66 files, 2 baseline),
+  secret grep 0, first-load 423,061/455,000 B gz.
+  Gate not passed, not perfect.
+
+- Round AN independent judge (2026-12-28, local `ran/judge`
+  only, base `c9d778187` lanes A-F merged; no file/push/
+  merge; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched):
+  fresh variants fixed failing-first (15 judge tests, all
+  failed on base, plus the stale design-preview CSS pin
+  re-pinned to surfaces.css where the rule lives) — dynamic
+  tools evacuate/demolish/repossess/impound/layoff/tip/bet/
+  gamble/reset-branch/start-end-stream/mute-chat/reschedule-
+  flight/warranty-claim/file-complaint/sign-petition ask,
+  status views of two-token acts stay reads; shell helm/
+  vercel/netlify/vultr/hcloud deletes and gpg --delete-keys
+  ask; code write_text/write_bytes/fs.writeFile/appendFile/
+  open(...,'w'/'a').write and smtp.sendmail ask; browser/
+  computer labels demolish/evacuate/return-item/sign-
+  petition/agree-and-continue/lay-off/reschedule-flight/
+  mute-chat reviewed, views ordinary; ScreenConnect/
+  BeyondTrust/Bomgar/Kaseya/NinjaOne/Atera/Jump Desktop/
+  Remmina/VNC/TigerVNC/x11vnc/DWService/MeshCentral/
+  Moonlight/AirDroid/Scrcpy/Vysor/Spyrix/Hoverwatch/
+  KidsGuard/FamiSafe/Keylogger refused (family-safety apps
+  stay openable); approval preview names markdown-link and
+  chat <url|label> destinations; fill plan hides national-
+  insurance and UPI values; robots CrawlDelay camel spelling
+  honoured; tracker hosts drift/crisp/tawk/intercomcdn/
+  zdassets/heap/pinterest/pinimg/linkedin-ads/reddit-
+  analytics blocked; MCP dob/date_of_birth query keys and
+  VIRTUAL_ENV/JAVA_HOME/MAVEN_OPTS/GRADLE_OPTS/RUSTFLAGS/
+  CFLAGS/PERL5LIB/RUBYLIB env refused, dob/routing/sort/
+  swift/maiden/security-answer display values scrubbed;
+  identity/financial/medical/backup/database files secret
+  by name (resume/photo/notes/degree/contract readable);
+  a PAT no longer reads config-audit/archive-review/
+  abstention/improvement ledgers nor deletes an eval case,
+  paired phone refused the same case delete (memory/audit
+  read stays pinned ordinary); restore quarantines
+  autoWebSearchEnabled/pixelRagEnabled/voiceAutoSpeak/
+  voiceAutoSend (webSearchEnabled default-on stays);
+  beginner paste takes reset-code label and quote/arrow
+  markers, ID/My-username labels, My-API-key/Access-key
+  labels, API-endpoint/Host gateway labels, Location folder
+  label, PIN/Passcode/angle/comma/quote code shapes (page
+  mirrors updated; sentence mining still refused); settings
+  search answers focus/reading mode, eye comfort/blue
+  light, cursor/pointer size, transparency/blur, ringtone,
+  power/battery saver, storage/file permission, blocklist/
+  allowlist/blocked sites, dictionary/spell check and
+  stopwatch/world clock honestly; design-guide export names
+  edits made while fetching as the earlier saved guide;
+  email category case/spaces read like life kind (folder
+  stays server-exact); surfaces.css coarse 44px floors for
+  sheet tabs/outline/poster/slide/calendar/editor-bar/
+  formula targets. Rejected after probing: fix-verify wraps
+  and batch canonical spellings already correct; SSRF
+  anycast registries are public; PAT automation disabled-
+  draft and memory/audit pins stand; offset-timezone
+  schedules stay refused (DST-ambiguous); disabled-primary
+  AA at .75 stands. Judge 15 + lane A-F + lane-D basics +
+  RAM/RAL/RAK/RAJ judges 109 passed isolated; first-load
+  423,061/455,000 B gz (31,939 headroom, budget unchanged,
+  19 pins re-pinned). Windows/live provider/phone/screen-
+  reader untested; gate not passed, not perfect.
+
+- Round AN lane A (2026-12-28, local `ran/a` only; no
+  file/push/merge): controller/agent/browser/MCP/model/file
+  safety, fresh variants fixed failing-first — dynamic tools
+  (issue passport/visa, register vehicle/company/marriage/
+  voter, biometrics/fingerprint/bluetooth/wifi/firmware,
+  locate/ring phone, friend/check-in/promo/points/fundraiser,
+  stake crypto, pause contract/campaign, migrate schema,
+  countersign/certify, tax return, appoint/grade/graduate,
+  prescribe/refill drug, schedule appointment, hospital/
+  patient/court acts, dns/server/service lifecycle, channel
+  demonetize/strike, livestream/record video, review/branch/
+  package/session/access/vpn/device, budget/insurance/
+  copyright/patent/lawsuit, adopt/marry/divorce/vote/ballot/
+  euthanize, plus joined spellings) ask every time, noun
+  views stay reads; shell (flyctl/railway/apt purge/package
+  uninstall/gcloud+lambda deploy/k3d/oc/vault/mongosh/
+  clickhouse/cqlsh/neo4j/influx/promtool/kafka/rabbitmq/
+  pulsar deletes, twilio/stripe/paypal sends) and code
+  (client.delete, prisma/ORM writes, cache.clear, blob
+  upload, sendgrid/paypal/web3/wallet sends, fabric/ansible/
+  docker run, k8s/auth deletes) ask; browser/computer labels
+  aligned (passport/tax/enroll/appointment/group/call/vpn/
+  ballot/insurance/adopt/marriage/rocket/weapon/pet/vote/
+  check-in/tip/ride), sqlmap/hydra/remote-access/spyware
+  hosts refused; MCP iban/private/pwd/passphrase/sessionid
+  query keys and gem/bundler/composer/go/cargo/rustup/dotnet/
+  shellopt/IFS env hijacks refused, passport/licence-key/
+  Basic-auth display scrubbed; a PAT no longer reads egress/
+  proof ledgers, chat-share privacy or voice egress, nor
+  resets passwords, reviews skill proposals, records eval
+  verdicts, bulk-imports a sheet or reruns media (security-
+  run reads/create stay ordinary by the RAC-C pin); restore
+  quarantines analyticsOptIn/customCssEnabled/
+  geolocationEnabled; secret predicate covers recovery/otp/
+  2fa/tokens/auth/session/cookie text files, ansible-vault,
+  minio/mc/rclone and borg/duplicati/kopia stores; Auto
+  knows textgen/tabby/exllama/ctransformers/comfyui/
+  automatic1111/invokeai/fooocus/whisper-local/
+  stable-diffusion-local/huggingface-local as local and a
+  spreadsheet part needs documents. test_ran_a 9
+  failed-first then passed; neighbours (rak_a/raj_a/ral_c/
+  rac_c/mcp/auto-routing/restore/effect-kernel/computer)
+  113 passed isolated in total. Windows/live provider/
+  phone/screen-reader untested; gate not passed, not
+  perfect.
+- Round AN lane B (2026-12-28, local `ran/b` only; no
+  file/push/merge): beginner journeys — the reset page no
+  longer destroys its own label shape ("Reset code: X" sent
+  as "Resetcode:X" refused an exact code); forgot/sign-in
+  share one username paste cleaner (label/@/login-id/dash/
+  list/bold shapes the server already took); setup paste
+  takes bold/dash labels, bullet lines and a sentence "!"
+  on keys, and Base URL/Server/Ollama/sentence labels, list
+  lines and a trailing comment on gateway addresses; folder
+  grant takes list/sentence/env lines and the page now
+  mirrors the server cd/label cleaning it used to refuse;
+  one-time/pair codes take verification-code/OTP labels,
+  dash labels, wrapping, fullwidth digits (pair) and "!";
+  settings search answers sign up/create account, hotspot,
+  guest and scam/fraud honestly; a draft snapshot over the
+  32 cap keeps the newest drafts instead of reading back
+  as zero (saving over the cap saved nothing). Two stale
+  raj_b pins re-pinned (username punctuation, camera QR
+  wording; the latter already failed on the base).
+  test_ran_b 6 failed-first then passed; neighbours 175
+  passed + 4 first-load pin tests after re-pinning 19
+  files, first-load 423,717/455,000 B gz (31,283 headroom,
+  budget unchanged). Windows/live provider/phone/
+  screen-reader untested; gate not passed, not perfect.
+- Round AN lane C (2026-12-28, local `ran/c` only, base
+  `0c402bce9`; no file/push/merge; defensive only, no
+  anti-detect/offensive): approval preview now names every
+  host of pipe/newline/tab-joined addresses under an unlisted
+  key, angle/quoted and **/__/~~ wrapped addresses, a bare
+  IPv4, tel:/data: spellings, a url used as a dict key and a
+  set member, and the inner host of blob:/view-source:
+  (prose/version/filename stay ordinary); browser fill plan
+  hides device/pairing/puk/branch codes, secretkey, csc,
+  valid-thru, backup/key phrase, network/wpa/pre-shared keys
+  and psk; robots Crawl-delay exponent/quoted/equals
+  spellings honoured, batch dedupes encoded dot segments and
+  percent-spelt hosts; fix-verify trailing-! and [ ]/{ }/**
+  filename wraps match; paired phone refused PATCH/DELETE of
+  an eval suite (read/create ordinary); more tracker
+  subresource hosts blocked (nr-data, datadog intake,
+  app-insights, sc-static, yahoo ads/analytics, flurry,
+  kochava, applovin, vungle, inmobi, mopub, bidswitch,
+  media.net); SSRF guard refuses fec0::/10 site-local and
+  192.88.99.0/24 like the browser driver. test_ran_c 9
+  failed-first then passed; neighbours 164 passed isolated
+  (RAN/RAL/RAK/RAJ/RAI/RAH/RAG lane-C+judge, browser
+  security, extract). First-load unchanged (no frontend
+  change). Windows/live provider/phone/screen-reader
+  untested; gate not passed, not perfect.
+- Round AN lane D (2026-12-28, local `ran/d` only; no
+  file/push/merge): create journeys — studio subtitles edited
+  while building keep downloads off and are named earlier
+  words (diagram check likewise), subtitle downloads say what
+  landed; motion history picks snapshot the scene as picked
+  so later edits are named earlier-scene, editing back clears
+  the stale word, and guarded motion/media/studio downloads
+  name the file; data report/CSV downloads and
+  insert-into-document name the earlier run when data or
+  operations changed (including during the run); document
+  exports name a stale title/language pick beside stale
+  words; a document draft that cannot be kept on this device
+  (storage full/unavailable, too many drafts) now says so
+  plainly instead of vanishing on reload in silence.
+  test_ran_d 7 failed-first then passed; neighbours
+  RAM/RAL/RAK/RAJ-D + RAM judge + data analysis + lane-D
+  basics 63 passed, 1 pre-existing stale pin failed
+  (design-preview padding rule moved to surfaces.css in
+  RAM-F, pin still reads style.css) isolated. Gate not
+  passed, not perfect.
+- Round AN lane E (2026-12-28, local `ran/e` only; no
+  file/push/merge): life/email/calendar/automations/
+  habits/goals/tasks — a habit tick with day:"" no longer
+  silently ticks today and a task priority:"" no longer
+  resets high to medium (both refuse plainly, nothing
+  changes; empty link/team pickers mean none); the goal
+  tree nests whole (third-level tasks and sub-subgoals
+  were counted but shown nowhere; exact subgoal_count);
+  "today" briefings expand occurrences in the brief's
+  timezone (a daily 9am IST repeat and a spanning event
+  were missing, brief said nothing scheduled) and every
+  capped briefing list states its exact total / "and N
+  more"; empty/spaces life kind/sort and email account/
+  folder/category filters mean all. Briefing automation
+  born off + draft never auto-sent re-pinned.
+  test_ran_e 4 failed-first then passed; neighbours
+  50 + 47 passed isolated (/dev/shm/ran-e); backend
+  only, first-load unchanged 423,234/455,000 B gz.
+  Windows/live mailbox/provider/phone untested; gate
+  not passed, not perfect.
+
+- Round AN lane F (2026-12-28, local `ran/f` only; no
+  file/push/merge): speed/a11y — create doc/sheet/slide
+  toolbar buttons back to the 44px coarse floor (the late
+  sheet's 36px toolbar rule beat the eager floors);
+  disabled words back to AA (icon/filter buttons .7 -> .85,
+  generic and tool-tab disabled fields .75 -> .9, since
+  secondary text on the sunken ground was 3.33:1); settings
+  search plain words land honestly (cast/hotspot/AirDrop/
+  NFC/roaming, gallery/flashlight, split screen/picture-in-
+  picture/floating window/always-on/auto-rotate/refresh
+  rate, multiple/switch/add account, date of birth/gender/
+  phone number/recovery email, read receipts/typing/last
+  seen, UPI/payment method/coupon/referral, download
+  folder/default browser, guest mode, stickers/GIF);
+  colour-vision first paint now carries danger-strong,
+  on-danger, soft grounds and the focus ring eagerly, not
+  only the five status colours; Devices pair card/QR,
+  model-fit, diagrams-section, image-ops, Writing Studio/
+  polish, privacy-overview grid and builder-steps CSS
+  deferred to surfaces.css (LAN banner and /pair page stay
+  eager). test_ran_f 6 failed-first then passed;
+  neighbours 22 + 60 passed isolated; first-load
+  422,588/455,000 B gz (32,412 headroom, budget
+  unchanged). Windows/live provider/phone/screen-reader
+  untested; gate not passed, not perfect.
 - Round AM judge (2026-12-28, local `ram/judge` only; no
   file/push/merge): independent stranger pass over merged
   lanes D/E/F (lane C blocked, no commits). Fresh variants

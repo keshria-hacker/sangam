@@ -85,7 +85,13 @@ LOCAL_PROVIDERS = frozenset({
     # twin (sglang-cloud) is not.
     "sglang", "tgi", "text-generation-inference", "exllamav2",
     "aphrodite-engine", "coreml", "onnx", "openvino",
-    "local", "localhost"})
+    "local", "localhost",
+    # RAN-A: the same local engines in their short provider-id
+    # spellings, plus local media/speech engines. A cloud twin
+    # (comfyui-cloud) is not known-free.
+    "textgen", "tabby", "exllama", "ctransformers", "comfyui",
+    "automatic1111", "invokeai", "fooocus", "whisper-local",
+    "stable-diffusion-local", "huggingface-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1002,7 +1008,10 @@ def _needs_from_request(
                    and p.get("type") in ("document", "file", "pdf",
                                          # RAK-A: input_file
                                          # spelling.
-                                         "input_file")
+                                         "input_file",
+                                         # RAN-A: spreadsheet
+                                         # spelling.
+                                         "spreadsheet")
                    for p in parts):
                 needs.append("documents")
             # RAK-A: an audio/video part added no need, so

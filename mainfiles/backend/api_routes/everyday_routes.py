@@ -309,6 +309,14 @@ async def check_habit(request: Request, habit_id: str, payload: CheckIn,
     habit = await _owned_habit(db, habit_id, user.id)
     utc_today = datetime.now(UTC).date()
     today = utc_today
+    if payload.day is not None and not payload.day.strip():
+        # RAN-E: day:"" silently ticked today — an empty date
+        # is not "today" (omitting the day is), so refuse
+        # plainly and tick nothing.
+        raise HTTPException(
+            status_code=422,
+            detail="That date was not understood. "
+                   "Use a date like 2026-12-26.")
     if payload.day:
         try:
             day = date.fromisoformat(payload.day)

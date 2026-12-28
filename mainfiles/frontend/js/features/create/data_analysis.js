@@ -186,6 +186,7 @@ export async function renderDataSection(container) {
   let insertedRunId = null;
   let insertBusy = false;
   let runDatasetName = '';
+  let runSpecKey = null; // operations the shown run used
   const retryBtn = container.querySelector('[data-da-poll-retry]');
 
   // RAB-D: pasted CSV and the operation words vanished on
@@ -222,6 +223,16 @@ export async function renderDataSection(container) {
   function csvStale() {
     return dataset && ($('#daCsv').value !== loadedCsv
       || ($('#daName').value.trim() || 'Untitled dataset') !== loadedName);
+  }
+  // RAN-D: downloads/insert after the data or operations
+  // changed said a plain "Downloaded"/"Inserted", never that
+  // the file holds the earlier run. Compare with the run's
+  // own snapshot so edits during the run count too.
+  function runStale() {
+    if (runSpecKey === null) return false;
+    if (csvStale()) return true;
+    try { return JSON.stringify(buildSpec()) !== runSpecKey; }
+    catch { return true; }
   }
   function syncRunEnabled() {
     $('#daRun').disabled = starting || runActive || loading || !dataset || csvStale();
@@ -354,7 +365,8 @@ export async function renderDataSection(container) {
             || fallback;
           const { downloadBlob } = await import('../../shared/downloads.js');
           downloadBlob(blob, name);
-          showToast({ type: 'success', title: `Downloaded ${name}` });
+          showToast({ type: 'success', title: `Downloaded ${name}`,
+            ...(runStale() ? { message: 'It holds the earlier run — your newer data or operations are not in it. Run the analysis again for the words now on screen.' } : {}) });
         } catch (err) {
           showToast({ type: 'error', title: 'Download failed',
             message: `${err?.message || String(err)} Nothing was downloaded.` });
@@ -387,9 +399,12 @@ export async function renderDataSection(container) {
           const artifact = await response.json();
           if (!artifact?.id) throw new Error('The document was not returned, so Sangam cannot say it was created.');
           insertedRunId = thisRun;
-          insertStatus.textContent = `Inserted into document “${artifact.title || artifact.id}”.`;
+          const staleInsert = runStale();
+          insertStatus.textContent = `Inserted into document “${artifact.title || artifact.id}”.`
+            + (staleInsert ? ' It holds the earlier run — your newer data or operations are not in it.' : '');
           showToast({ type: 'success', title: 'Document created',
-                      message: 'Analysis results were inserted into a new document.' });
+                      message: 'Analysis results were inserted into a new document.'
+                        + (staleInsert ? ' It holds the earlier run — run the analysis again for the words now on screen.' : '') });
         } catch (err) {
           insertStatus.textContent = `Could not insert into a document: ${err.message} Try again.`;
           insertBtn.disabled = false;
@@ -536,12 +551,14 @@ export async function renderDataSection(container) {
     $('#daConfirm').disabled = true;
     $('#daConfirmBox').hidden = true;
     statusEl.textContent = confirmed ? 'Running confirmed analysis…' : 'Starting analysis…';
+    const thisSpecKey = JSON.stringify(spec);
     try {
       const response = await apiPost('/data-analysis/runs',
         { dataset_id: dataset.id, ops: spec.ops, claim: spec.claim, confirmed });
       const run = await response.json();
       if (!run?.id) throw new Error('The run start did not return a run id, so Sangam cannot follow it here. Check Activity before starting another.');
       pendingRun = null;
+      runSpecKey = thisSpecKey;
       runActive = true;
       pollFailures = 0;
       retryBtn.hidden = true;
@@ -594,6 +611,7 @@ export async function renderDataSection(container) {
         throw new Error('The dataset answer came back incomplete, so nothing was loaded from it.');
       }
       dataset = loaded;
+      runSpecKey = null;
       loadedCsv = csvText;
       loadedName = name;
       resultsShown = false;

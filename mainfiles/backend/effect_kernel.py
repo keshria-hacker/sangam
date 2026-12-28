@@ -449,7 +449,30 @@ _BASH_DELETE_CORE = (
     r"|\bvault\s+lease\s+revoke\b"
     r"|\bdoctl\b[^;&|]*\bdelete\b"
     r"|\blinode-cli\b[^;&|]*\bdelete\b"
-    r"|\bheroku\s+apps:destroy\b")
+    r"|\bheroku\s+apps:destroy\b"
+    # RAN-A: hosted-app/cluster/package/db/queue destruction in
+    # their other spellings destroys like rm.
+    r"|\bflyctl\s+apps\s+destroy\b|\brailway\s+down\b"
+    r"|\bapt-get\s+purge\b"
+    r"|\b(?:npm|pnpm|yarn|gem|cargo|pip|pip3)\s+uninstall\b"
+    r"|\b(?:k3d|oc)\b[^;&|]*\bdelete\b"
+    r"|\bvault\s+secrets\s+disable\b"
+    r"|\b(?:mongosh|mongo)\b[^;&|]*\.drop\s*\("
+    r"|\b(?:clickhouse-client|cqlsh)\b[^;&|]*\bDROP\s+"
+    r"(?:TABLE|DATABASE)\b"
+    r"|\bneo4j-admin\s+database\s+drop\b"
+    r"|\binflux\s+drop\s+bucket\b"
+    r"|\bpromtool\s+tsdb\s+delete\b"
+    r"|\bkafka-topics\b[^;&|]*--delete\b"
+    r"|\brabbitmqctl\s+delete_\w+\b"
+    r"|\bpulsar-admin\s+topics\s+delete\b"
+    # RAN judge: helm/vercel/netlify/vultr/hcloud/gpg deletes
+    # destroy like helm uninstall / flyctl destroy.
+    r"|\bhelm\s+(?:delete|uninstall)\b"
+    r"|\bvercel\s+(?:remove|rm)\b"
+    r"|\bnetlify\s+sites:delete\b"
+    r"|\b(?:vultr-cli|hcloud)\b[^;&|]*\bdelete\b"
+    r"|\bgpg\s+--(?:delete-keys|delete-secret-keys)\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -613,7 +636,10 @@ _BASH_PUBLISH = re.compile(
     # hosted app publish/spend like systemctl start.
     r"|\bloginctl\s+(?:terminate|kill)-(?:session|user)\b"
     r"|\bsc(?:\.exe)?\s+(?:create|start|config|delete)\b"
-    r"|\bheroku\s+ps:(?:scale|restart|kill|stop)\b",
+    r"|\bheroku\s+ps:(?:scale|restart|kill|stop)\b"
+    # RAN-A: app/function deploys publish like vercel deploy.
+    r"|\bgcloud\s+app\s+deploy\b"
+    r"|\baws\s+lambda\s+update-function-code\b",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -686,7 +712,11 @@ _BASH_SEND = re.compile(
     # publishing a public key send data out like scp.
     r"|\bgcloud\s+storage\s+(?:cp|mv|rsync)\b"
     r"|\brsync\b[^;&|]*\s[\w.-]+:(?:/|\S)"
-    r"|\bgpg\s+--send-keys\b",
+    r"|\bgpg\s+--send-keys\b"
+    # RAN-A: SMS/charge/payout CLIs send/spend like ses send.
+    r"|\btwilio\s+sms\s+send\b"
+    r"|\bstripe\s+charges\s+create\b"
+    r"|\bpaypal\s+payout\s+create\b",
     re.IGNORECASE)
 
 # RZ-G: execute_code runs a program, not a shell line — judge
@@ -793,7 +823,21 @@ _CODE_DELETE = re.compile(
     r"|\bos\.symlink\s*\("
     r"|\bdocument\.write\s*\("
     r"|\.innerHTML\s*="
-    r"|\bserviceWorker\.register\s*\()",
+    r"|\bserviceWorker\.register\s*\("
+    # RAN-A: ORM/model delete-destroy-create, cache clear,
+    # auth-user delete/deactivate and k8s pod delete write
+    # like session.delete.
+    r"|\.(?:deleteMany|delete_many|destroy|deleteUser|"
+    r"deactivateUser|delete_user|delete_namespaced_pod)\s*\("
+    r"|\bprisma\.\w+\.(?:delete|create|update|upsert)\s*\("
+    r"|\b[A-Z]\w*\.(?:destroy|create)\s*\(\s*\{"
+    r"|\bcache\.clear\s*\("
+    # RAN judge: file writes overwrite like rename/replace —
+    # write_text/write_bytes, fs write/append, open(...,'w').
+    r"|\.(?:write_text|write_bytes)\s*\("
+    r"|\bfs\.(?:writeFile|appendFile)(?:Sync)?\s*\("
+    r"|\bopen\s*\([^)]*,\s*['\"][wa][btx+]*['\"]\s*\)"
+    r"\s*\.\s*write\s*\()",
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
 # with the shell patterns — ``os.system('rm -rf x')`` deleted
@@ -871,7 +915,20 @@ _CODE_SEND = re.compile(
     r"|\bclipboard\.writeText\s*\("
     r"|\bwindow\.open\s*\("
     # RAK-A: a mail-service send in its other spelling.
-    r"|\bresend\.Emails\.send\s*\(",
+    r"|\bresend\.Emails\.send\s*\("
+    # RAN-A: client HTTP delete, mail/payment/crypto sends,
+    # remote-run and container-run spellings send/spend like
+    # requests.post.
+    r"|\bclient\.delete\s*\("
+    r"|\.upload_from_string\s*\("
+    r"|\bSendGridAPIClient\s*\([^)]*\)\s*\.send\s*\("
+    r"|\bPayment\.create\s*\("
+    r"|\.send_transaction\s*\(|\.sign_transaction\s*\("
+    r"|\.transact\s*\(|\bwallet\.send\s*\("
+    r"|\bfabric\.Connection\b|\bansible_runner\.run\s*\("
+    r"|\.containers\.run\s*\("
+    # RAN judge: a bare smtp handle sends like smtplib.
+    r"|\.sendmail\s*\(",
     re.IGNORECASE)
 
 
@@ -1146,6 +1203,40 @@ def classify_tool_effect(tool_name: Any,
     token_set: set[str] = set()
     for token in tokens:
         token_set.update(_token_stems(token))
+    # RAN judge: a noun view (renew_passport_status,
+    # deport_person_status) only reads — the two-token blocks
+    # below judged the act inside it and asked. Judge the view
+    # first; a strong leading verb (delete_history) still floors.
+    if tokens and tokens[-1] in {"history", "status", "settings",
+                                  "details", "overview", "summary",
+                                  "methods", "list", "runs",
+                                  "book", "schedule", "transfers",
+                                  "offers", "policy"} \
+            and tokens[0] not in {"delete", "remove", "cancel",
+                                  "clear", "make", "place",
+                                  "confirm", "change", "set",
+                                  "update", "reset"}:
+        return None
+    # RAN judge: fresh acts whose halves are ordinary alone —
+    # evacuation/demolition/repossession/impound/layoff destroy
+    # or end a thing, tipping/betting/gambling spend, resetting
+    # a branch / muting a chat / ending a stream ends a live
+    # thing, rescheduling/warranty/complaint/petition bind.
+    if token_set & {"evacuate", "demolish", "repossess",
+                    "impound", "layoff"} or \
+            {"lay", "off"} <= token_set or \
+            {"reset", "branch"} <= token_set or \
+            {"mute", "chat"} <= token_set or \
+            token_set & {"start", "end"} and "stream" in token_set:
+        return DELETE
+    if {"tip", "waiter"} <= token_set or \
+            token_set & {"bet", "gamble"} and \
+            token_set & {"money", "cash", "funds"} or \
+            {"reschedule", "flight"} <= token_set or \
+            {"warranty", "claim"} <= token_set or \
+            {"file", "complaint"} <= token_set or \
+            {"sign", "petition"} <= token_set:
+        return SPEND
     # ``post`` publishes only as a leading verb (post_to_twitter,
     # postMessage); a trailing noun (blog_post) is just a thing.
     if tokens and tokens[0] == "post" and not (
@@ -1667,6 +1758,97 @@ def classify_tool_effect(tool_name: Any,
             {"push", "code"} <= token_set or \
             {"deprecate", "package"} <= token_set:
         return PUBLISH
+    # RAN-A: fresh two-token effects whose halves are ordinary
+    # alone — identity/legal/health authority, device/firmware/
+    # wifi pairing, money/crypto/contract acts, server/service/
+    # campaign/channel lifecycle, document/session/access acts
+    # and family/vote/pet acts all ask every time.
+    if token_set & {"issue", "extend", "renew"} and \
+            token_set & {"passport", "visa"} or \
+            "register" in token_set and token_set & {
+                "vehicle", "company", "marriage", "voter"} or \
+            "unregister" in token_set and "voter" in token_set or \
+            {"enable", "biometrics"} <= token_set or \
+            {"add", "fingerprint"} <= token_set or \
+            {"pair", "bluetooth"} <= token_set or \
+            token_set & {"connect", "forget"} and \
+            "wifi" in token_set or \
+            token_set & {"install", "update", "flash"} and \
+            "firmware" in token_set or \
+            token_set & {"locate", "ring"} and \
+            "phone" in token_set or \
+            {"accept", "friend"} <= token_set or \
+            {"add", "friend"} <= token_set or \
+            {"check", "flight"} <= token_set or \
+            {"apply", "promo"} <= token_set or \
+            {"gift", "points"} <= token_set or \
+            {"start", "fundraiser"} <= token_set or \
+            token_set & {"stake", "unstake"} and \
+            "crypto" in token_set or \
+            token_set & {"pause", "resume"} and \
+            "contract" in token_set or \
+            {"migrate", "schema"} <= token_set or \
+            {"accept", "quote"} <= token_set or \
+            token_set & {"countersign", "certify"} and \
+            "document" in token_set or \
+            token_set & {"file", "amend"} and \
+            token_set & {"tax", "return"} or \
+            {"claim", "deduction"} <= token_set or \
+            {"appoint", "director"} <= token_set or \
+            {"grade", "assignment"} <= token_set or \
+            {"graduate", "student"} <= token_set or \
+            token_set & {"prescribe", "refill"} and \
+            "drug" in token_set or \
+            {"schedule", "appointment"} <= token_set or \
+            token_set & {"admit", "discharge"} and \
+            "hospital" in token_set or \
+            token_set & {"refer", "diagnose", "treat",
+                         "operate"} and "patient" in token_set or \
+            {"arrest", "suspect"} <= token_set or \
+            token_set & {"convict", "acquit", "sentence"} and \
+            "defendant" in token_set or \
+            {"add", "dns"} <= token_set or \
+            token_set & {"clone", "migrate"} and \
+            "server" in token_set or \
+            {"scale", "service"} <= token_set or \
+            token_set & {"pause", "resume"} and \
+            token_set & {"campaign", "ad"} or \
+            token_set & {"demonetize", "strike"} and \
+            "channel" in token_set or \
+            "livestream" in token_set or \
+            {"record", "video"} <= token_set or \
+            {"request", "review"} <= token_set or \
+            {"assign", "reviewer"} <= token_set or \
+            token_set & {"create", "rebase"} and \
+            "branch" in token_set or \
+            {"update", "package"} <= token_set or \
+            token_set & {"encrypt", "decrypt"} and \
+            "data" in token_set or \
+            {"create", "session"} <= token_set or \
+            {"request", "access"} <= token_set or \
+            {"disconnect", "vpn"} <= token_set or \
+            {"track", "device"} <= token_set or \
+            {"counter", "offer"} <= token_set or \
+            {"amend", "contract"} <= token_set or \
+            token_set & {"decrease", "allocate"} and \
+            "budget" in token_set or \
+            {"insure", "vehicle"} <= token_set or \
+            {"file", "copyright"} <= token_set or \
+            {"license", "patent"} <= token_set or \
+            {"sue", "defendant"} <= token_set or \
+            {"file", "lawsuit"} <= token_set or \
+            token_set & {"adopt", "foster"} and \
+            "child" in token_set or \
+            token_set & {"marry", "divorce", "annul"} or \
+            {"vote", "election"} <= token_set or \
+            {"cast", "ballot"} <= token_set or \
+            {"euthanize", "pet"} <= token_set or \
+            {"adopt", "pet"} <= token_set or \
+            {"harvest", "organ"} <= token_set or \
+            {"launch", "rocket"} <= token_set or \
+            {"detonate", "bomb"} <= token_set or \
+            {"fire", "weapon"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -1737,7 +1919,14 @@ def classify_tool_effect(tool_name: Any,
         "transaction", "fraud", "claim", "student",
         "production", "drive", "vm", "logs", "firewall",
         "phone", "newsletter", "meeting", "ownership",
-        "workspace", "push", "database"}
+        "workspace", "push", "database",
+        # RAN-A: the fresh joined objects.
+        "visa", "passport", "title", "pin", "whatsapp",
+        "food", "plan", "apikey", "permission", "member",
+        "taxreturn", "course", "appointment", "asylum",
+        "campaign", "call", "branch", "data", "vpn",
+        "recording", "refund", "budget", "loan", "defendant",
+        "ballot", "phone", "flight"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -1759,8 +1948,14 @@ def classify_tool_effect(tool_name: Any,
                    # RAK-A: open/activate/spawn joined verbs.
                    "open", "activate", "spawn",
                    # RAK judge: schedule/force joined verbs.
-                   "schedule", "force")),
-        (SEND, ("send", "export", "import", "forward")),
+                   "schedule", "force",
+                   # RAN-A: issue/invite/enroll/start/enable/
+                   # apply/sue/cast joined verbs.
+                   "issue", "invite", "enroll", "start",
+                   "enable", "apply", "sue", "cast")),
+        (SEND, ("send", "export", "import", "forward",
+                 # RAN-A: backup joined verb.
+                 "backup")),
         (SPEND, ("pay", "buy", "transfer", "withdraw", "place",
                  "confirm", "approve", "make", "wire", "refund",
                  "subscribe", "topup", "run", "freeze", "book",
@@ -1771,7 +1966,9 @@ def classify_tool_effect(tool_name: Any,
                  # RAK judge: charge/report/void/release/
                  # block joined verbs.
                  "charge", "report", "void", "release",
-                 "block")),
+                 "block",
+                 # RAN-A: upgrade/order joined verbs.
+                 "upgrade", "order")),
     )
     if not (token_set & _READ_TOKENS):
         for token in tokens:
@@ -2615,6 +2812,16 @@ _PAIRED_REFUSALS = (
         r"^/(eval-suites/[^/]+/score-offline|"
         r"eval-depth/skill-gate)$"),
      "record evaluation verdicts"),
+    # RAN-C: editing/deleting the suite itself rewrites/removes
+    # the attestation record the doors above protect; reading
+    # and creating stay ordinary.
+    (frozenset({"PATCH", "DELETE"}), re.compile(
+        r"^/eval-suites/[^/]+$"),
+     "edit or delete evaluation suites"),
+    # RAN judge: deleting a case removes the same record.
+    (frozenset({"DELETE"}), re.compile(
+        r"^/eval-suites/[^/]+/cases/[^/]+$"),
+     "delete evaluation cases"),
 )
 
 

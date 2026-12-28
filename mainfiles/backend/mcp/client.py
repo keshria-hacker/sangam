@@ -136,6 +136,11 @@ _LABELLED_SECRET_RE = re.compile(
 # candidates are checksum-checked, so an ordinary long order
 # number stays readable.
 _BEARER_RE = re.compile(r"\bBearer\s+[^\s\"'<>]+", re.IGNORECASE)
+# RAN-A: a bare Basic-auth credential (long base64 token) is
+# credential material like Bearer; "basic cooking tips" with a
+# short plain word stays readable.
+_BASIC_RE = re.compile(
+    r"\bBasic\s+[A-Za-z0-9+/]{12,}={0,2}\b")
 # RAJ judge: provider token shapes, a private-key block and
 # an sshpass password are credential material with no label.
 _TOKEN_SHAPE_RE = re.compile(
@@ -167,7 +172,20 @@ _ID_LABEL_RE = re.compile(
     r"\d{4}[ -]\d{4}[ -]\d{4}"
     r"|(pan)(\s*[:=]\s*|\s+)[A-Za-z]{5}\d{4}[A-Za-z]"
     r"|(recovery code|backup code)(\s*[:=]\s*)"
-    r"[^\s\"'<>]+)",
+    r"[^\s\"'<>]+"
+    # RAN-A: passport and licence/licence-key values are
+    # identity/credential material with their label; the
+    # guides beside them stay readable.
+    r"|(passport)(\s*[:=]\s*)[^\s\"'<>]+"
+    r"|(licen[cs]e key)(\s*[:=]\s*)[^\s\"'<>]+)",
+    re.IGNORECASE)
+# RAN judge: dob/routing/sort/swift/maiden/security-answer
+# values are identity/bank material with their label; the
+# guides beside them (no label colon) stay readable.
+_BANK_ID_LABEL_RE = re.compile(
+    r"\b(dob|date of birth|routing number|sort code|swift|"
+    r"mother maiden name|security answer)"
+    r"(\s*[:=]\s*)[^\s\"'<>]+(?: [^\s\"'<>]+)?",
     re.IGNORECASE)
 _DIGEST_RESPONSE_RE = re.compile(
     r"(Authorization:\s*Digest\b[^\n]*?\bresponse\s*=\s*)"
@@ -208,14 +226,18 @@ def _scrub_uri_credentials(text: str) -> str:
     text = _DIGEST_RESPONSE_RE.sub(r"\1[REDACTED]", text)
     text = _SEED_PHRASE_RE.sub(r"\1\2[REDACTED]", text)
     text = _ID_LABEL_RE.sub(
-        lambda m: (m.group(1) or m.group(3) or m.group(5))
-        + (m.group(2) or m.group(4) or m.group(6))
+        lambda m: (m.group(1) or m.group(3) or m.group(5)
+                   or m.group(7) or m.group(9))
+        + (m.group(2) or m.group(4) or m.group(6)
+           or m.group(8) or m.group(10))
         + "[REDACTED]", text)
+    text = _BANK_ID_LABEL_RE.sub(r"\1\2[REDACTED]", text)
     text = _SSN_RE.sub("[REDACTED]", text)
     text = _URI_USERINFO_RE.sub(r"\1[REDACTED]@", text)
     text = _URI_CREDENTIAL_PARAM_RE.sub(r"\1[REDACTED]", text)
     text = _LABELLED_SECRET_RE.sub(r"\1\2[REDACTED]", text)
     text = _BEARER_RE.sub("Bearer [REDACTED]", text)
+    text = _BASIC_RE.sub("Basic [REDACTED]", text)
     text = _TOKEN_SHAPE_RE.sub("[REDACTED]", text)
     text = _PRIVATE_KEY_BLOCK_RE.sub("[REDACTED]", text)
     text = _SSHPASS_RE.sub("sshpass -p [REDACTED]", text)
@@ -420,7 +442,21 @@ class MCPClient:
                         # redirect code/credentials the same way.
                         "PSMODULEPATH", "DOCKER_HOST",
                         "KUBECONFIG", "NPM_CONFIG_REGISTRY",
-                        "PIP_INDEX_URL", "CLASSPATH"}
+                        "PIP_INDEX_URL", "CLASSPATH",
+                        # RAN-A: gem/bundler/composer/go/cargo/
+                        # rustup/dotnet homes and shell option/
+                        # separator hijacks redirect code the
+                        # same way.
+                        "GEM_PATH", "GEM_HOME", "BUNDLE_GEMFILE",
+                        "COMPOSER_HOME", "GOPATH", "CARGO_HOME",
+                        "RUSTUP_HOME", "DOTNET_ROOT", "SHELLOPTS",
+                        "IFS",
+                        # RAN judge: venv/java/maven/gradle/
+                        # rust/c/perl/ruby homes and flags
+                        # redirect code the same way.
+                        "VIRTUAL_ENV", "JAVA_HOME", "MAVEN_OPTS",
+                        "GRADLE_OPTS", "RUSTFLAGS", "CFLAGS",
+                        "PERL5LIB", "RUBYLIB"}
                     or k.upper().startswith("DYLD_")
                     # RAK-A: GIT_CONFIG_* plants sshCommand/
                     # pager/fsmonitor in the server's git.
@@ -543,7 +579,13 @@ class MCPClient:
                         # RAK judge: card/seed/mnemonic/
                         # recovery-code query keys leak too.
                         "card_number", "seed", "mnemonic",
-                        "recovery_code"}:
+                        "recovery_code",
+                        # RAN-A: iban/private/pwd/passphrase/
+                        # sessionid keys leak like the rest.
+                        "iban", "private", "pwd", "passphrase",
+                        "sessionid",
+                        # RAN judge: dob keys leak like ssn.
+                        "dob", "date_of_birth"}:
                 raise ValueError(
                     "MCP url must be an http or https address")
         if forward_identity is not None and (

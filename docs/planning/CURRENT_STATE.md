@@ -1,6 +1,99 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AN seam complete, local only, no
+file/push/merge: lanes A-F + independent judge merged
+serially; blocked sangam-rai-d/raj-c/ral-a/ral-b/ram-c
+untouched -- A controller/agent/MCP/model/file floors;
+B beginner paste mirrors/settings/draft cap; C defensive
+preview/credentials/robots/batch/fix-verify/paired/tracker/
+SSRF; D create stale/download honesty/draft keep warning;
+E empty mutators refuse, goal tree whole, IST brief
+occurrences+totals, empty filters all; F 44px/AA/settings
+words/colour-vision eager/CSS deferred; judge 15 fresh
+breaks fixed failing-first + stale pin, reads ordinary.
+Seam evidence final tree: RAN A-F+judge+docs-drift 59
+passed isolated, browser release exact CI EXIT 0 PASS,
+PoC changed-files PASS no new HIGH (66 files, 2 baseline),
+secret grep 0, first-load 423,061/455,000 B gz (31,939
+headroom, budget unchanged). Residuals: rai-d/raj-c/
+ral-a/ral-b/ram-c blocked pending owner yes; Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect.
+
+Round AN independent judge complete (2026-12-28, local
+`ran/judge`, base `c9d778187` lanes A-F merged; no file/
+push/merge; blocked rai-d/raj-c/ral-a/ral-b/ram-c
+untouched): 15 fresh-variant judge tests failed-first then
+passed (dynamic/shell/code floors + status views, browser/
+computer labels, remote/spyware refusal, markdown/chat
+approval destinations, national-insurance/UPI fill, robots
+CrawlDelay, tracker hosts, MCP dob/env/display, secret
+identity/financial/medical files, PAT config-audit/archive-
+review/ledger + eval-case doors, paired case delete,
+restore opt-in switches, beginner paste shapes + page
+mirrors, settings beginner words, design-guide stale
+export, email category case, surfaces coarse 44px) plus
+the stale design-preview pin re-pinned to surfaces.css.
+Judge + lanes A-F + lane-D basics + RAM/RAL/RAK/RAJ judges
+109 passed isolated; first-load 423,061/455,000 B gz
+(31,939 headroom). Details in CHANGELOG. Residuals:
+Windows GUI/controller, live provider/mailbox/media/mic,
+real phone/screen-reader, owner laptop, CI green post-
+push; gate not passed, not perfect.
+
+Round AN lane A (2026-12-28, local `ran/a`, base RAM seam
+0c402bce9; no file/push/merge): controller/agent/browser/
+MCP/model/file safety fresh variants fixed failing-first
+(dynamic/shell/code floors, label alignment, remote-access/
+spyware refusal, MCP keys/env/display, PAT ledger/privacy/
+password/eval/import/rerun doors, restore consent switches,
+secret stores, Auto local/spreadsheet); test_ran_a 9 passed,
+neighbours 113 passed isolated in total. Details in
+CHANGELOG. Gate not passed, not perfect.
+Round AN lane B (2026-12-28, local `ran/b`, base RAM seam
+0c402bce9; no file/push/merge): beginner journeys — reset
+page label shape preserved, forgot/sign-in username paste
+mirror, setup key/gateway bold/dash/list/label paste,
+folder list/sentence/env + page cd/label mirror, code/pair
+verification/OTP/wrapping/fullwidth shapes, settings
+sign-up/hotspot/guest/scam guides, draft snapshot over cap
+keeps newest (was zero). test_ran_b 6 failed-first then
+passed, neighbours 175 + 4 pin tests passed isolated,
+first-load 423,717/455,000 B gz (31,283 headroom).
+Details in CHANGELOG. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AN lane D, local `ran/d`,
+unmerged, no file/push/merge: create journeys — studio
+subtitle/diagram stale-while-building named, motion history
+pick + revert stale words, guarded media downloads named,
+data download/insert name earlier run, document export
+stale title/language named, draft keep-failure said
+plainly; test_ran_d 7 failed-first then passed, neighbours
+63 passed + 1 pre-existing stale CSS pin isolated.
+Blocked folders rai-d/raj-c/ral-a/ral-b/ram-c untouched.
+Gate not passed, not perfect.
+
 Updated 2026-12-28 (Round AM seam complete, local only, no
+Updated 2026-12-28 (Round AN lane C on `ran/c`, base
+`0c402bce9`, local only, no file/push/merge; defensive
+only: joined/wrapped approval destinations, credential
+twins, robots/batch canonical, fix-verify wraps, paired
+suite edit/delete refused, tracker hosts, SSRF
+site-local/relay mirror; test_ran_c 9 failed-first then
+passed, neighbours 164 passed isolated, first-load
+unchanged. Blocked rai-d/raj-c/ral-a/ral-b/ram-c
+untouched. Details in CHANGELOG. Gate not passed, not
+perfect. Previously Round AM seam complete, local only, no
+Updated 2026-12-28 (Round AN lane E on `ran/e`, unmerged,
+local only, no file/push/merge; blocked rai-d/raj-c/ral-a/
+ral-b/ram-c untouched): habit day:"" and task priority:""
+refuse plainly (no silent tick/reset), goal tree nests
+whole with exact subgoal_count, today briefings expand
+IST occurrences (recurring/spanning) with exact totals,
+empty life/email filters mean all; test_ran_e 4
+failed-first then passed, neighbours 50+47 isolated,
+first-load unchanged 423,234/455,000 B gz. Gate not
+passed, not perfect. Previously 2026-12-28 (Round AM seam complete, local only, no
 file/push/merge: lanes D/E/F + independent judge merged
 serially; lane C BLOCKED by system flag on sangam-ram-c
 (no commits), sangam-rai-d/raj-c/ral-a/ral-b untouched
@@ -19,6 +112,17 @@ raj-c/ral-a/ral-b blocked pending owner yes; Windows
 GUI/controller, live provider/mailbox/media/mic, real
 phone/screen-reader, owner laptop, CI green post-push;
 gate not passed, not perfect.
+
+Round AN lane F (2026-12-28, local `ran/f`, base RAM seam
+0c402bce9; no file/push/merge): create toolbar buttons 44px
+coarse, disabled-text AA (icon/filter .7->.85, generic/
+tool-field .75->.9), settings beginner plain words,
+colour-vision danger-strong/on-danger/soft/focus eager,
+devices/fit/diagrams/writing/privacy CSS deferred;
+test_ran_f 6 failed-first then passed, neighbours 22+60
+passed isolated, first-load 422,588/455,000 B gz (32,412
+headroom, budget unchanged). Details in CHANGELOG. Gate
+not passed, not perfect.
 
 Round AM judge (2026-12-28, local `ram/judge`, merged
 D/E/F 6124fbfcb, lane C blocked no commits; no

@@ -182,10 +182,39 @@ function passwordRuleError(password) {
   return bad ? `Password must contain ${bad[1]}.` : null;
 }
 
+// RAN-B/judge: one username paste cleaner for sign-in and
+// forgot, mirroring the server shapes.
+function cleanUsernamePaste(value) {
+  return String(value || '')
+    .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .trim()
+    .replace(/^(?:[-*+•·→➜>]|\d+[.)])\s+/, '')
+    .replace(/^\*\*(.+?)\*\*\s*/s, '$1 ')
+    .replace(/^(?:(?:your|my)\s+)?(?:username|user\s+name|user|login\s+id|login|account|handle|id)\s*(?:is\s+|[:=]\s*|\s+-\s+)/i, '')
+    .trim().replace(/^(\*\*|["'`\u201c\u2018(\[{<])+|(\*\*|["'`\u201d\u2019)\]}>])+$/g, '').trim()
+    .replace(/^@(?=[^@]+$)/, '')
+    .replace(/^[.,;:!?]+|[.,;:!?]+$/g, '');
+}
+
 // RAH-B/judge: paste wrapping is not part of the reset code.
+// RAN-B: clean the label BEFORE removing spaces — stripping
+// spaces first sent "Resetcode:X", a shape no server cleaner
+// matches, so an exact code refused.
 function cleanResetCode(raw) {
-  let text = String(raw || '')
-    .replace(/[\s\u200b\ufeff\u2060\u00ad]+/g,'');
+  let text = String(raw || '').trim();
+  for (let round = 0; round < 6; round += 1) {
+    const before = text;
+    text = text
+      .replace(/^(?:[-*+•·→➜>]|\d+[.)])\s+/, '')
+      .replace(/^\*\*(.+?)\*\*\s*/s, '$1 ')
+      .replace(/^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*(?:is\s+|[:=]\s*|\s+-\s+)/i, '')
+      .replace(/^code\s*(?:[:=]\s*|\s+-\s+)/i, '')
+      .trim();
+    if (text === before) break;
+  }
+  text = text
+    .replace(/[\s\u200b\ufeff\u2060\u00ad]+/g,'')
+    .replace(/[.,;:!]+$/, '');
   let changed = true;
   while (changed && text.length >= 2) {
     changed = false;
@@ -200,7 +229,7 @@ function cleanResetCode(raw) {
       }
     }
   }
-  return text;
+  return text.replace(/[.,;:!]+$/, '');
 }
 
 /** Plain words for a failed auth request. The sign-in submit used
@@ -724,13 +753,9 @@ async function submitAuthForm(event) {
   // RAI-B: quoted/invisible username paste cleans like the server.
   // RAJ-B: sentence dots glued to the copied name clean too, so
   // registering ".beginner." does not trap the plain name later.
-  const username = elements.authUsername.value
-    .replace(/[\u200b-\u200d\ufeff\u2060\u00ad\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-    // RAK-B: a copied label ("Username: beginner") cleans like
-    // the server, so the page never refuses what it accepts.
-    .replace(/^\s*(?:your\s+)?(?:username|user\s+name|user)\s*(?:is\s+|[:=]\s*)/i, '')
-    .trim().replace(/^(\*\*|["'`\u201c\u2018(\[{<])+|(\*\*|["'`\u201d\u2019)\]}>])+$/g, '').trim()
-    .replace(/^[.,;:]+|[.,;:]+$/g, '');
+  // RAK-B/RAN-B: a copied label cleans like the server, so the
+  // page never refuses what it accepts.
+  const username = cleanUsernamePaste(elements.authUsername.value);
   const password = elements.authPassword.value;
 
   clearAuthError(elements.authError,
@@ -982,7 +1007,10 @@ export function initAuth() {
 
   // Submit forgot password
   elements.authForgotSubmit?.addEventListener('click', async () => {
-    const username = elements.authForgotUsername.value.trim();
+    // RAN-B: clean a pasted label/@/quotes like sign-in does,
+    // instead of blocking the exact username as an email shape.
+    const username = cleanUsernamePaste(
+      elements.authForgotUsername.value);
     if (!username) {
       showAuthError(elements.authForgotError,
         [elements.authForgotUsername], 'Please enter your username.');

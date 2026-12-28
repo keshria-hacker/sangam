@@ -123,13 +123,22 @@ def clean_pasted_api_key(raw: Any) -> str:
     # label shapes come off; arbitrary text is never mined.
     # RAK judge: "* key" / "1. key" list lines and an
     # "env: NAME=key" setup line saved the wrapping too.
-    text = re.sub(r"^(?:[-*+]|\d+[.)])\s+", "", text)
+    # RAN-B: bullet/arrow list lines, a bold chat label
+    # ("**API key:** …") and a dash label ("API key - …") too.
+    # RAN judge: a quote marker ("> key") is paste too.
+    text = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+", "", text)
+    text = re.sub(r"^\*\*(.+?)\*\*\s*", r"\1 ", text,
+                  flags=re.DOTALL)
     text = re.sub(r"^env\s*:\s*(?=[A-Za-z_][A-Za-z0-9_]*\s*=)",
                   "", text, flags=re.IGNORECASE)
     text = re.sub(
-        r"^(?:your\s+)?(?:api\s+key|secret\s+key|access\s+token"
-        r"|key|token|secret)\s*(?:is\s*:?\s+|[:=]\s*)", "", text,
-        flags=re.IGNORECASE)
+        # RAN judge: "My API key is …" and "Access key: …"
+        # are the same known label shapes; arbitrary sentences
+        # are still never mined.
+        r"^(?:(?:your|my)\s+)?(?:api\s+key|secret\s+key|access\s+key"
+        r"|access\s+token|key|token|secret)"
+        r"\s*(?:is\s*:?\s+|[:=]\s*|\s+-\s+)",
+        "", text, flags=re.IGNORECASE)
     # RAK-B: the client line from setup docs
     # (client = OpenAI(api_key="…")) — extract only the known
     # secret argument inside the call, nothing else.
@@ -191,12 +200,12 @@ def clean_pasted_api_key(raw: Any) -> str:
         text = _KEY_HEADER.sub("", text)
         # RAK-B: a sentence full stop glued on ("API key: ….")
         # is wrapping; provider keys never end with one.
-        text = text.rstrip(",;.").strip()
+        text = text.rstrip(",;.!").strip()
         # RAK judge: a closing bracket glued on ("(key)" copied
         # without its opening, or a sentence bracket) is
         # wrapping; provider keys never end with one.
         while text.endswith(")") and text.count(")") > text.count("("):
-            text = text[:-1].rstrip(",;.").strip()
+            text = text[:-1].rstrip(",;.!").strip()
         # RAG-B: markdown bold from a chat message, and the
         # angle brackets of a filled-in <your-key> placeholder.
         if len(text) >= 4 and text.startswith("**") \

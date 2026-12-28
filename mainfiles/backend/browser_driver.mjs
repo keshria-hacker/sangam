@@ -347,6 +347,20 @@ const TRACKER_HOST_SUFFIXES = [
   'openx.net', 'adsrvr.org', 'indexww.com', 'mathtag.com',
   'rlcdn.com', 'bluekai.com', 'moatads.com', 'krxd.net',
   'casalemedia.com', 'smartadserver.com', 'agkn.com',
+  // RAN-C: more well-known tracker/analytics subresource
+  // hosts that still loaded.
+  'nr-data.net', 'js-agent.newrelic.com',
+  'browser-intake-datadoghq.com',
+  'dc.services.visualstudio.com', 'sc-static.net',
+  'ads.yahoo.com', 'analytics.yahoo.com', 'flurry.com',
+  'kochava.com', 'applovin.com', 'vungle.com',
+  'inmobi.com', 'mopub.com', 'bidswitch.net', 'media.net',
+  // RAN judge: more well-known tracker/analytics subresource
+  // hosts that still loaded.
+  'driftt.com', 'drift.com', 'crisp.chat', 'tawk.to',
+  'intercomcdn.com', 'zdassets.com', 'heapanalytics.com',
+  'analytics.pinterest.com', 'pinimg.com',
+  'dc.ads.linkedin.com', 'analytics.reddit.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

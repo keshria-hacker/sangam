@@ -58,7 +58,10 @@ function rememberBaseline(scope, drafts, versions) {
 }
 
 function validDrafts(drafts) {
-  if (!Array.isArray(drafts) || drafts.length > MAX_DRAFTS) return null;
+  if (!Array.isArray(drafts)) return null;
+  // RAN-B: over the cap used to read back as ZERO drafts (and
+  // saving over the cap saved nothing) — every typed prompt
+  // lost. Keep the newest, like pending submissions already do.
   const valid = drafts.filter((entry) => Array.isArray(entry) && (entry.length === 2 || entry.length === 3)
     && (entry[0] === null || (typeof entry[0] === 'string' && entry[0].length <= 128))
     && typeof entry[1] === 'string' && entry[1].length > 0);
@@ -68,7 +71,7 @@ function validDrafts(drafts) {
     const webSearch = typeof policy?.webSearch === 'boolean' ? policy.webSearch : undefined;
     return skipModelTools || toolNames !== null || webSearch !== undefined
       ? [id, text, { skipModelTools, toolNames, ...(webSearch !== undefined ? { webSearch } : {}) }] : [id, text];
-  });
+  }).slice(-MAX_DRAFTS);
 }
 
 function validPolicy(policy) {
@@ -103,8 +106,8 @@ function parseSnapshot(raw) {
     const drafts = saved?.version === 1 ? validDrafts(saved.drafts) : null;
     if (!drafts) return null;
     const workspaces = new Map();
-    if (Array.isArray(saved.workspaces) && saved.workspaces.length <= MAX_DRAFTS * 2) {
-      for (const entry of saved.workspaces) {
+    if (Array.isArray(saved.workspaces)) {
+      for (const entry of saved.workspaces.slice(-MAX_DRAFTS * 2)) {
         if (!Array.isArray(entry) || entry.length !== 3) continue;
         const [tabId, chatId, entries] = entry;
         const valid = validDrafts(entries);
@@ -333,9 +336,9 @@ export function serialiseInterruptedRecovery(recovery) {
 }
 
 function validInterrupted(entries) {
-  if (!Array.isArray(entries) || entries.length > MAX_DRAFTS) return [];
+  if (!Array.isArray(entries)) return [];
   const valid = [];
-  for (const entry of entries) {
+  for (const entry of entries.slice(-MAX_DRAFTS)) {
     if (!Array.isArray(entry) || entry.length !== 2) continue;
     const [chatId, snapshot] = entry;
     if (chatId !== null && !(typeof chatId === 'string' && CHAT_ID.test(chatId))) continue;

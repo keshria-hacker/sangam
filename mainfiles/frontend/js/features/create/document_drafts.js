@@ -126,8 +126,22 @@ export function clearDocumentDraftsForLogout() {
 }
 
 let tooLargeWarned = false;
+let keepFailedWarned = false;
+function warnKeepFailed() {
+  // RAN-D: storage refusing the snapshot (full/unavailable)
+  // or too many drafts was a silent no-save — the edit then
+  // vanished on reload with no word said.
+  if (keepFailedWarned) return;
+  keepFailedWarned = true;
+  showToast({
+    type: 'error',
+    title: 'This draft could not be kept on this device',
+    message: 'It will not survive a reload — save it before you leave.',
+  });
+}
 export function saveDocumentDrafts() {
-  if (!enabled || drafts.size > MAX_DRAFTS) return false;
+  if (!enabled) return false;
+  if (drafts.size > MAX_DRAFTS) { warnKeepFailed(); return false; }
   const snapshot = JSON.stringify({ version: 1, drafts: [...drafts.values()] });
   if (snapshot.length > MAX_SNAPSHOT_LENGTH) {
     // RAF-D: a deck with pictures easily passes the keep
@@ -146,8 +160,10 @@ export function saveDocumentDrafts() {
   try {
     localStorage.setItem(storageKey, snapshot);
     tooLargeWarned = false;
+    keepFailedWarned = false;
     return true;
   } catch {
+    warnKeepFailed();
     return false;
   }
 }

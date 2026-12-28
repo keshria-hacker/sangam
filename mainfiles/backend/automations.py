@@ -2677,9 +2677,24 @@ async def _execute_automation_once(auto: Any, db: Any,
             **({"recipient_note": recipient_note} if recipient_note else {})}
 
 
+async def _today_occurrences(db: Any, user_id: str, zone: Any) -> list[dict]:
+    """RAN-E: today's calendar occurrences in the brief's own
+    timezone, repeats expanded and spanning events included.
+    Both briefs used to match only events *starting* today, so
+    a daily 9am India-time repeat and a multi-day event were
+    missing and the brief said "Nothing scheduled today"."""
+    from .calendar_events import list_occurrences
+
+    day_start = datetime.now(zone).replace(
+        hour=0, minute=0, second=0, microsecond=0)
+    return await list_occurrences(
+        db, user_id, day_start.astimezone(UTC),
+        (day_start + timedelta(days=1)).astimezone(UTC), limit=None)
+
+
 async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
     """Build a briefing digest and deliver it as a chat + delivery row."""
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
     from .goal_models import Task
     from .models import BriefingDelivery, Chat, Message, UploadedFile, Workflow, WorkflowRun
@@ -2709,79 +2724,97 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
         counts["telling"] = telling_count
         lines += telling_lines
     if "tasks" in include:
-        rows = (await db.execute(select(Task).where(
-            Task.user_id == user_id,
-            Task.updated_at >= since,
-            Task.status.in_(OPEN_TASK_STATUSES),
-        ).order_by(Task.updated_at.desc()).limit(5))).scalars().all()
-        counts["tasks"] = len(rows)
+        where = (Task.user_id == user_id,
+                 Task.updated_at >= since,
+                 Task.status.in_(OPEN_TASK_STATUSES))
+        total = await db.scalar(
+            select(func.count(Task.id)).where(*where)) or 0
+        rows = (await db.execute(select(Task).where(*where)
+                .order_by(Task.updated_at.desc(), Task.id.desc())
+                .limit(5))).scalars().all()
+        counts["tasks"] = total  # RAN-E: exact, not the capped page
         lines.append("Open tasks updated:")
         if rows:
             lines += [f"- {t.title} ({t.status})" for t in rows]
+            if total > len(rows):
+                lines.append(f"- …and {total - len(rows)} more.")
         else:
             lines.append("- No open tasks changed.")
         lines.append("")
     if "workflows" in include:
+        where = (WorkflowRun.user_id == user_id,
+                 WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES))
+        total = await db.scalar(
+            select(func.count(WorkflowRun.id)).where(*where)) or 0
         rows = (await db.execute(select(WorkflowRun, Workflow.name).join(
             Workflow, Workflow.id == WorkflowRun.workflow_id,
-        ).where(
-            WorkflowRun.user_id == user_id,
-            WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES),
-        ).order_by(WorkflowRun.started_at.desc().nullslast()).limit(5))).all()
-        counts["workflows"] = len(rows)
+        ).where(*where)
+         .order_by(WorkflowRun.started_at.desc().nullslast(),
+                   WorkflowRun.id.desc()).limit(5))).all()
+        counts["workflows"] = total
         lines.append("Workflow runs needing attention:")
         if rows:
             lines += [f"- {name} — {r.status}" + (f": {r.error}" if r.error else "")
                       for r, name in rows]
+            if total > len(rows):
+                lines.append(f"- …and {total - len(rows)} more.")
         else:
             lines.append("- No workflow runs need attention.")
         lines.append("")
     if "files" in include:
-        rows = (await db.execute(select(UploadedFile).where(
-            UploadedFile.owner_id == user_id,
-            UploadedFile.created_at >= since,
-            UploadedFile.deletion_pending.is_(False),
-        ).order_by(UploadedFile.created_at.desc()).limit(5))).scalars().all()
-        counts["files"] = len(rows)
+        where = (UploadedFile.owner_id == user_id,
+                 UploadedFile.created_at >= since,
+                 UploadedFile.deletion_pending.is_(False))
+        total = await db.scalar(
+            select(func.count(UploadedFile.id)).where(*where)) or 0
+        rows = (await db.execute(select(UploadedFile).where(*where)
+                .order_by(UploadedFile.created_at.desc(),
+                          UploadedFile.id.desc())
+                .limit(5))).scalars().all()
+        counts["files"] = total
         lines.append("New files:")
         if rows:
             lines += [f"- {f.filename}" for f in rows]
+            if total > len(rows):
+                lines.append(f"- …and {total - len(rows)} more.")
         else:
             lines.append("- No new files.")
         lines.append("")
     if "chats" in include:
-        rows = (await db.execute(select(Chat).where(
-            Chat.owner_id == user_id,
-            Chat.created_at >= since,
-            ~Chat.title.like("Briefing:%"),
-        ).order_by(Chat.created_at.desc()).limit(5))).scalars().all()
-        counts["chats"] = len(rows)
+        where = (Chat.owner_id == user_id,
+                 Chat.created_at >= since,
+                 ~Chat.title.like("Briefing:%"))
+        total = await db.scalar(
+            select(func.count(Chat.id)).where(*where)) or 0
+        rows = (await db.execute(select(Chat).where(*where)
+                .order_by(Chat.created_at.desc(), Chat.id.desc())
+                .limit(5))).scalars().all()
+        counts["chats"] = total
         lines.append("New chats:")
         if rows:
             lines += [f"- {c.title}" for c in rows]
+            if total > len(rows):
+                lines.append(f"- …and {total - len(rows)} more.")
         else:
             lines.append("- No new chats.")
         lines.append("")
 
     if "calendar" in include:
-        from .calendar_events import CalendarEvent
-
         zone = automation_zone(config.get("timezone")) or UTC
-        day_start = datetime.now(zone).replace(
-            hour=0, minute=0, second=0, microsecond=0)
-        lo = day_start.astimezone(UTC).replace(tzinfo=None)
-        rows = (await db.execute(select(CalendarEvent).where(
-            CalendarEvent.user_id == user_id,
-            CalendarEvent.starts_at >= lo,
-            CalendarEvent.starts_at < lo + timedelta(days=1),
-        ).order_by(CalendarEvent.starts_at).limit(10))).scalars().all()
-        counts["calendar"] = len(rows)
+        occurrences = await _today_occurrences(db, user_id, zone)
+        counts["calendar"] = len(occurrences)
         lines.append("Today on your calendar:")
-        if rows:
-            for ev in rows:
-                when = ev.starts_at.replace(tzinfo=UTC).astimezone(zone)
-                lines.append(f"- {when.strftime('%H:%M')} {ev.title}"
-                             + (f" ({ev.location})" if ev.location else ""))
+        if occurrences:
+            for occ in occurrences[:10]:
+                when = datetime.fromisoformat(
+                    occ["occurrence_start"].replace("Z", "+00:00")
+                ).astimezone(zone)
+                lines.append(f"- {when.strftime('%H:%M')} {occ['title']}"
+                             + (f" ({occ['location']})"
+                                if occ.get("location") else ""))
+            if len(occurrences) > 10:
+                lines.append(
+                    f"- …and {len(occurrences) - 10} more today.")
         else:
             lines.append("- Nothing scheduled today.")
         lines.append("")
@@ -2803,6 +2836,8 @@ async def _execute_briefing(auto: Any, db: Any, config: dict) -> dict:
         for msg in rows:
             lines.append(f"- {msg.subject or '(no subject)'}"
                          f" — {msg.sender_name or msg.sender}")
+        if unread > len(rows):
+            lines.append(f"- …and {unread - len(rows)} more unread.")
         lines.append("")
 
     content = "\n".join(lines).strip()
@@ -2872,20 +2907,16 @@ async def compose_daily_brief(db: Any, user_id: str,
     """
     from sqlalchemy import func, select
 
-    from .calendar_events import CalendarEvent
     from .email_inbox import EmailMessageRow
     from .goal_models import Task
     from .models import Workflow, WorkflowRun
 
     zone = automation_zone(tz_name) or UTC
     now_local = datetime.now(zone)
-    day_start = now_local.replace(hour=0, minute=0, second=0, microsecond=0)
-    lo = day_start.astimezone(UTC).replace(tzinfo=None)
-    events = (await db.execute(select(CalendarEvent).where(
-        CalendarEvent.user_id == user_id,
-        CalendarEvent.starts_at >= lo,
-        CalendarEvent.starts_at < lo + timedelta(days=1),
-    ).order_by(CalendarEvent.starts_at).limit(20))).scalars().all()
+    # RAN-E: occurrences (repeats expanded, spanning events
+    # included) in the brief's timezone, with exact totals
+    # beside every capped list — no silent cuts.
+    occurrences = await _today_occurrences(db, user_id, zone)
     unread = (await db.execute(select(func.count()).where(
         EmailMessageRow.user_id == user_id,
         EmailMessageRow.seen.is_(False)))).scalar() or 0
@@ -2894,15 +2925,25 @@ async def compose_daily_brief(db: Any, user_id: str,
         EmailMessageRow.seen.is_(False),
     ).order_by(EmailMessageRow.date_at.desc().nullslast())
      .limit(5))).scalars().all()
+    tasks_total = await db.scalar(select(func.count(Task.id)).where(
+        Task.user_id == user_id,
+        Task.status.in_(OPEN_TASK_STATUSES))) or 0
     tasks = (await db.execute(select(Task).where(
         Task.user_id == user_id, Task.status.in_(OPEN_TASK_STATUSES),
-    ).order_by(Task.updated_at.desc()).limit(10))).scalars().all()
+    ).order_by(Task.updated_at.desc(), Task.id.desc())
+     .limit(10))).scalars().all()
+    attention_total = await db.scalar(
+        select(func.count(WorkflowRun.id)).where(
+            WorkflowRun.user_id == user_id,
+            WorkflowRun.status.in_(
+                WORKFLOW_ATTENTION_STATUSES))) or 0
     attention = (await db.execute(select(WorkflowRun, Workflow.name).join(
         Workflow, Workflow.id == WorkflowRun.workflow_id,
     ).where(
         WorkflowRun.user_id == user_id,
         WorkflowRun.status.in_(WORKFLOW_ATTENTION_STATUSES),
-    ).order_by(WorkflowRun.started_at.desc().nullslast()).limit(5))).all()
+    ).order_by(WorkflowRun.started_at.desc().nullslast(),
+               WorkflowRun.id.desc()).limit(5))).all()
     # P47-TELLING: the daily brief carries the telling queue too.
     from .telling import what_needs_me
 
@@ -2914,15 +2955,20 @@ async def compose_daily_brief(db: Any, user_id: str,
         "date": now_local.strftime("%Y-%m-%d"),
         "timezone": str(zone),
         "calendar": [{
-            "title": ev.title, "location": ev.location,
-            "starts_at": ev.starts_at.replace(tzinfo=UTC)
-                .astimezone(zone).isoformat(),
-            "all_day": bool(ev.all_day)} for ev in events],
+            "title": occ["title"], "location": occ.get("location"),
+            "starts_at": datetime.fromisoformat(
+                occ["occurrence_start"].replace("Z", "+00:00")
+            ).astimezone(zone).isoformat(),
+            "all_day": bool(occ.get("all_day"))}
+            for occ in occurrences[:20]],
+        "calendar_total": len(occurrences),
         "email": {"unread": int(unread), "top": [{
             "subject": m.subject, "sender": m.sender_name or m.sender,
             "date_at": m.date_at.isoformat() if m.date_at else None}
             for m in top_mail]},
         "tasks": [{"title": t.title, "status": t.status} for t in tasks],
+        "tasks_total": int(tasks_total),
         "attention": [{"workflow": name, "status": r.status}
                       for r, name in attention],
+        "attention_total": int(attention_total),
     }

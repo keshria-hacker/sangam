@@ -232,10 +232,19 @@ def _clean_reset_code(raw: str) -> str:
     text = (raw or "").strip()
     for _ in range(6):
         before = text
+        # RAN-B: list lines, a bold chat label and a dash label
+        # are the same paste shape; "!" is sentence wrapping
+        # (the code alphabet has no "!").
+        # RAN judge: quote/arrow markers ("> code", "➜ code")
+        # and the hyphen label ("reset-code: …") are paste too.
+        text = re.sub(r"^(?:[-*+•·→➜>]|\d+[.)])\s+", "", text)
+        text = re.sub(r"^\*\*(.+?)\*\*\s*", r"\1 ", text,
+                      flags=re.DOTALL)
         text = re.sub(
-            r"^(?:your\s+)?(?:password\s+)?reset\s+code\s*"
-            r"(?:is\s+|[:=]\s*)", "", text, flags=re.IGNORECASE)
-        text = re.sub(r"^code\s*[:=]\s*", "", text,
+            r"^(?:your\s+)?(?:password\s+)?reset[\s-]+code\s*"
+            r"(?:is\s+|[:=]\s*|\s+-\s+)", "", text,
+            flags=re.IGNORECASE)
+        text = re.sub(r"^code\s*(?:[:=]\s*|\s+-\s+)", "", text,
                       flags=re.IGNORECASE)
         text = text.strip()
         for opener, closer in (("**", "**"), ('"', '"'), ("'", "'"),
@@ -245,7 +254,7 @@ def _clean_reset_code(raw: str) -> str:
                     and len(text) > len(opener) + len(closer):
                 text = text[len(opener):-len(closer)].strip()
                 break
-        text = text.rstrip(".,;:")
+        text = text.rstrip(".,;:!")
         if text == before:
             break
     return re.sub(r"[\s\u200b\ufeff\u2060\u00ad]+", "", text)
