@@ -40,9 +40,12 @@ def test_diagram_exports_carry_the_diagram_name():
     assert "diagramFileBase" in diag
     assert "data-diag-name" in diag.split("diagramFileBase")[1][:600]
     for ext in ("mmd", "svg", "png"):
+        # RAO-D: the async PNG snapshots the base first so a
+        # rename while exporting can be named; same slug.
         assert f"diagramFileBase()}}.{ext}" in diag or \
             f"diagramFileBase() + '.{ext}'" in diag or \
-            f"${{diagramFileBase()}}.{ext}" in diag
+            f"${{diagramFileBase()}}.{ext}" in diag or \
+            f"${{exportedBase}}.{ext}" in diag
     # No export still hard-codes the generic name.
     assert "download('diagram." not in diag
     assert "'diagram.png' : 'diagram.svg'" not in diag

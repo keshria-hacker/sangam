@@ -88,7 +88,6 @@ async function copyText(text, button) {
   }
 }
 
-const STALE_NOTE = '<p class="settings-hint">That result is for the earlier words — your newer edits were not included. Run it again for the current words.</p>';
 function showError(out, err) {
   out.innerHTML = `<p class="team-error">${escapeHtml(err?.message || String(err))}</p>`;
 }
@@ -255,6 +254,72 @@ export async function renderWritingStudio(bodyEl) {
     only: draftFields, max: 200000, onRestore: syncDraft,
   });
 
+  // RAO-D: a result was named stale only when words changed
+  // while it ran. Editing after it landed left the earlier
+  // result (and its Copy button) standing as current. Each
+  // shown result keeps its snapshot; later edits name it the
+  // earlier words, and editing back clears the word.
+  function watchResultStale(panel, fields, snapshotOf, apply) {
+    const watcher = { panel, snapshot: null, snapshotOf, apply };
+    const sync = () => {
+      if (watcher.snapshot !== null) {
+        watcher.apply(snapshotOf() !== watcher.snapshot);
+      }
+    };
+    for (const sel of fields) {
+      $(sel).addEventListener('input', sync);
+      $(sel).addEventListener('change', sync);
+    }
+    return watcher;
+  }
+  const staleNoteIn = (out) => (stale) => {
+    out.querySelector('[data-ws-stale-note]')?.remove();
+    if (stale) {
+      out.insertAdjacentHTML('beforeend',
+        '<p class="settings-hint" data-ws-stale-note>That result '
+        + 'is for the earlier words — your newer edits were not '
+        + 'included. Run it again for the current words.</p>');
+    }
+  };
+  const readerWatcher = watchResultStale('reader',
+    ['[data-ws-reader-input]', '[data-ws-reader-audience]'],
+    () => JSON.stringify([ $('[data-ws-reader-input]').value,
+      $('[data-ws-reader-audience]').value ]),
+    staleNoteIn($('[data-ws-reader-out]')));
+  let purgeBaseCount = '';
+  const purgeWatcher = watchResultStale('purge',
+    ['[data-ws-purge-input]'],
+    () => $('[data-ws-purge-input]').value,
+    (stale) => {
+      if (!$('[data-ws-purge-out]').hidden) {
+        $('[data-ws-purge-count]').textContent = purgeBaseCount
+          + (stale ? ' That is for the earlier words — clean '
+            + 'again for your newer edits.' : '');
+      }
+    });
+  const rewriteWatcher = watchResultStale('rewrite',
+    ['[data-ws-rewrite-input]', '[data-ws-rewrite-tone]'],
+    () => JSON.stringify([ $('[data-ws-rewrite-input]').value,
+      $('[data-ws-rewrite-tone]').value ]),
+    staleNoteIn($('[data-ws-rewrite-out]')));
+  const citeWatcher = watchResultStale('cite',
+    ['[data-ws-cite-title]', '[data-ws-cite-authors]',
+      '[data-ws-cite-year]', '[data-ws-cite-venue]',
+      '[data-ws-cite-type]'],
+    () => JSON.stringify([ $('[data-ws-cite-title]').value.trim(),
+      $('[data-ws-cite-authors]').value,
+      $('[data-ws-cite-year]').value.trim(),
+      $('[data-ws-cite-venue]').value.trim(),
+      $('[data-ws-cite-type]').value ]),
+    staleNoteIn($('[data-ws-cite-out]')));
+  const commentsWatcher = watchResultStale('comments',
+    ['[data-ws-comments-input]', '[data-ws-comments-language]',
+      '[data-ws-comments-persona]'],
+    () => JSON.stringify([ $('[data-ws-comments-input]').value,
+      $('[data-ws-comments-language]').value,
+      $('[data-ws-comments-persona]').value ]),
+    staleNoteIn($('[data-ws-comments-out]')));
+
   // ---- 6. Reader pass (P3-75): report-only, never rewrites.
   let readerBusy = false;
   $('[data-ws-reader-run]').addEventListener('click', async (ev) => {
@@ -263,7 +328,7 @@ export async function renderWritingStudio(bodyEl) {
     const out = $('[data-ws-reader-out]');
     const text = $('[data-ws-reader-input]').value;
     const audience = $('[data-ws-reader-audience]').value;
-    if (!text.trim()) { out.innerHTML = '<p class="settings-hint">Paste a draft first.</p>'; markInvalid($('[data-ws-reader-input]')); return; }
+    if (!text.trim()) { readerWatcher.snapshot = null; out.innerHTML = '<p class="settings-hint">Paste a draft first.</p>'; markInvalid($('[data-ws-reader-input]')); return; }
     readerBusy = true; btn.disabled = true;
     out.innerHTML = '<p class="settings-hint">Reading your draft…</p>';
     try {
@@ -279,15 +344,18 @@ export async function renderWritingStudio(bodyEl) {
         `${data.skim?.word_count ?? 0} words` +
         `${quit.length ? ` · quit-risk passages: ${quit.join(', ')}` : ' · no quit-risk passages'}` +
         `</p>${rows}<p class="settings-hint">${escapeHtml(data.note || '')}</p>`
-        + (stale ? STALE_NOTE : '')
         // RAL-D: every other result here offers Copy; the
         // reader report had to be selected by hand, passage
         // by passage. Copy the whole shown report.
         + `<div class="writing-actions">
           <button class="btn-secondary btn-sm" type="button" data-ws-reader-copy>Copy reader report</button>
         </div>`;
+      readerWatcher.snapshot = JSON.stringify([text, audience]);
+      readerWatcher.apply(stale);
       out.querySelector('[data-ws-reader-copy]')
         .addEventListener('click', (ev) => {
+          const staleNow = readerWatcher.snapshotOf()
+            !== readerWatcher.snapshot;
           const lines = [
             `Reader pass${audience.trim() ? ` for ${audience.trim()}` : ''}`,
             `Skim view: ${data.skim?.title || '(no title)'} · ${data.skim?.word_count ?? 0} words`,
@@ -298,11 +366,11 @@ export async function renderWritingStudio(bodyEl) {
               + `${a.flags?.length ? ` — ${a.flags.join(', ')}` : ''}`
               + `\n${a.preview || ''}`),
             data.note || '',
-            ...(stale ? ['That result is for the earlier words — your newer edits were not included.'] : []),
+            ...(staleNow ? ['That result is for the earlier words — your newer edits were not included.'] : []),
           ].filter(Boolean);
           copyText(lines.join('\n\n'), ev.currentTarget);
         });
-    } catch (err) { showError(out, err); }
+    } catch (err) { readerWatcher.snapshot = null; showError(out, err); }
     finally { readerBusy = false; btn.disabled = false; if (document.activeElement === document.body) btn.focus(); }
   });
 
@@ -318,6 +386,7 @@ export async function renderWritingStudio(bodyEl) {
     const countEl = $('[data-ws-purge-count]');
     const out = $('[data-ws-purge-out]');
     if (!input.trim()) {
+      purgeWatcher.snapshot = null;
       countEl.textContent = 'Paste some text first.';
       out.hidden = true;
       $('[data-ws-purge-copy]').hidden = true;
@@ -328,9 +397,11 @@ export async function renderWritingStudio(bodyEl) {
     countEl.textContent = 'Cleaning…';
     try {
       const data = await (await apiPost('/writing/purge-invisible', { text: input })).json();
-      countEl.textContent = (data.removed_count === 0
+      purgeBaseCount = data.removed_count === 0
         ? 'No invisible characters found — the text is already clean.'
-        : `Removed ${data.removed_count} invisible character${data.removed_count === 1 ? '' : 's'}.`)
+        : `Removed ${data.removed_count} invisible character${data.removed_count === 1 ? '' : 's'}.`;
+      purgeWatcher.snapshot = input;
+      countEl.textContent = purgeBaseCount
         + ($('[data-ws-purge-input]').value !== input
           ? ' That is for the earlier words — clean again for your newer edits.' : '');
       out.hidden = false;
@@ -341,6 +412,7 @@ export async function renderWritingStudio(bodyEl) {
       // offer nothing when cleaning left no words at all.
       $('[data-ws-purge-copy]').hidden = !data.cleaned_text;
     } catch (err) {
+      purgeWatcher.snapshot = null;
       out.hidden = true;
       $('[data-ws-purge-copy]').hidden = true;
       countEl.textContent = `Could not clean the text: ${err?.message || err} Your words are unchanged — try again.`;
@@ -355,6 +427,7 @@ export async function renderWritingStudio(bodyEl) {
     const tone = $('[data-ws-rewrite-tone]').value;
     const out = $('[data-ws-rewrite-out]');
     if (!input.trim()) {
+      rewriteWatcher.snapshot = null;
       out.innerHTML = '<p class="team-error">Enter some text to rewrite.</p>';
       markInvalid($('[data-ws-rewrite-input]'));
       return;
@@ -372,12 +445,14 @@ export async function renderWritingStudio(bodyEl) {
         <div class="writing-actions">
           <button class="btn-secondary btn-sm" type="button" data-ws-rewrite-copy aria-label="Copy the rewrite">Copy</button>
         </div>`;
-      if ($('[data-ws-rewrite-input]').value !== input
-        || $('[data-ws-rewrite-tone]').value !== tone) out.insertAdjacentHTML('beforeend', STALE_NOTE);
+      rewriteWatcher.snapshot = JSON.stringify([input, tone]);
+      rewriteWatcher.apply(rewriteWatcher.snapshotOf()
+        !== rewriteWatcher.snapshot);
       out.querySelector('[data-ws-rewrite-copy]').addEventListener('click', (ev) => {
         copyText(data.rewritten_text, ev.currentTarget);
       });
     } catch (err) {
+      rewriteWatcher.snapshot = null;
       showError(out, err);
     } finally {
       btn.disabled = false;
@@ -398,10 +473,11 @@ export async function renderWritingStudio(bodyEl) {
     const out = $('[data-ws-cite-out]');
     const authors = authorsRaw.split(',').map((a) => a.trim()).filter(Boolean);
     const year = yearRaw ? Number(yearRaw) : null;
-    if (!title) { out.innerHTML = '<p class="team-error">Give the citation a title first.</p>'; markInvalid($('[data-ws-cite-title]')); return; }
-    if (!authors.length) { out.innerHTML = '<p class="team-error">Add at least one author first.</p>'; markInvalid($('[data-ws-cite-authors]')); return; }
+    if (!title) { citeWatcher.snapshot = null; out.innerHTML = '<p class="team-error">Give the citation a title first.</p>'; markInvalid($('[data-ws-cite-title]')); return; }
+    if (!authors.length) { citeWatcher.snapshot = null; out.innerHTML = '<p class="team-error">Add at least one author first.</p>'; markInvalid($('[data-ws-cite-authors]')); return; }
     if (yearRaw && (!Number.isInteger(year) || year < 1000 || year > 2100)) { out.innerHTML = '<p class="team-error">The year must be a whole number between 1000 and 2100, like 2026.</p>'; markInvalid($('[data-ws-cite-year]')); return; }
-    const snapshot = [title, authorsRaw, yearRaw, venue, type].join('\n');
+    const snapshot = JSON.stringify(
+      [title, authorsRaw, yearRaw, venue, type]);
     citeBusy = true; btn.disabled = true;
     out.innerHTML = '<p class="settings-hint">Building citation…</p>';
     try {
@@ -413,14 +489,13 @@ export async function renderWritingStudio(bodyEl) {
         <div class="writing-actions">
           <button class="btn-secondary btn-sm" type="button" data-ws-cite-copy>Copy BibTeX</button>
         </div>`;
-      const now = [$('[data-ws-cite-title]').value.trim(), $('[data-ws-cite-authors]').value,
-        $('[data-ws-cite-year]').value.trim(), $('[data-ws-cite-venue]').value.trim(),
-        $('[data-ws-cite-type]').value].join('\n');
-      if (now !== snapshot) out.insertAdjacentHTML('beforeend', STALE_NOTE);
+      citeWatcher.snapshot = snapshot;
+      citeWatcher.apply(citeWatcher.snapshotOf() !== snapshot);
       out.querySelector('[data-ws-cite-copy]').addEventListener('click', (ev) => {
         copyText(data.bibtex, ev.currentTarget);
       });
     } catch (err) {
+      citeWatcher.snapshot = null;
       showError(out, err);
     } finally { citeBusy = false; btn.disabled = false; if (document.activeElement === document.body) btn.focus(); }
   });
@@ -434,6 +509,7 @@ export async function renderWritingStudio(bodyEl) {
     const persona = $('[data-ws-comments-persona]').value;
     const out = $('[data-ws-comments-out]');
     if (!code.trim()) {
+      commentsWatcher.snapshot = null;
       out.innerHTML = '<p class="team-error">Paste some source code first.</p>';
       markInvalid($('[data-ws-comments-input]'));
       return;
@@ -452,13 +528,15 @@ export async function renderWritingStudio(bodyEl) {
         <div class="writing-actions">
           <button class="btn-secondary btn-sm" type="button" data-ws-comments-copy aria-label="Copy the comments">Copy</button>
         </div>`;
-      if ($('[data-ws-comments-input]').value !== code
-        || $('[data-ws-comments-language]').value !== language
-        || $('[data-ws-comments-persona]').value !== persona) out.insertAdjacentHTML('beforeend', STALE_NOTE);
+      commentsWatcher.snapshot = JSON.stringify(
+        [code, language, persona]);
+      commentsWatcher.apply(commentsWatcher.snapshotOf()
+        !== commentsWatcher.snapshot);
       out.querySelector('[data-ws-comments-copy]').addEventListener('click', (ev) => {
         copyText(data.code, ev.currentTarget);
       });
     } catch (err) {
+      commentsWatcher.snapshot = null;
       showError(out, err);
     } finally {
       btn.disabled = false;

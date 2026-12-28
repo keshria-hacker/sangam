@@ -136,7 +136,7 @@ function readSteps(container) {
   return steps;
 }
 
-function renderResult(container, result, sceneTitle = '') {
+function renderResult(container, result, sceneTitle = '', staleCheck = null) {
   container.innerHTML = '';
   const video = result.video;
   if (!video) {
@@ -176,8 +176,15 @@ function renderResult(container, result, sceneTitle = '') {
     container.appendChild(link);
     wireGuardedDownloadLinks(container, (message) => showToast(
       { type: 'error', title: 'Download failed', message }),
+      // RAO-D: the stale note named Send, but Download said a
+      // plain "Downloaded" for the earlier scene's video.
       (name) => showToast(
-        { type: 'success', title: `Downloaded ${name}` }));
+        { type: 'success', title: `Downloaded ${name}`,
+          message: staleCheck?.()
+            ? 'It holds the earlier scene — your newer changes '
+              + 'are not in the file. Render again for the scene '
+              + 'now on screen.'
+            : undefined }));
   }
   container.appendChild(el('<h4>Storyboard — review each step</h4>'));
   const grid = el('<div data-motion-storyboard></div>');
@@ -340,12 +347,22 @@ export async function renderMotionSection(bodyEl) {
   // so they reset on reload beside the kept scene (RAB-D
   // residual). Keep them as an extra draft in the same
   // account scope; the untouched opening step keeps nothing.
+  // RAO-D: the steps keep result was ignored, so steps too
+  // large / storage-full vanished on reload with no leave
+  // warning beside the kept title/code. Keep warning until
+  // the steps are actually kept on this device.
+  let stepsKept = true;
   const saveStepsDraft = () => {
     const raw = readStepsRaw(stepsBox)
       .map((step) => ({ title: step.title, t: step.t }));
     const isDefault = raw.length === 1
       && raw[0].title === 'Opening frame' && String(raw[0].t) === '0';
-    saveExtraDraft('motion-steps', isDefault ? null : raw);
+    if (isDefault) {
+      saveExtraDraft('motion-steps', null);
+      stepsKept = true;
+    } else {
+      stepsKept = saveExtraDraft('motion-steps', raw);
+    }
   };
   const onSteps = (next) => {
     steps = next; sceneDirty = true; stepsTouched = true;
@@ -365,7 +382,7 @@ export async function renderMotionSection(bodyEl) {
   // RAC-D: quality pick kept too (measured: high came back
   // medium); steps ride the extra draft above.
   const syncDraft = () => setWorkspaceDraftStatus(bodyEl,
-    sceneDirty, { warnOnUnload: false });
+    sceneDirty, { warnOnUnload: sceneDirty && !stepsKept });
   bodyEl.addEventListener('input', syncDraft);
   bodyEl.addEventListener('change', syncDraft);
   // RAG-D: the template pick reset to "Blank scene…" on reload
@@ -421,7 +438,9 @@ export async function renderMotionSection(bodyEl) {
           renderedScene = sceneSnapshot();
         }
         statusLine.textContent = `Render succeeded (${result.engine || 'unknown engine'}).`;
-        renderResult(resultBox, result, job.title || titleInput.value);
+        renderResult(resultBox, result, job.title || titleInput.value,
+          () => Boolean(renderedScene)
+            && sceneSnapshot() !== renderedScene);
         const alreadySent = sentForJobId === job.id && sentChatId;
         sendChatBtn.textContent = alreadySent ? 'Sent to chat' : 'Send video to chat';
         setSendChatDisabled(Boolean(alreadySent));
