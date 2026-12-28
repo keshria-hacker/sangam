@@ -44,6 +44,40 @@ documents need. No frontend change, first-load unchanged
 420,989/455,000 B gz (34,011 headroom, budget unchanged).
 Honest rejects in test docstring. Gate not passed, not
 perfect; Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AV lane B, local `rav/b`, base
+RAU seam `48a5ad9d4`; no file/push/merge): opening-quote
+(‘value‘/“value“) wrapping and plain labels
+(login/account-username, member/profile-id,
+customer/owner-name; reset/forgot/change/new-password
+pin, account-recovery-code, recovery-password; app
+secret/private token — private key stays refused;
+model/llm-url, openai-endpoint, api/server-host,
+remote/home/chat-server; project-directory, main/
+download(s)/desktop/backup/pictures folder;
+authenticator/app/sms/email/2fa/mfa/otp/two-factor pin;
+phone-pairing/connect/scan pin, qr number,
+pairing/device/phone otp, connect-device code) across
+login/forgot/reset/setup/provider/gateway/folder/
+one-time/pair surfaces with page mirrors, refusals still
+on cleaned values, relative folder never widened,
+cleaning before caps; draft read-back caps evict the
+oldest by version time, never the newest-at-front words
+(save path protects incoming entries); settings
+certificate/admission/scholarship/online-form/
+rent-agreement/affidavit/bank-statement/passbook/
+cheque/courier/post-office/birthday-wishes/
+wedding-invitation guides; every password box pinned on
+the shared Show/Hide + Caps Lock helper. test_rav_b 6
+failed-first then 7 passed; RAV-B + RAU-B/judge + RAT-B +
+RAG-B + fix17 + RAU-F neighbours 46 passed isolated;
+Chromium desktop+390px no overflow, Show toggle + Caps
+Lock note present, no page errors (static serve; auth
+form itself needs the backend, value-keep pinned by the
+shared-helper tests); first-load 420,989 ->
+421,497/455,000 B gz (+508, 33,503 headroom, budget
+unchanged), 22 pins + AGENTS re-pinned truthfully. Gate
+not passed, not perfect; Windows/live-provider/phone/
+laptop owed.
 Updated 2026-12-28 (Round AU seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner target: file at 5,100 commits, fixing

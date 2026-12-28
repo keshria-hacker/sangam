@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 420_989, source_gz  # RAU judge re-pin (sangam-username mirror eager) (budget 455,000, headroom 34,011 B)
+    assert source_gz == 421_497, source_gz  # RAV-B re-pin (opening-quote/label mirrors, guides, draft cap eager) (budget 455,000, headroom 33,503 B)
     assert source_gz <= 455_000

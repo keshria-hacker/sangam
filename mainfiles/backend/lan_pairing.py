@@ -223,6 +223,9 @@ def clean_pair_code(presented: str | None) -> str:
                                # RAU-B: closing quotes both sides.
                                ("\u2019", "\u2019"),
                                ("\u201d", "\u201d"),
+                               # RAV-B: opening quotes both sides.
+                               ("\u2018", "\u2018"),
+                               ("\u201c", "\u201c"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) \
@@ -261,6 +264,11 @@ def clean_pair_code(presented: str | None) -> str:
         r"|pairing\s+number|pair\s+number|connection\s+code"
         r"|qr\s+pin|device\s+pin|mobile\s+pin|link\s+pin"
         r"|app\s+pairing\s+code"
+        # RAV-B: phone-pairing/connect/scan pin, qr number,
+        # pairing/device/phone otp, connect-device labels.
+        r"|phone\s+pairing\s+pin|connect\s+pin|scan\s+pin"
+        r"|qr\s+number|pairing\s+otp|device\s+otp"
+        r"|phone\s+otp|connect\s+device\s+code"
         # RAQ judge: sms/email/login/sign-in code labels.
         r"|sms\s+code|email\s+code|login\s+code"
         r"|sign-?in\s+code"

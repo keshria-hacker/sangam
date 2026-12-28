@@ -93,6 +93,9 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                                             # RAU-B: closing quotes.
                                             ("\u2019", "\u2019"),
                                             ("\u201d", "\u201d"),
+                                            # RAV-B: opening quotes.
+                                            ("\u2018", "\u2018"),
+                                            ("\u201c", "\u201c"),
                                             ("‹", "›")):
         ep = ep[1:-1].strip()
     # RAU-B: a bullet whose space was lost in a PDF copy;
@@ -190,7 +193,13 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 r"|proxy\s+(?:url|address)|your\s+server"
                 # RAU judge: "my server:" / "lm studio:" labels.
                 r"|my\s+server|lm[\s-]?studio"
-                r"|lm[\s-]?studio\s+(?:address|url|server))"
+                r"|lm[\s-]?studio\s+(?:address|url|server)"
+                # RAV-B: model/llm/openai-endpoint, api/server
+                # host, remote/home/chat server labels; a real
+                # http(s) address must still follow.
+                r"|model\s+url|llm\s+url|openai\s+endpoint"
+                r"|api\s+host|server\s+host|remote\s+server"
+                r"|home\s+server|chat\s+server)"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
@@ -224,6 +233,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 ("\u201e", "\u201c"), ("\u201a", "\u2018"),
                 # RAU-B: closing quotes on both sides.
                 ("\u2019", "\u2019"), ("\u201d", "\u201d"),
+                # RAV-B: opening quotes on both sides.
+                ("\u2018", "\u2018"), ("\u201c", "\u201c"),
                 # RAS judge: ~addr~ wrapping.
                 ("~", "~")):
             ep = ep[1:-1].strip()

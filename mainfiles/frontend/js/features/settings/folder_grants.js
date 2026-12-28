@@ -112,12 +112,14 @@ export function cleanFolderPathInput(raw) {
     /^„(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path)\s*[:=：;|]?\s*(.+)“$/is,
     // RAU-B: closing-quote whole label + new labels mirror.
     /^’(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder)\s*[:=：;|]?\s*(.+)’$/is,
+    // RAV-B: opening-quote whole label + new labels mirror.
+    /^‘(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder|project\s+directory|main\s+folder|downloads?\s+folder|desktop\s+folder|backup\s+folder|pictures\s+folder)\s*[:=：;|]?\s*(.+)‘$/is,
     /^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs)\s*(?:[:=：;|]\s*|\s*(?:->|=>|→|➜|⇒)\s*)(.+)$/is,
     /^open\s+(.+)$/is,
     /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
     /^cd\s+(\S+)\s+&&\s+.+$/is,
     /^cd\s+(.+)$/is,
-    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|save\s+folder|workspace\s+folder|work\s+folder|my\s+folder|shared\s+folder|working\s+folder|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
+    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path|save\s+folder|workspace\s+folder|work\s+folder|my\s+folder|shared\s+folder|working\s+folder|folder\s+address|selected\s+folder|working\s+directory|storage\s+folder|files\s+folder|your\s+folder|project\s+directory|main\s+folder|downloads?\s+folder|desktop\s+folder|backup\s+folder|pictures\s+folder)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
   ]) {
     const match = path.match(shape);
     if (match) {
@@ -141,7 +143,10 @@ export function cleanFolderPathInput(raw) {
     for (let i = 0; i < 6; i += 1) {
       let stripped = probe;
       while (stripped.length >= 2
-          && QUOTE_PAIRS[stripped[0]] === stripped[stripped.length - 1]) {
+          && (QUOTE_PAIRS[stripped[0]] === stripped[stripped.length - 1]
+            // RAV-B: opening quotes on both sides mirror.
+            || ('‘“'.includes(stripped[0])
+              && stripped[stripped.length - 1] === stripped[0]))) {
         stripped = stripped.slice(1, -1).trim();
       }
       for (const [op, cl] of [['**', '**'], ['__', '__'],
@@ -165,7 +170,9 @@ export function cleanFolderPathInput(raw) {
   path = path.replace(/(["'`*)\]}〉】»›“‘])[.,;]+$/, '$1');  // RAT-B
   for (let round = 0; round < 6; round += 1) {
     const before = path;
-    while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {
+    while (path.length >= 2 && (QUOTE_PAIRS[path[0]] === path[path.length - 1]
+        || ('‘“'.includes(path[0])  // RAV-B opening quotes
+          && path[path.length - 1] === path[0]))) {
       path = path.slice(1, -1).trim();
     }
     for (const [opener, closer] of [['**', '**'], ['__', '__'],

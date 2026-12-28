@@ -16,6 +16,21 @@
   local/alpaca-cpp known-free + archive/database/folder
   documents need. No frontend change, first-load unchanged
   420,989/455,000 B gz. Gate not passed, not perfect.
+- Round AV lane B (2026-12-28, local `rav/b`, base RAU
+  seam `48a5ad9d4`; no file/push/merge): opening-quote
+  wrapping + plain labels across login/forgot/reset/
+  setup/provider/gateway/folder/one-time/pair surfaces
+  with page mirrors (refusals still run on cleaned
+  values, relative folder never widened, cleaning before
+  caps, private key label refused), draft read-back caps
+  evict oldest by version time never the newest words,
+  settings certificate/admission/rent-agreement/
+  bank-statement/courier/birthday-wishes guides, every
+  password box pinned on shared Show/Hide + Caps Lock.
+  test_rav_b 6 failed-first then 7 passed; neighbours 46
+  passed isolated; Chromium desktop+390px no overflow;
+  first-load 420,989 -> 421,497/455,000 B gz (33,503
+  headroom, budget unchanged). Gate not passed.
 
 - Round AU seam complete (2026-12-28, local only, no
   file/push/merge; lanes A-F + judge merged serially;
