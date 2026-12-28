@@ -621,7 +621,7 @@ def clean_username_paste(value: str) -> str:
             ("《", "》"),  # RAW judge double-angle wrap
             ("〔", "〕"), ("〖", "〗"), ("❝", "❞"), ("⟨", "⟩"), ("〝", "〞"),  # RAX-B
             ("〚", "〛"), ("〘", "〙"), ("❮", "❯"), ("⟦", "⟧"), ("⟪", "⟫"),  # RAX judge
-            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"),  # RAY-B
+            ("❰", "❱"), ("❴", "❵"), ("⦃", "⦄"), ("⦅", "⦆"), ("⁅", "⁆"), ("❲", "❳"), ("❬", "❭"), ("❨", "❩"), ("❪", "❫"), ("⸢", "⸣"), ("⸤", "⸥"), ("⸨", "⸩"), ("⟬", "⟭"), ("❛", "❜"),  # RAY-B
                         ("“", "'"), ("'", "”"), ("‚", "‚"), ("„", "„"),
             ("\u2018", "\u2019")):
         text = text[1:-1].strip()
@@ -697,7 +697,13 @@ def clean_username_paste(value: str) -> str:
         # RAY judge: admin/staff/real/legal/official name,
         # enrolment number, roll/admission no labels too.
         r"|(?:admin|staff|real|legal|official)\s+name"
-        r"|enrolment\s+number|(?:roll|admission)\s+no)\s*"
+        r"|enrolment\s+number|(?:roll|admission)\s+no"
+        # RAZ-B: portal/website/app/chat username,
+        # member/profile login, online id, account
+        # holder name labels copied from a note too.
+        r"|(?:portal|website|app|chat)\s+username"
+        r"|(?:member|profile)\s+login|online\s+id"
+        r"|account\s+holder\s+name)\s*"
         # RAO-B: a fullwidth colon or en/em dash label too.
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
         # RAP judge: label|value, label>value and unicode
@@ -730,7 +736,9 @@ def clean_username_paste(value: str) -> str:
              "〔": "〕", "〖": "〗", "❝": "❞", "⟨": "⟩",
              "〝": "〞", "〚": "〛", "〘": "〙",
              "❮": "❯", "⟦": "⟧", "⟪": "⟫", "❰": "❱", "❴": "❵", "❲": "❳", "❬": "❭", "❨": "❩", "❪": "❫",
-             "⦃": "⦄", "⦅": "⦆", "⁅": "⁆"}  # RAY-B
+             "⦃": "⦄", "⦅": "⦆", "⁅": "⁆",
+             "⸢": "⸣", "⸤": "⸥", "⸨": "⸩", "⟬": "⟭",
+             "❛": "❜"}  # RAZ-B  # RAY-B
     while len(text) >= 2:
         if len(text) >= 4 and text[:2] in ("**", "~~", "==", "||") \
                 and text.endswith(text[:2]):

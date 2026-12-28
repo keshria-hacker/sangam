@@ -47,10 +47,25 @@ function validMeta(entries) {
 // rows by time wherever they sit — slicing the last 128
 // dropped a newest-at-front version/tombstone, so its draft
 // counted as age 0 and evicted first, or sent words could
-// be resurrected by a stale tab.
+// be resurrected by a stale tab. RAZ-B: duplicate rows for
+// one draft (two tabs wrote the same scope) collapse to
+// their newest first — duplicates ate the cap and pushed a
+// unique draft's only row out.
 function capMeta(entries) {
-  if (entries.length <= 128) return entries;
-  return entries.map((entry, index) => [entry, index])
+  const newest = new Map();
+  entries.forEach((entry, index) => {
+    const key = entry[0] + '\0' + idKey(entry[1]);
+    const kept = newest.get(key);
+    if (!kept || entry[2] >= kept[0][2]) {
+      newest.set(key, [entry, index]);
+    }
+  });
+  const unique = [...newest.values()]
+    .sort((a, b) => a[1] - b[1]);
+  if (unique.length <= 128) {
+    return unique.map(([entry]) => entry);
+  }
+  return unique
     .sort((a, b) => b[0][2] - a[0][2] || b[1] - a[1])
     .slice(0, 128).sort((a, b) => a[1] - b[1])
     .map(([entry]) => entry);
@@ -59,7 +74,14 @@ function capMeta(entries) {
 function metaFor(entries, scope) {
   const map = new Map();
   for (const [entryScope, id, t, writer] of entries || []) {
-    if (entryScope === scope) map.set(idKey(id), { t, writer });
+    // RAZ-B: the newest row wins wherever it sits — an
+    // older duplicate listed last read the newest draft
+    // as old (evicted first) and its tombstone as older
+    // than the sent draft (resurrected by a stale tab).
+    if (entryScope === scope
+        && t >= (map.get(idKey(id))?.t || 0)) {
+      map.set(idKey(id), { t, writer });
+    }
   }
   return map;
 }
