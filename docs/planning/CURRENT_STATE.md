@@ -1,5 +1,67 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AZ lane E, local `raz/e`, base
+development `560c9320e`; no file/push/merge): fresh plain
+spellings fixed failing-first (test_raz_e 5 failed-first
+then 5 passed; RAZ+RAY+RAX+RAW+RAV+RAU E + RAY judge
+neighbours 39 passed isolated, scratch
+`/dev/shm/sangam-raz-e`, 2 pre-existing stale pins on
+base: raw_e slash-name, rav_e curly-name -- later-judge
+accepted forms) -- automation working-days-only,
+weekday-mornings, every-single-day/all-seven-days,
+saturdays-and-sundays, weekday/weekend/working/office-
+days 9am, 9.00am-daily, daily-morning and monthly-1st
+time-first triggers (born off, 9am IST exact 03:30 UTC,
+run refused, undo restores off), give/send-today's-brief,
+my-brief, briefing-for-today, prepare/make-daily-
+briefing, back-up/backup-my-sangam, create/take-backup-
+of-my-data, backup-please, dependency-update check/look-
+for, message/notify/text-me-please, send-me-message,
+send-message-in-chat, wake-up/launch/open/kick-off-my-
+agent and run-agent-please actions, my-pending-tasks,
+pending-task-list, unread-inbox, calendar-events/events/
+meetings-today, recent/latest-chat/file, workflow-run(s)
+and approval(s)-needed/pending, items/needs/waiting-
+approval sections (today's-tasks/news stay unknown),
+calendar every/each-single-weekday, once-each/per-day/
+week/month/year, daily/weekly/monthly/yearly/quarterly-
+once, each-and-every-day, every-day-of-the-week, all-
+seven/seven/7-days-a-week, mondays-to-fridays, working/
+office/school-day, only-saturday-and-sunday, every-
+single-weekend, once-per-quarter/fortnight, 2/3/4/6-
+times-a-year, twice-per-year, once-every-six-months and
+monday-morning(s) repeats, goal/task work-is-ongoing/in-
+progress, currently-in-progress, being-done, under-
+progress, progressing, started/already-started, begun,
+now-working, not-yet-begun, yet-to-be-done, to-be-
+started, waiting-to-begin, upcoming, done/finished/
+completed-already, work-done/finished, all-finished,
+dropped/abandoned/called-off + task under-checking/
+checking, review/pending-review, ready-to-review,
+awaiting-checking, stuck/cannot/can't-proceed/on-hold,
+priority do-(it)-first, asap, when-free, no-hurry, take-
+your-time, importance and priority-high/medium/low
+spellings, life paid-money, money/amount-paid-out,
+spent/expense-amount, total-spent, money/cash/amount-
+came-in, earned/got-money, received-amount, payment-got,
+things/items-needed, market/sabzi/vegetable/daily/home/
+ration-items, grocery-needed, to-purchase/purchase-list/
+buying-items, health-visit, doctor/medical-checkup,
+doctor/clinic/hospital/health-appointment (kind cap
+16 -> 32 so plain kinds reach validation), saved-place-
+address, my/important-place, place-location, remind-
+later, reminder-for-me/list, remember-this, don't/do-
+not-forget, note-reminder kinds and exactly/total/amount
+amounts + Rs/- and ₹/- currencies (approx amounts
+refuse, totals exact), email draft plus/caret name
+marks, bracket-note and ‹name› recipients, trailing
+«name»/“name”/— name/| name, math wraps ⦃⦄ ⦅⦆ ⦇⦈
+⦉⦊ and <addr> {work}/- work/| work notes stored plain
+(never auto-send). No frontend change, first-load
+unchanged 419,958/455,000 B gz. Rejects in test
+docstring. Gate not passed, not perfect; Windows/live/
+phone/laptop owed.
+
 Updated 2026-12-28 (Round AY judge, local `ray/judge`,
 seam `fb6c1afeb`; no file/push/merge): fresh benign
 stranger variants fixed failing-first (test_ray_judge 10

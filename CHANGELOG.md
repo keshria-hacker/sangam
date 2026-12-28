@@ -1,5 +1,28 @@
 # Sangam changelog
 
+- Round AZ lane E (2026-12-28, local `raz/e`, base
+  development `560c9320e`; no file/push/merge): fresh
+  plain spellings fixed failing-first (test_raz_e 5
+  failed-first then 5 passed; neighbours 39 passed
+  isolated, scratch `/dev/shm/sangam-raz-e`, 2
+  pre-existing stale pins raw_e/rav_e) — automation
+  working-days-only/single-day/seven-days/saturdays-
+  sundays/weekday-9am/monthly-1st triggers born off at
+  9am IST exact 03:30 UTC, brief/backup/dependency/
+  message/agent actions and pending/inbox/today/chat/
+  file/run/approval sections, calendar once-each/per,
+  daily-once, seven-days, single-weekday/weekend,
+  digit-times-a-year and monday-morning repeats,
+  goal/task ongoing/begun/upcoming/dropped/checking/
+  stuck and do-first/asap/no-hurry/importance priority
+  spellings, life came-in/got/needed/items/appointment/
+  place/reminder kinds (kind cap 16 -> 32) and
+  exactly/total/amount amounts (approx refuse, totals
+  exact), email draft plus/caret/bracket-note/trailing-
+  name/math-wrap recipients stored plain, never
+  auto-sent. No frontend change, first-load unchanged
+  419,958/455,000 B gz. Rejects in test docstring. Gate
+  not passed, not perfect.
 - Round AY judge (2026-12-28, local `ray/judge`, seam
   `fb6c1afeb`; no file/push/merge): fresh benign stranger
   variants fixed failing-first (test_ray_judge 10 failed/
