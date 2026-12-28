@@ -1022,6 +1022,69 @@ def verify_chat_workspace_state(page, url):
     print('PASS: resetting or loading one Chat workspace leaves other workspace state and requests intact')
 
 
+def verify_web_search_palette(page, url):
+    """Search scopes use the existing response. Navigation keeps the same nodes."""
+    goto_fixture(page, url)
+    html = (FRONTEND / 'index.html').read_text(encoding='utf-8')
+    page.set_content(re.sub(r'<script\b.*?</script>', '', html, flags=re.S))
+    page.evaluate("""async () => {
+        document.querySelector('#authOverlay').classList.add('hidden');
+        document.querySelector('.app-shell').inert = false;
+        document.querySelector('#surfaceStyles').media = 'all';
+        window.$ = selector => document.querySelector(selector);
+        window.requests = 0;
+        window.fetch = async url => {
+            const path = new URL(url, location.href).pathname;
+            const data = {
+                '/api/chats': [{id:'c',title:'Planning meeting',match_snippet:'Discuss the plan '.repeat(12)}],
+                '/api/artifacts': {artifacts:[{id:'d',title:'Project plan'}]},
+                '/api/knowledge/search': {results:[
+                    {id:'m',type:'memory',label:'Plan preferences',snippet:'Use short lists'},
+                    {id:'f',type:'document',label:'Travel plan.pdf',snippet:'<img onerror=alert(1)>'},
+                ]},
+            };
+            if (data[path]) window.requests++;
+            return new Response(JSON.stringify(data[path] || {}));
+        };
+        window.palette = await import('/js/features/palette/palette.js');
+        await palette.initPalette();
+        await document.fonts.ready;
+    }""")
+    trigger = page.locator('#workspaceSearch')
+    search = page.locator('#paletteInput')
+    options = page.locator('#paletteList [role=option]')
+    for width in (320, 390, 1280):
+        page.set_viewport_size({'width': width, 'height': 720})
+        page.evaluate("window.requests = 0")
+        trigger.click()
+        expect(search).to_be_focused()
+        search.fill('plan')
+        expect(options).to_have_count(4)
+        for scope, count in [('chat', 1), ('file', 2), ('memory', 1), ('all', 4)]:
+            page.locator(f'[data-scope="{scope}"]').click()
+            expect(options).to_have_count(count)
+            expect(search).to_have_value('plan')
+            expect(search).to_be_focused()
+            assert options.evaluate_all('(rows) => rows.every(r => r.scrollWidth <= r.clientWidth + 1)')
+        assert page.evaluate("window.requests") == 3
+        expect(page.locator('#paletteList img')).to_have_count(0)
+        page.locator('[data-palette-mode=commands]').click()
+        expect(search).to_have_value('plan')
+        search.fill('')
+        expect(options.first).to_be_visible()
+        first = options.first.element_handle()
+        for key in ('End', 'Home', 'PageDown', 'PageUp', 'ArrowDown'):
+            search.press(key)
+        assert first.evaluate("row => row.isConnected")
+        expect(search).to_have_attribute('aria-activedescendant', 'palette-option-1')
+        expect(page.locator('#paletteList [aria-selected=true]')).to_have_count(1)
+        page.locator('#paletteClose').click()
+        expect(trigger).to_be_focused()
+        expect(search).to_have_value('')
+        expect(options).to_have_count(0)
+    print('PASS: search filters, focus, row stability and narrow screens')
+
+
 def verify_palette_search_ownership(page, url):
     goto_fixture(page, url)
     page.set_content('<button id="previousFocus">Active workspace control</button>')
@@ -17139,6 +17202,7 @@ def main():
             verify_centered_chat(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_sidebar_layout(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_offline_banner(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_web_search_palette(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_search_ownership(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_palette_retry(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_ref8_one_search(page, f'http://127.0.0.1:{server.server_port}/package.json')

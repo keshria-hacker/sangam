@@ -1,5 +1,10 @@
 # Sangam — next agent handover
 
+Web search follow-up. Run verify_web_search_palette alongside the
+existing search ownership, retry and ranking fixtures. Test with a
+signed-in account and real search data before release. The search
+button is installed by initPalette beside the new-tab button.
+
 Centered chat follow-up. Run verify_centered_chat and verify_sidebar_layout
 in tests/e2e/verify_workspace_tabs.py for drawer focus, centered geometry
 and draft preservation. Check authenticated tool rendering, translated

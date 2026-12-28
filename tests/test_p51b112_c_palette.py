@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HTML = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
-CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
+CSS = (ROOT / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")
 APP = (ROOT / "mainfiles/frontend/js/app.js").read_text(encoding="utf-8")
 CHAT = (ROOT / "mainfiles/frontend/js/features/chat/chat.js").read_text(
     encoding="utf-8")

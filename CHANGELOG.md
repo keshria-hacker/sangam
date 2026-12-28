@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Search from the tab strip and filter results by chats, files or
+  memories. Switch to All features to find a command. Keyboard navigation
+  keeps result rows in place and closing search clears its query and list.
+
 - Centered standalone chat and added a temporary sidebar drawer on
   laptops. Open Documents, Images, Code, Design or Automations from
   the welcome screen. Prompt examples now wait for you to press Send.

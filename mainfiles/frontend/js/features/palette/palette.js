@@ -35,6 +35,34 @@ let contentSearch = false;
 let contentRequest;
 let contentDelay;
 let contentActions = [];
+let contentScope = 'all';
+const scopes = { all: 'All', chat: 'Chats', file: 'Files', memory: 'Memories' };
+
+function resultScope({ id }) {
+  if (id.startsWith('chat:') || id.startsWith('knowledge:chat:')) return 'chat';
+  return id.startsWith('knowledge:memory:') ? 'memory' : 'file';
+}
+
+const commandIcons = new Map([
+  ['new-chat', 'plus'], ['search-content', 'magnifying-glass'], ['skills', 'book'],
+  ['settings', 'gear'], ['models', 'cube'], ['export', 'arrow-down'],
+  ['import-chat', 'folder-open'], ['theme', 'moon'], ['notifications', 'bell'],
+  ['shortcuts', 'keyboard'], ['inspector', 'sliders'],
+]);
+
+function filteredContent() {
+  return contentScope === 'all' ? contentActions
+    : contentActions.filter((action) => resultScope(action) === contentScope);
+}
+
+function optionIcon(action) {
+  if (contentSearch) return { chat: 'message', file: 'file-lines', memory: 'bookmark' }[resultScope(action)];
+  if (action.id.startsWith('settings-')) return 'gear';
+  if (action.id.startsWith('tab:')) return 'layer-group';
+  return commandIcons.get(action.id) || 'bolt';
+}
+for (const feature of FEATURES) commandIcons.set('open-feature-' + feature.id, feature.icon.slice(3));
+
 let contentStatus = '';
 let contentSources = [];
 const CONTENT_SEARCH_TIMEOUT_MS = 12_000;
@@ -271,17 +299,24 @@ function ensurePalette() {
   paletteEl.className = 'modal-overlay hidden';
   paletteEl.innerHTML = `
     <div class="modal palette-modal" role="dialog" aria-modal="true" aria-label="Command palette">
-      <div class="palette-modes" role="group" aria-label="Search mode">
-        <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Search everything</button>
-        <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">All features</button>
+      <div class="palette-header">
+        <div class="palette-modes" role="group" aria-label="Search mode">
+          <button type="button" class="btn-secondary btn-sm" data-palette-mode="content">Search everything</button>
+          <button type="button" class="btn-secondary btn-sm" data-palette-mode="commands">All features</button>
+        </div>
+        <button class="icon-btn" id="paletteClose" type="button" aria-label="Close search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>
       <div class="palette-input-wrap">
         <i class="fa-solid fa-terminal" aria-hidden="true"></i>
         <input id="paletteInput" type="search" enterkeyhint="search" autocapitalize="none" spellcheck="false" placeholder="Search features and commands…" autocomplete="off" aria-label="Search features and commands"
           role="combobox" aria-autocomplete="list" aria-controls="paletteList" aria-expanded="false">
       </div>
+      <div class="palette-scopes" role="group" aria-label="Filter results" hidden>
+        ${Object.entries(scopes).map(([scope, name]) =>
+          `<button type="button" data-scope="${scope}" aria-pressed="false">${name}</button>`).join('')}
+      </div>
       <div class="palette-list" id="paletteList" role="listbox"></div>
-      <p class="palette-empty" id="paletteStatus" role="status" hidden></p>
+      <p class="palette-empty" id="paletteStatus" role="status"></p>
       <button type="button" class="btn-secondary palette-retry" id="paletteRetry" hidden>Retry missing results</button>
       <div class="palette-hint"><kbd>↑↓</kbd> navigate · <kbd>↵</kbd> run · <kbd>esc</kbd> close</div>
     </div>`;
@@ -290,6 +325,29 @@ function ensurePalette() {
     button.addEventListener('click', () => openPalette({ searchContent: button.dataset.paletteMode === 'content' }));
   });
   const input = paletteEl.querySelector('#paletteInput');
+  paletteEl.querySelector('#paletteClose').addEventListener('click', () => closePalette());
+  paletteEl.querySelector('.palette-scopes').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-scope]');
+    if (!button) return;
+    contentScope = button.dataset.scope;
+    selectedIndex = 0;
+    renderList();
+    input.focus();
+  });
+  const list = paletteEl.querySelector('#paletteList');
+  list.addEventListener('click', (event) => {
+    const row = event.target.closest('.palette-item');
+    if (!row) return;
+    selectedIndex = Number(row.dataset.idx);
+    runSelected();
+  });
+  list.addEventListener('mousemove', (event) => {
+    const row = event.target.closest('.palette-item');
+    if (row) moveSelectionTo(Number(row.dataset.idx), false);
+  });
+  window.matchMedia('(max-width: 640px)').addEventListener('change', () => {
+    if (isPaletteOpen()) syncPaletteScrollCue();
+  });
   paletteEl.querySelector('#paletteRetry').addEventListener('click', () => {
     input.focus();
     loadContentSources(contentSources.filter((source) => source.state === 'failed'));
@@ -367,7 +425,16 @@ function renderList(query = '') {
   const list = paletteEl.querySelector('#paletteList');
   const input = paletteEl.querySelector('#paletteInput');
   const q = query.trim();
-  visibleActions = contentSearch ? contentActions : buildActions().filter((a) => !q || matches(a, q));
+  const filters = paletteEl.querySelector('.palette-scopes');
+  filters.hidden = !contentSearch;
+  if (contentSearch) {
+    visibleActions = filteredContent();
+    for (const button of filters.children) {
+      button.setAttribute('aria-pressed', String(button.dataset.scope === contentScope));
+    }
+  } else {
+    visibleActions = buildActions().filter((a) => !q || matches(a, q));
+  }
   if (!contentSearch && q) {
     visibleActions = visibleActions
       .map((action, index) => ({ action, index, rank: labelRank(action, q) }))
@@ -378,8 +445,10 @@ function renderList(query = '') {
   // P51B112-C: result counts are announced in command mode too
   // (sr-only; the visible count already rides in the hint line).
   status.className = contentSearch ? 'palette-empty' : 'sr-only';
-  status.hidden = contentSearch && !contentStatus;
-  status.textContent = contentSearch ? contentStatus
+  const emptyScope = contentSearch && !visibleActions.length && contentActions.length > 0 && !contentStatus;
+  const message = emptyScope ? `No matching ${scopes[contentScope].toLowerCase()}. Try All.` : contentStatus;
+  if (contentSearch && !message) status.className = 'sr-only';
+  status.textContent = contentSearch && message ? message
     : visibleActions.length
       ? `${visibleActions.length} result${visibleActions.length === 1 ? '' : 's'}`
       : 'No matching feature. Try another word.';
@@ -400,28 +469,12 @@ function renderList(query = '') {
   list.innerHTML = visibleActions.map((a, i) => `
     <button class="palette-item${i === selectedIndex ? ' selected' : ''}" type="button" tabindex="-1"
             id="palette-option-${i}" data-idx="${i}" role="option" aria-selected="${i === selectedIndex}">
-      <span>${escapeHtml(a.label)}</span>
-      ${a.hint ? `<kbd>${escapeHtml(a.hint)}</kbd>` : ''}
+      <i class="fa-solid fa-${escapeHtml(optionIcon(a))}" aria-hidden="true"></i>
+      <span dir="auto" title="${escapeHtml(a.label)}">${escapeHtml(a.label)}</span>
+      ${contentSearch && a.hint ? `<small dir="auto">${escapeHtml(a.hint)}</small>`
+        : a.hint ? `<kbd>${escapeHtml(a.hint)}</kbd>` : ''}
     </button>`).join('');
-  list.querySelectorAll('.palette-item').forEach((btn) => {
-    btn.addEventListener('click', () => { selectedIndex = Number(btn.dataset.idx); runSelected(); });
-    // Hover selection used to call renderList(), rebuilding the whole
-    // list DOM on every item crossed: the hovered button was destroyed
-    // mid-hover, causing flicker and wasted re-renders. Update only the
-    // selected class / aria-selected in place instead; the list contents
-    // themselves have not changed.
-    btn.addEventListener('mousemove', () => {
-      const idx = Number(btn.dataset.idx);
-      if (selectedIndex !== idx) {
-        selectedIndex = idx;
-        list.querySelectorAll('.palette-item').forEach((b, i) => {
-          b.classList.toggle('selected', i === idx);
-          b.setAttribute('aria-selected', String(i === idx));
-        });
-        input.setAttribute('aria-activedescendant', btn.id);
-      }
-    });
-  });
+  if (!selectedIndex) list.scrollTop = 0;
   syncPaletteScrollCue();
 }
 
@@ -436,10 +489,12 @@ function syncPaletteScrollCue() {
   const list = paletteEl.querySelector('#paletteList');
   const hint = paletteEl.querySelector('.palette-hint');
   if (!list || !hint) return;
-  const base = '<kbd>↑↓</kbd> navigate · <kbd>↵</kbd> run · <kbd>esc</kbd> close';
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  const base = touch
+    ? 'Tap a result to open it' : '<kbd>↑↓</kbd> navigate · <kbd>↵</kbd> run · <kbd>esc</kbd> close';
   const first = list.querySelector('.palette-item');
   if (!first) {
-    hint.innerHTML = base;
+    hint.innerHTML = touch ? '' : base;
     list.style.maxHeight = '';
     return;
   }
@@ -489,6 +544,7 @@ function queueContentSearch(value) {
   contentStatus = query.length < SEARCH_MIN_LENGTH
     ? (query ? SEARCH_MIN_LENGTH_PROMPT : '')
     : 'Searching everything…';
+  if (!query) contentStatus = 'Search your chats, documents, uploads and saved memories.';
   renderList();
   if (query.length < SEARCH_MIN_LENGTH) return;
 
@@ -528,7 +584,7 @@ function queueContentSearch(value) {
 }
 
 function reportContentSearch() {
-  const active = contentActions[selectedIndex]?.id;
+  const active = visibleActions[selectedIndex]?.id;
   // REF-8 (M-P21): the same document/chat can arrive from two sources —
   // show it once, with one label and one click behaviour.
   // FIN-5 (M-P19): rank the merged, deduped list by the one ranking
@@ -536,7 +592,7 @@ function reportContentSearch() {
   // own orders — the scope hint on each row still names its source.
   contentActions = rankContentSearchActions(
     dedupeContentSearchActions(contentSources.flatMap((source) => source.results || [])), contentQuery);
-  const restored = contentActions.findIndex((item) => item.id === active);
+  const restored = filteredContent().findIndex((item) => item.id === active);
   if (restored >= 0) selectedIndex = restored;
   const failed = contentSources.filter((source) => source.state === 'failed').length;
   contentStatus = contentSources.some((source) => source.state === 'pending') ? 'Searching everything…'
@@ -579,18 +635,25 @@ function loadContentSources(sources) {
 
 function moveSelection(delta, wrap = true) {
   if (!visibleActions.length) return;
-  selectedIndex = wrap
-    ? (selectedIndex + delta + visibleActions.length) % visibleActions.length
-    : Math.min(visibleActions.length - 1, Math.max(0, selectedIndex + delta));
-  renderList(paletteEl.querySelector('#paletteInput').value);
-  paletteEl.querySelector('.palette-item.selected')?.scrollIntoView({ block: 'nearest' });
+  moveSelectionTo(wrap ? (selectedIndex + delta + visibleActions.length) % visibleActions.length
+    : selectedIndex + delta);
 }
 
-function moveSelectionTo(index) {
+// Selection changes never invalidate the command list or its ranking.
+function moveSelectionTo(index, scroll = true) {
   if (!visibleActions.length) return;
-  selectedIndex = Math.min(visibleActions.length - 1, Math.max(0, index));
-  renderList(paletteEl.querySelector('#paletteInput').value);
-  paletteEl.querySelector('.palette-item.selected')?.scrollIntoView({ block: 'nearest' });
+  const next = Math.min(visibleActions.length - 1, Math.max(0, index));
+  if (next === selectedIndex) return;
+  const rows = paletteEl.querySelector('#paletteList').children;
+  const previous = rows[selectedIndex];
+  const current = rows[next];
+  previous.classList.remove('selected');
+  previous.setAttribute('aria-selected', 'false');
+  selectedIndex = next;
+  current.classList.add('selected');
+  current.setAttribute('aria-selected', 'true');
+  paletteEl.querySelector('#paletteInput').setAttribute('aria-activedescendant', current.id);
+  if (scroll) current.scrollIntoView({ block: 'nearest' });
 }
 
 let runningAction = false;
@@ -635,7 +698,11 @@ export async function openPalette({ searchContent = false, focusOnClose = docume
   workspaceTabs = tabs;
   const wasOpen = isPaletteOpen();
   if (!wasOpen) returnFocus = focusOnClose;
+  if (!wasOpen || !searchContent) contentScope = 'all';
   contentSearch = searchContent;
+  paletteEl.classList.toggle('searching-content', contentSearch);
+  paletteEl.querySelector('.palette-input-wrap i').className = contentSearch
+    ? 'fa-solid fa-magnifying-glass' : 'fa-solid fa-terminal';
   paletteEl.querySelector('[data-palette-mode="content"]').setAttribute('aria-pressed', String(contentSearch));
   paletteEl.querySelector('[data-palette-mode="commands"]').setAttribute('aria-pressed', String(!contentSearch));
   paletteEl.classList.remove('hidden');
@@ -662,6 +729,16 @@ export function closePalette(restoreFocus = true) {
   contentRequest?.abort();
   clearTimeout(contentDelay);
   paletteEl?.classList.add('hidden');
+  // Release private snippets and action closures when the dialog closes.
+  contentActions = [];
+  contentSources = [];
+  visibleActions = [];
+  contentQuery = contentStatus = '';
+  if (paletteEl) {
+    paletteEl.querySelector('#paletteInput').value = '';
+    paletteEl.querySelector('#paletteList').replaceChildren();
+    paletteEl.querySelector('#paletteStatus').textContent = '';
+  }
   if (restoreFocus && returnFocus?.isConnected) returnFocus.focus();
   returnFocus = null;
 }
@@ -706,10 +783,20 @@ export async function initPalette() {
       closePalette(true);
     }
   });
-  // D-SB-1: the sidebar-footer "Search everything" button is gone — the
-  // palette itself (Ctrl+P / Ctrl+Shift+F / the "Search everything"
-  // command) is the canonical entry point, so there is no button to wire.
+  // Add the pointer entry point only when the controller can handle it.
+  const addTab = document.getElementById('tabAdd');
+  if (addTab) {
+    const search = document.createElement('button');
+    search.id = 'workspaceSearch';
+    search.className = 'tab-add';
+    search.type = 'button';
+    search.title = 'Search everything';
+    search.setAttribute('aria-label', search.title);
+    search.setAttribute('aria-haspopup', 'dialog');
+    search.style.marginInlineStart = 'auto';
+    search.innerHTML = '<i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>';
+    search.addEventListener('click', () => openPalette({ searchContent: true, focusOnClose: search }));
+    addTab.after(search);
+  }
   await loadFlags();
-  // Phase 8 B5: the topbar terminal button is removed (redundant with Ctrl+P).
-  // The palette stays available via Ctrl+P / Cmd+P.
 }

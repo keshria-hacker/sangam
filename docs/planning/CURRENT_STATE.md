@@ -1,5 +1,15 @@
 # Sangam — current state (single source of truth)
 
+Web search update on development, based on e41369e11. Added tab-strip
+search, local result filters, readable snippets, touch dismissal and
+in-place keyboard selection. In headless Chromium, dispatching 100
+ArrowDown events across 57 actions took 475.3 ms before and 18.1 ms
+after (median of five runs, 1024×720, mocked network). List child
+replacements fell from 100 to zero. First-load measurement unchanged
+at 420,933 B gz. 60 selected tests passed, 204 modules linked and
+the design check retained one card-radius warning. Browser fixtures
+covered search, retry, ranking, drawers and drafts. No live API run.
+
 Centered chat update on development, based on 0002bbea1. Standalone
 chat stays centered. Below 1380px the sidebar is a temporary drawer.
 Welcome opens five existing tools. Prompt examples fill editable drafts.

@@ -197,6 +197,9 @@ Sidebar law, tabs, and the artifacts panel:
   once, counts are announced, an action with nothing to act on
   (such as Export with no chat) says so before any dialog, and
   the palette never opens under a modal or behind login.
+  Search beside the new-tab button opens the same dialog on touch
+  and desktop. Filters narrow the current results without another
+  request. Keyboard selection keeps the list and input in place.
 - Settings: typed-but-unsaved words survive a category switch and
   warn before leaving, including words typed while a Save is in
   flight; a row's name is a real label for its control;

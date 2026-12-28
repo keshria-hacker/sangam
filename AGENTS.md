@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+Workspace search loads after sign-in. Keep keyboard selection independent
+of list rendering. Verify with verify_web_search_palette in
+tests/e2e/verify_workspace_tabs.py.
+
 For standalone chat, keep the composer and conversation centered when
 toggling the sidebar. Below 1380px use a temporary drawer. The browser
 regression check is verify_centered_chat in tests/e2e/verify_workspace_tabs.py.
