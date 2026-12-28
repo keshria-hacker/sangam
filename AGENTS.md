@@ -138,8 +138,13 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
+<<<<<<< HEAD
    455,000 B gz (421,455 B gz after RAU lane B
    2026-12-28, 33,545 B headroom; never
+=======
+   455,000 B gz (420,096 B gz after RAU lane F
+   2026-12-28, 34,904 B headroom; never
+>>>>>>> rau/f
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

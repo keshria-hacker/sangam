@@ -791,6 +791,17 @@ const CUSTOM_CONTROLS = {
       '[data-camera-guide]', 'zip unzip archive torrent rar 7z'],
     ['Driving licence & leave application', 'There is no driving-licence or leave-application switch in Sangam — ask in chat to draft a leave application or explain a licence step, and applying itself stays on the official service. Never paste document numbers into chat. This guide is in Data overview.',
       '[data-camera-guide]', 'driving licence leave application resign transfer application'],
+    // RAU-F: everyday words that dead-ended; honest guides
+    // naming the real chat/Create/device home, no fake switch
+    // and no promise of editing, filing or live news.
+    ['Video editing, reels, thumbnail & logo', 'There is no video-editing, reels, thumbnail or logo switch in Sangam — ask in chat for a script, caption or logo idea, make pictures in the Image tool, and the editing itself stays in your video app. This guide is in Data overview.',
+      '[data-camera-guide]', 'video editing reels thumbnail logo maker'],
+    ['PDF merge, split, compress & passport photo', 'There is no pdf-merge, pdf-split, compress or passport-photo switch in Sangam — ask in chat to explain a document you attach, and merging, splitting, compressing or resizing itself stays in your device file or photo app. This guide is in Data overview.',
+      '[data-camera-guide]', 'pdf merge split compress passport photo resize image'],
+    ['Shayari, suvichar, meme & stylish name', 'There is no shayari, suvichar, meme or stylish-name switch in Sangam — just ask in chat and Sangam will write one with you. This guide is in Data overview.',
+      '[data-camera-guide]', 'shayari suvichar meme stylish name font style'],
+    ['Debate, current affairs & GK', 'There is no debate, current-affairs or GK switch in Sangam — ask in chat to practise a debate or explain a topic, and Sangam will search the web when a search provider is connected; without one it will say so plainly. This guide is in Data overview.',
+      '[data-camera-guide]', 'debate current affairs gk general knowledge'],
     ['Review public conversation links', 'See public links you published and revoke them, in Data overview.',
       '[data-chat-shares] summary', 'share shared sharing public link links revoke conversation snapshot stop unshare remove delete who can see access anyone chat chats unpublish private hide'],
   ],

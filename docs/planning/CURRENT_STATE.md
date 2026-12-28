@@ -159,6 +159,28 @@ Updated Round AU lane E (2026-12-28, local `rau/e`, base RAT
   OFF, misspelt/repeated keys refuse saving nothing.
   No frontend change, first-load unchanged. Gate not
   passed, not perfect; Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AU lane F, local `rau/f`, base
+RAT seam `d297cf414`; no file/push/merge): coarse floors
+(channel event labels 20, Ask-other-models labels 25.3,
+Tune sampling numbers 38.8, plan-step comment 38.8,
+measured Chromium coarse 360/768/1280), external-link
+glyph opacity .5->.75 (2.77:1 light, now AA both themes),
+colour-vision token-counter warning/danger border-style
+cues eager at first paint + AA all palettes, settings
+guides (video editing/reels/thumbnail/logo, pdf merge/
+split/compress/passport photo/resize, shayari/suvichar/
+meme/stylish, debate/current affairs/gk), artifact-pages/
+files/privacy/artifact-filters CSS deferred to surfaces
+(hidden guard eager), boot request count pinned (36 eager
+files). test_rau_f 5 failed-first then 7 passed; RAU-F +
+RAT/RAS/RAR/RAQ/RAM/RAP/RAO-F 50 passed isolated, speed
+neighbours 15 passed; 1 stale RAM-F pin + 21 first-load
+pins re-pinned truthfully. First-load
+420,573 -> 420,096/455,000 B gz (477 B reclaimed, 34,904
+headroom, budget unchanged), AGENTS re-pinned. Residuals:
+Windows GUI/controller, live provider/mailbox/media/mic,
+real phone/screen-reader, owner laptop, CI green
+post-push; gate not passed, not perfect.
 Updated 2026-12-28 (Round AT seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged
 serially; owner approved blocked sangam-rai-d/raj-c/

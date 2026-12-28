@@ -116,7 +116,7 @@ def test_dimmed_and_busy_text_keeps_aa():
         (surfaces, '.change-review-card[data-decision="undo"]',
          [("#5C5344", "#FCF9F1", "#F8F3E8"),
           ("#B4AA97", "#2A2620", "#23201B")]),
-        (style, '.files-workspace ul[aria-busy="true"]',
+        (surfaces, '.files-workspace ul[aria-busy="true"]',  # RAU-F: deferred
          [("#5C5344", "#F3EDE0", "#F3EDE0"),
           ("#B4AA97", "#1C1A17", "#1C1A17")]),
         (surfaces, '.revision-diff-controls [aria-disabled="true"]',

@@ -43,7 +43,11 @@ def _first_load_gz():
 
 def test_first_load_reclaimed_within_budget():
     # Was 454,841 (159 B headroom); reclaim must be real, not a repin.
+<<<<<<< HEAD
     assert _first_load_gz() == 421_455  # RAU-B re-pin, shared Show/Hide helper eager (budget 455,000, headroom 33,545 B)
+=======
+    assert _first_load_gz() == 420_096  # RAU-F re-pin, artifact/files/privacy CSS deferred (budget 455,000, headroom 34,904 B)
+>>>>>>> rau/f
 
 
 def test_moved_surface_rules_live_in_deferred_sheet():
