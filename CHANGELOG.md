@@ -1,5 +1,13 @@
 # Sangam changelog
 
+- Round AS seam (2026-12-28, local only, no
+  file/push/merge): lanes A-F + independent judge
+  merged serially; evidence RAS A-F+judge+docs-drift
+  65 passed isolated, browser release EXIT 0 562 PASS
+  (timeout flakes rerun green), PoC PASS no new HIGH
+  (78 files, 2 baseline), secret grep 0, first-load
+  421,262/455,000 B gz. Blocked older folders still
+  pending owner yes; gate not passed, not perfect.
 - Round AS independent judge (2026-12-28, local
   `ras/judge`, base merged seam `3f6b97f2c`; no
   file/push/merge; blocked lanes untouched): stranger

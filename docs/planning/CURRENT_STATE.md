@@ -1,5 +1,34 @@
 # Sangam — current state (single source of truth)
 
+Updated 2026-12-28 (Round AS seam complete, local only,
+no file/push/merge: lanes A-F + independent judge merged
+serially, none blocked this round; older blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/rar-d/rar-e untouched pending owner yes --
+A floors/refusal/MCP/secret/Auto/PAT/restore; B paste/
+draft-cap/thinking-search/caps-hint; C preview/hiding/
+robots/fix-verify/paired/trackers/browser-review; D
+create stale/download/draft honesty; E plain spellings
+born-off IST never-auto-send + 9 stale neighbour pins
+fixed truthfully (brief said 6, found 9); F coarse/AA/
+quiz cues/settings words/CSS deferred; judge 10 break
+groups fixed failing-first + first-load reclaim.
+Seam evidence final tree: RAS A-F+judge+docs-drift 65
+passed isolated (26 re-passed after browser-caught
+auth regex slash escape), browser release exact CI
+EXIT 0 562 PASS (analytics/picker/routing timeout
+flakes rerun green, fixtures copied from RAR seam),
+PoC changed-files PASS no new HIGH (78 files, 2 known
+baseline; test strings reworded), secret grep 0,
+first-load 421,262/455,000 B gz (33,738 headroom,
+budget unchanged). Residuals: blocked folders above
+pending owner yes; dynamic-name judging name-based
+with per-call approval; shell/code unconfined under
+Always stated in UI; Windows GUI/controller, live
+provider/mailbox/media/mic, real phone/screen-reader,
+owner laptop, CI green post-push; gate not passed,
+not perfect.
+
 Updated 2026-12-28 (Round AS INDEPENDENT JUDGE, local
 `ras/judge`, base merged seam `3f6b97f2c`; no
 file/push/merge; blocked sangam-rai-d/raj-c/sangam-ral-a/
