@@ -999,7 +999,7 @@
 .revision-diff-controls[hidden]{display:none;}
 .revision-diff-controls label{display:grid; gap:var(--space-2); min-inline-size:0;}
 .revision-diff-controls select{max-inline-size:100%;}
-.revision-diff-controls [aria-disabled="true"]{opacity:.65; cursor:wait;}
+.revision-diff-controls [aria-disabled="true"]{opacity:.75; cursor:wait;}
 .revision-diff [role="status"]{margin:var(--space-4) 0; overflow-wrap:anywhere;}
 .revision-diff [role="status"]:empty{display:none;}
 .revision-diff pre{margin:var(--space-4) 0 0; max-block-size:24rem; min-inline-size:0; overflow:auto; padding:var(--space-4); background:var(--surface);}
@@ -1058,7 +1058,7 @@
 .slide-thumb-stage{position:relative; display:block; aspect-ratio:16/9; overflow:hidden; border-radius:var(--radius-sm); container-type:inline-size; pointer-events:none;}
 .slide-thumb-move{display:flex; gap:var(--space-2); margin-top:var(--space-2);}
 .slide-thumb-move button{background:none; border:1px solid var(--border-soft); border-radius:var(--radius-sm); color:var(--text-secondary); cursor:pointer; padding:var(--space-1) var(--space-3);}
-.slide-thumb-move button:disabled{opacity:.4; cursor:default;}
+.slide-thumb-move button:disabled{opacity:.85; cursor:default;}
 .slide-stage{display:flex; flex-direction:column; gap:var(--space-3); min-width:0;}
 .slide-canvas{position:relative; aspect-ratio:16/9; width:100%; overflow:hidden; border:1px solid var(--border); border-radius:var(--radius-10); box-shadow:var(--shadow-1); container-type:inline-size;}
 .slide-block{position:absolute; box-sizing:border-box; cursor:grab; overflow:hidden;}
@@ -2252,8 +2252,10 @@ textarea[aria-invalid="true"]:focus{
 .skills-search-wrap input:focus,.composer textarea:focus,
 .composer input:focus{box-shadow:none;}
 /* P51B79-C: bare disabled button looked enabled (pointer, full
-   opacity); class :disabled rules still win by specificity. */
-button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.55;cursor:not-allowed;}
+   opacity); class :disabled rules still win by specificity.
+   RAL-F: .55 dimmed disabled words to ~3.4:1 (and stacked on
+   the send button at ~2.1:1); .75 mirrors the .btn law. */
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.75;cursor:not-allowed;}
 /* Analytics: compared numbers align (tabular), bars are quiet pills
    that settle instead of jumping, grid header sticks + row hover. */
 .analytics-usage dd,.astat-total strong,.astat-row strong,.abar-count{
@@ -2361,7 +2363,7 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
   transition:background var(--dur-fast) var(--ease),
   color var(--dur-fast) var(--ease),border-color var(--dur-fast) var(--ease);}
 .chat-followup-chip:active{transform:translateY(1px);}
-.chat-followup-chip:disabled{opacity:.55;cursor:not-allowed;
+.chat-followup-chip:disabled{opacity:.85;cursor:not-allowed;
   transform:none;}
 .tool-call summary:focus-visible{outline:2px solid var(--focus-ring);
   outline-offset:1px;border-radius:var(--radius-sm);}
@@ -2994,3 +2996,133 @@ details.sg-panel-collapse > summary,
 .sp-setting-right select,.sp-setting-right input[type="text"],
 .sp-setting-right input[type="number"],
 .sp-setting-right .sp-number{min-height:44px}}
+
+/* RAL-F: composer-popover CSS deferred from style.css — the
+   popovers are hidden empty divs until a pointer/key
+   interaction flips this sheet first. The phone bottom-sheet
+   override travels after the base; composer-more/RTL rules
+   keep winning from the eager sheet by specificity. */
+/* ---------- Composer popovers ---------- */
+.composer-popover-wrap{position:relative;}
+.composer-popover{position:absolute; bottom:calc(100% + 8px); left:0; min-width:260px; max-width:320px;
+  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-12); padding:var(--space-4);
+  box-shadow:var(--shadow-3); z-index:var(--z-overlay-low);}
+.workspace-tune-panel{left:auto; right:0; min-width:0; width:min(340px, 100%); max-width:none; max-height:min(65dvh, 420px); overflow:auto;}
+#modePopover,
+#tunePopover,
+#toolsPopover{max-height:min(65dvh,440px);overflow:auto;overscroll-behavior:contain;}
+.tune-help{padding:var(--space-3) var(--space-4);color:var(--text-secondary);font-size:var(--text-sm);}
+.tune-help summary{cursor:pointer;color:var(--text-primary);}
+.tune-help dl{margin:var(--space-4) 0 0;}
+.tune-help dt{font-weight:600;color:var(--text-primary);}
+.tune-help dd{margin:var(--space-1) 0 var(--space-4);}
+.workspace-tune-panel[hidden],
+.workspace-tune-panel [hidden]{display:none;}
+.composer-popover input[type="number"]{width:7em; min-width:0;}
+.popover-option{display:flex; align-items:center; gap:var(--space-5); width:100%; padding:var(--space-5) var(--space-5);
+  background:none; border:none; border-radius:var(--radius-sm); cursor:pointer; text-align:left; color:var(--text-primary);}
+.popover-option:hover{background:var(--bg-hover);}
+.popover-option[aria-disabled="true"]{color:var(--text-secondary); cursor:default;}
+.popover-option.selected{background:var(--bg-active);}
+.popover-option i:first-child{width:18px; text-align:center; color:var(--text-secondary);}
+.popover-option span{flex:1;}
+.popover-option strong{display:block; font-size:var(--text-sm);}
+.popover-option small{display:block; font-size:var(--text-xs); color:var(--text-tertiary);}
+.popover-check{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-5); border-radius:var(--radius-sm); cursor:pointer;}
+.popover-check:hover{background:var(--bg-hover);}
+.popover-check i{width:18px; text-align:center; color:var(--text-secondary);}
+.popover-check strong{display:block; font-size:var(--text-sm);}
+.popover-check small{display:block; font-size:var(--text-xs); color:var(--text-tertiary);}
+.popover-check[hidden]{display:none;}
+.model-tool-selection{padding:var(--space-2) var(--space-4);font-size:var(--text-sm);}
+.model-tool-selection [hidden],
+.model-tool-selection[hidden]{display:none;}
+.model-tool-selection label{display:flex;align-items:center;gap:var(--space-3);min-height:24px;}
+.model-tool-selection fieldset{margin:var(--space-2) 0 0;padding:var(--space-2) var(--space-4);border:1px solid var(--border);border-radius:var(--radius-xs);}
+.model-tool-selection legend{padding:0 var(--space-2);color:var(--text-secondary);}
+.tune-row{display:flex; align-items:center; justify-content:space-between; gap:var(--space-6); padding:var(--space-4) var(--space-5);}
+.tune-row[hidden]{display:none;}
+.tune-row label{font-size:var(--text-sm); color:var(--text-primary); white-space:nowrap;}
+.tune-temp{display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-3); min-width:0;}
+.tune-temp[hidden]{display:none;}
+.tune-temperature-unavailable{margin:0;}
+.tune-temp [data-tune-temperature-value]{font-size:var(--text-meta); color:var(--text-tertiary); text-align:right;}
+.tune-hint{margin:var(--space-2) var(--space-5) var(--space-4);}
+.tune-reset{margin:var(--space-2) var(--space-5) var(--space-4);}
+.tune-row select{background:var(--bg-elevated); border:1px solid var(--border); border-radius:var(--radius-xs);
+  padding:var(--space-3) var(--space-4); font-size:var(--text-meta); color:var(--text-primary);}
+.tune-row input[type="range"]{width:clamp(68px,12vw,112px);}
+#tunePopover{max-height:min(65dvh, 420px); overflow:auto;}
+.tune-presets{padding:var(--space-4) var(--space-5); border-top:1px solid var(--border-soft);}
+.tune-presets summary{cursor:pointer;}
+.tune-presets form,.tune-presets > div{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); margin:var(--space-3) 0;}
+.tune-presets label{width:100%;}
+.tune-presets input,.tune-presets select{min-width:0; flex:1;}
+@media (max-width:900px){
+  .composer-popover{position:fixed; left:12px; right:12px; bottom:90px; min-width:0; max-width:none;}
+  .workspace-tune-panel{left:12px; right:12px; width:auto;}
+}
+
+/* RAL-F: diagram/code-agent canvas + preset-preview CSS
+   deferred from style.css (tool surfaces only). */
+/* ---------- P8-DESIGN-1 canvas-first layouts ---------- */
+.diag-canvas{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);
+  gap:var(--space-8); align-items:start;}
+.diag-controls{display:flex; flex-direction:column; gap:var(--space-5); min-width:0;}
+.diag-stage{position:sticky; top:var(--space-6); display:flex; flex-direction:column;
+  gap:var(--space-5); min-width:0;}
+.diag-stage .diagrams-preview{border:1px solid var(--border-soft);
+  border-radius:var(--radius-sm); background:var(--surface-sunken);
+  padding:var(--space-6); min-height:16rem; overflow:auto;}
+.diag-stage .diagrams-preview-row{margin-top:0; flex-direction:column;}
+.diag-stage .diagrams-preview-row [data-diag-tweaks]{flex:1 1 auto; width:100%;}
+.diag-stage .diagrams-preview svg{display:block; margin-inline:auto;}
+.diagrams-picker{display:flex; flex-wrap:wrap; gap:var(--space-3);}
+.diag-group{border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
+.diag-group summary{cursor:pointer; font-size:var(--text-sm); font-weight:600;
+  color:var(--text-secondary); min-height:2rem;}
+.diag-group .diagrams-editor-actions{margin-bottom:0;}
+.diag-start-label{font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); margin:0;}
+
+
+.workflows-canvas-first{display:flex; flex-direction:column; gap:var(--space-8);}
+.workflows-canvas-first>section{margin:0;}
+
+.ca-run-options{border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
+.ca-run-options summary{cursor:pointer; font-size:var(--text-sm); font-weight:600;
+  color:var(--text-secondary); min-height:2rem;}
+.ca-run-options .ca-controls{margin-top:var(--space-4);}
+.ca-explorer-grid{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);
+  gap:var(--space-6); align-items:start;}
+.ca-explorer-grid .ca-file-preview{margin-top:0; max-height:22rem;}
+
+.sg-preset-preview{display:block; width:100%; border:1px solid var(--border-soft);
+  border-radius:var(--radius-sm); padding:var(--space-5); box-sizing:border-box;}
+.sg-preset-preview-panel{display:block; border-radius:var(--radius-xs);
+  padding:var(--space-4) var(--space-5);}
+.sg-preset-preview-line{display:block; height:var(--space-3); border-radius:var(--radius-pill);
+  margin-bottom:var(--space-3); max-width:75%;}
+.sg-preset-preview-line-short{max-width:45%;}
+.sg-preset-preview-btn{display:inline-block; border-radius:var(--radius-pill);
+  padding:var(--space-1) var(--space-5); font-size:var(--text-meta); font-weight:600;}
+.sg-preset-desc{font-size:var(--text-meta); color:var(--text-secondary); line-height:1.45;}
+
+.writing-count-row{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-5);}
+.writing-count-row label{display:flex; align-items:center; gap:var(--space-3);
+  font-size:var(--text-meta); color:var(--text-secondary);}
+.writing-count-row input{width:6rem;}
+
+@media (max-width:900px){
+  .diag-canvas,.ca-explorer-grid{grid-template-columns:minmax(0,1fr);}
+  .diag-stage{order:-1; position:static;}
+}
+
+/* RAL-F: coarse 44px floors measured sub-44 at 390/768/1024px
+   (knowledge rows 34.6/36.1; memory forget 19x24; terminal
+   search 34.8; diagram/code-agent summaries 32; tune select;
+   model-tool checkbox rows 24). Last, coarse only. */
+@media (pointer:coarse){
+.kn-related-btn,.kn-search-item,.term-search,
+.diag-group summary,.ca-run-options summary,
+.tune-row select,.model-tool-selection label{min-height:44px}
+.memory-row .memory-del{min-width:44px;min-height:44px}}

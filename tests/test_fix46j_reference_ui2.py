@@ -33,7 +33,7 @@ def test_suggestion_chips_read_in_full():
     # A truncated suggestion is a mystery button: chips wrap.
     assert "max-width:min(420px,85vw);white-space:normal;" in SECTION
     assert "text-overflow:clip;" in SECTION
-    assert ".chat-followup-chip:disabled{opacity:.55;" in SECTION
+    assert ".chat-followup-chip:disabled{opacity:.85;" in SECTION
     assert ".chat-followup-chip:active{transform:translateY(1px);}" \
         in SECTION
 

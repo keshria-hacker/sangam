@@ -593,6 +593,9 @@ label:has(>input.sr-only[type="file"]):focus-within{outline:3px solid var(--focu
 /* FIX19-CONTENT: busy aria-disabled buttons looked enabled and
    silently ignored clicks; dim them like :disabled. */
 button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; cursor:wait;}
+/* RAL-F: .75 on accent/danger grounds is under AA; .85 keeps
+   busy primary/danger words readable. */
+.btn-primary[aria-disabled="true"],.btn-danger[aria-disabled="true"]{opacity:.85;}
 .btn-secondary{
   background:var(--bg-elevated-2); border:1px solid var(--border); color:var(--text-primary);
   padding:var(--space-4) var(--space-9); border-radius:var(--radius-sm); font-size:var(--text-sm); font-weight:500; flex:0 0 auto;
@@ -608,7 +611,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 }
 .btn-primary:hover{filter:brightness(1.1);}
 .btn-primary:active{filter:brightness(.95);}
-.btn-primary:disabled{opacity:.8; cursor:not-allowed;}
+.btn-primary:disabled{opacity:.85; cursor:not-allowed;}
 
 /* Design Studio / Code Agent / Image Studio tab rules live in
    css/surfaces.css (async, Round O lane E). */
@@ -657,7 +660,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 .rl-error-msg{color:var(--danger);}
 .tool-tab-body{height:100%;}
 .tool-tab-body.hidden{display:none;}
-.tool-picker-menu button[disabled]{opacity:.45; cursor:not-allowed;}
+.tool-picker-menu button[disabled]{opacity:.85; cursor:not-allowed;}
 
 .file-chip-thumb{width:34px; height:34px; border-radius:var(--radius-xs); object-fit:cover; flex-shrink:0;}
 .btn-danger{
@@ -667,7 +670,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 }
 .btn-danger:hover{background:var(--danger-strong);}
 .btn-danger:active{transform:scale(.97);}
-.btn-danger:disabled{opacity:.8; cursor:not-allowed;}
+.btn-danger:disabled{opacity:.85; cursor:not-allowed;}
 .btn-danger:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
 
 /* Icon button */
@@ -679,7 +682,7 @@ button[aria-disabled="true"]:not(.popover-option):not(.slash-item){opacity:.75; 
 }
 .icon-btn:hover{background:var(--bg-hover); color:var(--text-primary);}
 .icon-btn:active{transform:scale(.92); color:var(--text-primary);}
-.icon-btn:disabled{opacity:.45; cursor:not-allowed; transform:none;}
+.icon-btn:disabled{opacity:.7; cursor:not-allowed; transform:none;}
 .icon-btn.ghost:hover{background:var(--bg-hover);}
 .icon-btn.ghost:active{background:var(--bg-active);}
 
@@ -796,7 +799,7 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
 }
 .sidebar-search-filter:hover{background:var(--bg-hover); color:var(--text-primary);}
 .sidebar-search-filter:focus-visible{outline:3px solid var(--focus-ring); outline-offset:2px;}
-.sidebar-search-filter:disabled{opacity:.45; cursor:not-allowed;}
+.sidebar-search-filter:disabled{opacity:.7; cursor:not-allowed;}
 .sidebar-search-filter.has-filters{color:var(--accent-text); border-color:var(--accent);}
 .sidebar-search-filter-count{
   background:var(--accent); color:var(--on-accent); font-size:var(--text-label); font-weight:700;
@@ -1725,7 +1728,7 @@ body[data-reduce-motion] *,body[data-reduce-motion] *::before,body[data-reduce-m
    Same class of bug as the #runHistory rule below it. */
 .artifact-pages[hidden]{display:none;}
 #runHistory .artifact-pages[hidden]{display:none;}
-#runHistory [data-history-retry][aria-disabled="true"]{opacity:.55; cursor:wait;}
+#runHistory [data-history-retry][aria-disabled="true"]{opacity:.75; cursor:wait;}
 .files-workspace,.files-workspace details,.files-workspace .artifact-pages > *,
 .files-workspace .artifact-pages :is(input, select){min-inline-size:0; max-inline-size:100%;}
 .files-workspace label{display:flex; align-items:center; gap:var(--space-3); flex-wrap:wrap;}
@@ -2027,7 +2030,7 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
   color:var(--on-accent);
 }
 .clarification-card .clarify-btn:disabled{
-  opacity:0.55;
+  opacity:0.75;
   cursor:default;
 }
 
@@ -2700,7 +2703,7 @@ body[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}
 .send-btn:hover{background:color-mix(in srgb, var(--accent) 86%, var(--bg-surface)); box-shadow:0 2px 6px rgba(var(--accent-rgb),.3);}
 .send-btn:active{transform:scale(.92);}
 .send-btn:focus-visible{outline:none; box-shadow:var(--shadow-2), 0 0 0 3px var(--focus-ring);}
-.send-btn:disabled{background:var(--bg-elevated-2); color:var(--text-disabled); cursor:not-allowed; box-shadow:none;}
+.send-btn:disabled{background:var(--bg-elevated-2); color:var(--text-disabled); cursor:not-allowed; box-shadow:none; opacity:1;}
 
 /* Stop button — replaces the send button while generating (see chat.js setSendButtonState) */
 :is(#stopBtn, .chat-stop-btn){
@@ -2917,7 +2920,7 @@ input[type="file"]{min-height:28px;}
   color:var(--text-primary); font-size:var(--text-meta); font-weight:650; cursor:pointer;}
 .toast-action:hover{background:var(--bg-hover);}
 .toast-action:focus-visible{outline:2px solid var(--focus-ring); outline-offset:1px;}
-.toast-action:disabled{opacity:.55; cursor:default;}
+.toast-action:disabled{opacity:.75; cursor:default;}
 @media (pointer:coarse){.toast-action{min-height:44px;}}
 
 /* ---------- Chat width / font-size variants ---------- */
@@ -3230,62 +3233,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 .doc-fail { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--danger); }
 .doc-fix { flex-shrink: 0; }
 
-/* ---------- Composer popovers ---------- */
-.composer-popover-wrap{position:relative;}
-.composer-popover{position:absolute; bottom:calc(100% + 8px); left:0; min-width:260px; max-width:320px;
-  background:var(--surface-raised); border:1px solid var(--border); border-radius:var(--radius-12); padding:var(--space-4);
-  box-shadow:var(--shadow-3); z-index:var(--z-overlay-low);}
-.workspace-tune-panel{left:auto; right:0; min-width:0; width:min(340px, 100%); max-width:none; max-height:min(65dvh, 420px); overflow:auto;}
-#modePopover,
-#tunePopover,
-#toolsPopover{max-height:min(65dvh,440px);overflow:auto;overscroll-behavior:contain;}
-.tune-help{padding:var(--space-3) var(--space-4);color:var(--text-secondary);font-size:var(--text-sm);}
-.tune-help summary{cursor:pointer;color:var(--text-primary);}
-.tune-help dl{margin:var(--space-4) 0 0;}
-.tune-help dt{font-weight:600;color:var(--text-primary);}
-.tune-help dd{margin:var(--space-1) 0 var(--space-4);}
-.workspace-tune-panel[hidden],
-.workspace-tune-panel [hidden]{display:none;}
-.composer-popover input[type="number"]{width:7em; min-width:0;}
-.popover-option{display:flex; align-items:center; gap:var(--space-5); width:100%; padding:var(--space-5) var(--space-5);
-  background:none; border:none; border-radius:var(--radius-sm); cursor:pointer; text-align:left; color:var(--text-primary);}
-.popover-option:hover{background:var(--bg-hover);}
-.popover-option[aria-disabled="true"]{color:var(--text-secondary); cursor:default;}
-.popover-option.selected{background:var(--bg-active);}
-.popover-option i:first-child{width:18px; text-align:center; color:var(--text-secondary);}
-.popover-option span{flex:1;}
-.popover-option strong{display:block; font-size:var(--text-sm);}
-.popover-option small{display:block; font-size:var(--text-xs); color:var(--text-tertiary);}
-.popover-check{display:flex; align-items:center; gap:var(--space-5); padding:var(--space-5) var(--space-5); border-radius:var(--radius-sm); cursor:pointer;}
-.popover-check:hover{background:var(--bg-hover);}
-.popover-check i{width:18px; text-align:center; color:var(--text-secondary);}
-.popover-check strong{display:block; font-size:var(--text-sm);}
-.popover-check small{display:block; font-size:var(--text-xs); color:var(--text-tertiary);}
-.popover-check[hidden]{display:none;}
-.model-tool-selection{padding:var(--space-2) var(--space-4);font-size:var(--text-sm);}
-.model-tool-selection [hidden],
-.model-tool-selection[hidden]{display:none;}
-.model-tool-selection label{display:flex;align-items:center;gap:var(--space-3);min-height:24px;}
-.model-tool-selection fieldset{margin:var(--space-2) 0 0;padding:var(--space-2) var(--space-4);border:1px solid var(--border);border-radius:var(--radius-xs);}
-.model-tool-selection legend{padding:0 var(--space-2);color:var(--text-secondary);}
-.tune-row{display:flex; align-items:center; justify-content:space-between; gap:var(--space-6); padding:var(--space-4) var(--space-5);}
-.tune-row[hidden]{display:none;}
-.tune-row label{font-size:var(--text-sm); color:var(--text-primary); white-space:nowrap;}
-.tune-temp{display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:var(--space-3); min-width:0;}
-.tune-temp[hidden]{display:none;}
-.tune-temperature-unavailable{margin:0;}
-.tune-temp [data-tune-temperature-value]{font-size:var(--text-meta); color:var(--text-tertiary); text-align:right;}
-.tune-hint{margin:var(--space-2) var(--space-5) var(--space-4);}
-.tune-reset{margin:var(--space-2) var(--space-5) var(--space-4);}
-.tune-row select{background:var(--bg-elevated); border:1px solid var(--border); border-radius:var(--radius-xs);
-  padding:var(--space-3) var(--space-4); font-size:var(--text-meta); color:var(--text-primary);}
-.tune-row input[type="range"]{width:clamp(68px,12vw,112px);}
-#tunePopover{max-height:min(65dvh, 420px); overflow:auto;}
-.tune-presets{padding:var(--space-4) var(--space-5); border-top:1px solid var(--border-soft);}
-.tune-presets summary{cursor:pointer;}
-.tune-presets form,.tune-presets > div{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); margin:var(--space-3) 0;}
-.tune-presets label{width:100%;}
-.tune-presets input,.tune-presets select{min-width:0; flex:1;}
+/* RAL-F: composer-popover CSS moved to surfaces.css
+   (hidden empty divs until an interaction flips it). */
 
 /* RAK-F: inspector + approval-gate CSS moved to surfaces.css
    (on-demand panels, never first paint). */
@@ -3304,8 +3253,7 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   .workspace-content{flex-direction:column;}
   .kn-detail{width:100%; min-width:0;}
   /* Composer popovers become bottom sheets that can't overflow the viewport */
-  .composer-popover{position:fixed; left:12px; right:12px; bottom:90px; min-width:0; max-width:none;}
-  .workspace-tune-panel{left:12px; right:12px; width:auto;}
+  /* RAL-F: popover bottom-sheet rules moved with their base. */
 }
 
 /* ---------- Warm interaction accents ---------- */
@@ -4024,57 +3972,8 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
   .tool-tab-body .sg-empty-designed button{min-height:44px;}
 }
 
-/* ---------- P8-DESIGN-1 canvas-first layouts ---------- */
-.diag-canvas{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);
-  gap:var(--space-8); align-items:start;}
-.diag-controls{display:flex; flex-direction:column; gap:var(--space-5); min-width:0;}
-.diag-stage{position:sticky; top:var(--space-6); display:flex; flex-direction:column;
-  gap:var(--space-5); min-width:0;}
-.diag-stage .diagrams-preview{border:1px solid var(--border-soft);
-  border-radius:var(--radius-sm); background:var(--surface-sunken);
-  padding:var(--space-6); min-height:16rem; overflow:auto;}
-.diag-stage .diagrams-preview-row{margin-top:0; flex-direction:column;}
-.diag-stage .diagrams-preview-row [data-diag-tweaks]{flex:1 1 auto; width:100%;}
-.diag-stage .diagrams-preview svg{display:block; margin-inline:auto;}
-.diagrams-picker{display:flex; flex-wrap:wrap; gap:var(--space-3);}
-.diag-group{border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
-.diag-group summary{cursor:pointer; font-size:var(--text-sm); font-weight:600;
-  color:var(--text-secondary); min-height:2rem;}
-.diag-group .diagrams-editor-actions{margin-bottom:0;}
-.diag-start-label{font-size:var(--text-sm); font-weight:600; color:var(--text-secondary); margin:0;}
-
-
-.workflows-canvas-first{display:flex; flex-direction:column; gap:var(--space-8);}
-.workflows-canvas-first>section{margin:0;}
-
-.ca-run-options{border-top:1px solid var(--border-soft); padding-top:var(--space-4);}
-.ca-run-options summary{cursor:pointer; font-size:var(--text-sm); font-weight:600;
-  color:var(--text-secondary); min-height:2rem;}
-.ca-run-options .ca-controls{margin-top:var(--space-4);}
-.ca-explorer-grid{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);
-  gap:var(--space-6); align-items:start;}
-.ca-explorer-grid .ca-file-preview{margin-top:0; max-height:22rem;}
-
-.sg-preset-preview{display:block; width:100%; border:1px solid var(--border-soft);
-  border-radius:var(--radius-sm); padding:var(--space-5); box-sizing:border-box;}
-.sg-preset-preview-panel{display:block; border-radius:var(--radius-xs);
-  padding:var(--space-4) var(--space-5);}
-.sg-preset-preview-line{display:block; height:var(--space-3); border-radius:var(--radius-pill);
-  margin-bottom:var(--space-3); max-width:75%;}
-.sg-preset-preview-line-short{max-width:45%;}
-.sg-preset-preview-btn{display:inline-block; border-radius:var(--radius-pill);
-  padding:var(--space-1) var(--space-5); font-size:var(--text-meta); font-weight:600;}
-.sg-preset-desc{font-size:var(--text-meta); color:var(--text-secondary); line-height:1.45;}
-
-.writing-count-row{display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-5);}
-.writing-count-row label{display:flex; align-items:center; gap:var(--space-3);
-  font-size:var(--text-meta); color:var(--text-secondary);}
-.writing-count-row input{width:6rem;}
-
-@media (max-width:900px){
-  .diag-canvas,.ca-explorer-grid{grid-template-columns:minmax(0,1fr);}
-  .diag-stage{order:-1; position:static;}
-}
+/* RAL-F: diagram/code-agent canvas + preset-preview CSS
+   moved to surfaces.css (tool surfaces only). */
 
 /* ---------- P9-UI round 2: comfort, one pattern, plain labels ----------
    Fresh-eyes audit (desktop/mobile/zoom/keyboard): the smallest
@@ -4140,7 +4039,6 @@ a.btn-secondary,a.btn-primary{display:inline-flex; align-items:center;}
   width:18px; height:18px; margin:0; border:1.5px solid var(--border-strong);
   border-radius:var(--radius-4); background:transparent; cursor:pointer; position:relative;
 }
-.popover-check{align-items:center}
 .popover-check input[type="checkbox"]{align-self:flex-start;margin-top:var(--space-1)}
 .composer-more input[type="checkbox"]:checked,.query-mode-toggle input:checked,.popover-check input[type="checkbox"]:checked{background:var(--accent); border-color:var(--accent);}
 .composer-more input[type="checkbox"]:checked::after,.query-mode-toggle input:checked::after,.popover-check input[type="checkbox"]:checked::after{
@@ -4276,7 +4174,7 @@ body[data-pref-composer-show-token-counter="false"] .token-counter{display:none}
 /* Send quiet while empty, still clickable (focuses the box). */
 .send-btn[data-empty="true"]:not(:focus-visible){background:var(--bg-elevated-2);color:var(--text-secondary);box-shadow:none;cursor:text}
 .send-btn[data-empty="true"]:hover:not(:focus-visible){background:var(--bg-hover);box-shadow:none}
-.send-btn[data-sending="true"]{opacity:.55;cursor:progress}
+.send-btn[data-sending="true"]{opacity:.75;cursor:progress}
 
 .composer-more{position:absolute;right:0;bottom:calc(100% + 8px);z-index:var(--z-overlay-low);
   display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--space-1);width:min(400px,92vw);
@@ -5490,7 +5388,7 @@ input[type="range"]{accent-color:var(--accent);}
   transition:background var(--dur-fast) var(--ease),transform var(--dur-fast) var(--ease);}
 .auth-submit:hover{filter:none;background:var(--accent-soft);}
 .auth-submit:active{filter:none;transform:scale(.99);}
-.auth-submit:disabled{opacity:.6;cursor:wait;}
+.auth-submit:disabled{opacity:.85;cursor:wait;}
 .auth-begin{min-height:48px;margin-top:0;}
 
 .auth-card .auth-forgot-link{margin-top:var(--space-4);}
@@ -6055,7 +5953,7 @@ input[type="range"]{accent-color:var(--accent);}
 /* 3. Edit box matches the user bubble it replaces (was fixed 14px
    even at the large font setting); empty Save reads disabled. */
 .msg.user .msg-edit-textarea{font-size:calc(var(--text-body) * var(--font-scale));}
-.msg.user .msg-edit-save:disabled{opacity:.45;cursor:default;filter:none;}
+.msg.user .msg-edit-save:disabled{opacity:.85;cursor:default;filter:none;}
 /* 4. Attachment chip: name+size in one deliberate card, not a
    67px block; remove target and phone floor unchanged. */
 .file-chip{padding:var(--space-3) var(--space-3) var(--space-3) var(--space-5);}
@@ -6775,3 +6673,21 @@ input[type="color"]{min-width:44px;min-height:44px}}
 .chat-history-filter-dialog :is(input:not([type="checkbox"]),select){min-height:44px}
 .chat-item .chat-rename-input{min-height:44px}
 .switch{min-width:44px;justify-content:center}}
+
+/* RAL-F: coarse 44px floors measured sub-44 at 390/768/1024px
+   (provider-key field family 38.8/38; hub goal 20; failed-
+   reply 26.6; image-load 37.3; prune/theme fields 38.8;
+   visible file inputs 39; Import labels 31-36; popover Back
+   38; tool-tab fields 40, checkbox label rows 32; bare range
+   sliders 32). Last, coarse only. */
+@media (pointer:coarse){
+.provider-key-input,.hub-goal-title,.hub-goal-link,
+.chat-failed-turn,.md-image-load,.runs-prune-days,
+.theme-token-input,.popover-back{min-height:44px}
+.hub-goal-title,.hub-goal-link{display:inline-flex;align-items:center}
+input[type="file"],input[type="range"]{min-height:44px}
+label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justify-content:center}
+.tool-tab-body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not(.sheet-cell-editor):not(.sr-only),
+.tool-tab-body select{min-height:44px}
+.tool-tab-body label:has(> input[type="checkbox"]),
+.tool-tab-body label:has(> input[type="radio"]){min-height:44px}}
