@@ -185,6 +185,7 @@ export async function renderDataSection(container) {
   let pollInFlight = false; // P43-PERF: slow phone links never stack polls
   let insertedRunId = null;
   let insertBusy = false;
+  let pendingInsertKey = null; // RAT-D insert intent, kept on failure
   let runDatasetName = '';
   let runSpecKey = null; // operations the shown run used
   const retryBtn = container.querySelector('[data-da-poll-retry]');
@@ -419,12 +420,19 @@ export async function renderDataSection(container) {
         insertBtn.disabled = true;
         const insertStatus = $('#daInsertStatus');
         try {
+          // RAT-D: one intent per insert — a lost response
+          // retried into a second document (sheet-import twin).
+          pendingInsertKey = pendingInsertKey
+            || globalThis.crypto?.randomUUID?.()
+            || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
           const response = await apiPost('/artifacts', {
             title: `Analysis of ${runDatasetName || 'dataset'}`,
             type: 'doc', content: lastReport,
+            idempotency_key: pendingInsertKey,
           });
           const artifact = await response.json();
           if (!artifact?.id) throw new Error('The document was not returned, so Sangam cannot say it was created.');
+          pendingInsertKey = null;
           insertedRunId = thisRun;
           const staleInsert = runStale();
           insertStatus.textContent = `Inserted into document “${artifact.title || artifact.id}”.`
@@ -597,6 +605,7 @@ export async function renderDataSection(container) {
       retryBtn.hidden = true;
       runDatasetName = dataset.name || loadedName || 'dataset';
       insertedRunId = null;
+      pendingInsertKey = null;
       artifactEl.dataset.html = '';
       statusEl.textContent = 'Analysis running — results appear below as each step finishes.';
       startPolling(run.id);

@@ -421,6 +421,10 @@ export async function renderMotionSection(bodyEl) {
 
   const showJob = async (job) => {
     const mine = ++showSeq;
+    // RAT-D: capture the title at pick time — reading the title
+    // box after the fetch named the download for a title typed
+    // while it loaded, not the scene that was rendered.
+    const pickedTitle = job.title || titleInput.value;
     currentJob = job;
     currentResult = null;
     setSendChatDisabled(true);
@@ -440,7 +444,7 @@ export async function renderMotionSection(bodyEl) {
           renderedScene = sceneSnapshot();
         }
         statusLine.textContent = `Render succeeded (${result.engine || 'unknown engine'}).`;
-        renderResult(resultBox, result, job.title || titleInput.value,
+        renderResult(resultBox, result, pickedTitle,
           () => Boolean(renderedScene)
             && sceneSnapshot() !== renderedScene);
         const alreadySent = sentForJobId === job.id && sentChatId;

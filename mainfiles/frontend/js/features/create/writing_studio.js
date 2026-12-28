@@ -462,6 +462,13 @@ export async function renderWritingStudio(bodyEl) {
         text: input, tone, idempotency_key: intentKey(scope),
       })).json();
       clearIntentKey(scope);
+      // RAT-D: an empty rewrite showed a blank result whose Copy
+      // copied nothing and said a plain "Copied".
+      if (!String(data.rewritten_text || '').trim()) {
+        rewriteWatcher.snapshot = null;
+        out.innerHTML = '<p class="team-error">The rewrite came back empty, so there is nothing to copy. Your words are unchanged — try again.</p>';
+        return;
+      }
       out.innerHTML = `
         <pre class="writing-output">${escapeHtml(data.rewritten_text)}</pre>
         <div class="writing-actions">
@@ -546,6 +553,12 @@ export async function renderWritingStudio(bodyEl) {
         code, persona, language, idempotency_key: intentKey(scope),
       })).json();
       clearIntentKey(scope);
+      // RAT-D: same empty-result refusal as the rewrite above.
+      if (!String(data.code || '').trim()) {
+        commentsWatcher.snapshot = null;
+        out.innerHTML = '<p class="team-error">The comment rewrite came back empty, so there is nothing to copy. Your code is unchanged — try again.</p>';
+        return;
+      }
       out.innerHTML = `
         <p class="settings-hint">Code outside the comments verified unchanged.</p>
         <pre class="writing-output writing-code">${escapeHtml(data.code)}</pre>

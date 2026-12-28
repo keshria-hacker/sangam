@@ -45,6 +45,21 @@
   href bound+consumed once; batch/SSRF pinned. First-load
   unchanged 421,262/455,000 B gz. Gate not passed, not
   perfect.
+- Round AT lane D (2026-12-28, local `rat/d`, base RAS seam
+  `557d3361d`; no file/push/merge; blocked RAI-D/RAR-D create
+  scopes integrated fresh on owner approval): fresh variants
+  fixed failing-first (test_rat_d 15 failed-first then passed;
+  RAT-D + RAS-RAG D + RAS judge 104 passed isolated) — writing
+  empty results refused plainly, data-insert/poster-first-save/
+  research-saved-document one idempotency intent, motion
+  history title at pick time, diagram chooser/copy keep newer
+  words/search/pick, poster confirms guarded before opening,
+  research refresh keeps newer pick, media downloads carry the
+  card title, podcast snapshot-before-confirm + named render
+  download, slides delete confirms guarded, document source
+  export and sheet local import refuse empty. First-load
+  unchanged by this lane (421,263 local gzip on base and lane
+  vs 421,262 pin; budget 455,000). Gate not passed, not perfect.
 - Round AS seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + independent judge
   merged serially; evidence RAS A-F+judge+docs-drift

@@ -883,6 +883,15 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
       const exportedContent = textarea.value;
       const exportedTitle = wrap.querySelector('#ceTitle').value;
       const exportedLanguage = wrap.querySelector('#ceLang')?.value || a.language;
+      // RAT-D: an empty source downloaded as an "Exported"
+      // success; format exports refuse empty plainly.
+      if (!exportedContent.trim()) {
+        exportingArtifact = false;
+        showToast({ type: 'info', title: 'There is nothing to export yet',
+          message: 'Write something first — nothing was downloaded.' });
+        exportBtn.focus();
+        return;
+      }
       try {
         const { downloadText } = await import('../../shared/downloads.js');
         downloadText(exportedContent, name);

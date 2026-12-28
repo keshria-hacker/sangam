@@ -12,6 +12,7 @@ import { apiFetch, apiGet, apiPatch, apiPost } from '../../shared/http.js';
 import { escapeHtml, webLink, plural } from '../../shared/utils.js';
 import { popOverlayHistory, pushOverlayHistory, trapFocus } from '../../shared/focus_trap.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
+import { showToast } from '../../shared/toast.js';
 import {
   readExtraDraft, saveExtraDraft, wireFormDraft,
 } from '../../shared/inline_editor_back.js';
@@ -613,7 +614,9 @@ export async function renderPodcastSection(container) {
       markInvalid(lengthEl);
       return;
     }
-    if (!await confirmDiscardScript()) return;
+    // RAT-D: snapshot before the confirm — words typed while
+    // deciding joined the new episode unnamed, and script edits
+    // made meanwhile were discarded with the earlier ones.
     const payload = {
       title: titleEl.value.trim(),
       topic: wrap.querySelector('[data-pod-topic]').value,
@@ -624,6 +627,13 @@ export async function renderPodcastSection(container) {
       },
       speakers,
     };
+    const scriptBefore = scriptBox.value;
+    if (!await confirmDiscardScript()) return;
+    if (scriptBox.value !== scriptBefore
+        || titleEl.value.trim() !== payload.title) {
+      status.textContent = 'Your words changed while you were deciding, so nothing was created and your newer words are kept. Press Create episode again when ready.';
+      return;
+    }
     const scope = `pod-create:${JSON.stringify(payload)}`;
     try {
       const ep = await (await apiPost('/podcasts', {
@@ -652,13 +662,18 @@ export async function renderPodcastSection(container) {
       markInvalid(list);
       return;
     }
-    if (!await confirmDiscardScript()) return;
     // RAS-D: the kept draft was deleted before the call, so a
     // failed generation lost those edits on reload. Clear it
     // only once the new script has actually arrived.
+    // RAT-D: snapshot before the confirm, like Create above.
     const submittedScript = scriptBox.value;
-    status.textContent = 'Writing the script…';
     const model = wrap.querySelector('[data-pod-model]').value.trim();
+    if (!await confirmDiscardScript()) return;
+    if (scriptBox.value !== submittedScript) {
+      status.textContent = 'Your script changed while you were deciding, so nothing was generated and your newer words are kept. Press Generate script again when ready.';
+      return;
+    }
+    status.textContent = 'Writing the script…';
     const scope = `pod-script:${current.id}:${model}:${savedScript}`;
     try {
       const result = await (await apiPost(`/podcasts/${current.id}/script/generate`,
@@ -781,6 +796,15 @@ export async function renderPodcastSection(container) {
       link.href = url;
       link.download = `${base}.${format}`;
       link.textContent = 'Download episode audio';
+      // RAT-D: the download landed in silence, unlike every
+      // neighbouring download; name the file and earlier picks.
+      link.addEventListener('click', () => showToast({
+        type: 'success', title: `Downloaded ${base}.${format}`,
+        message: (scriptBox.value !== submittedBox
+          || savedScript !== submittedSaved
+          || current?.id !== renderEpisodeId)
+          ? 'It holds the earlier saved script — your newer changes are not heard. Save and render again for the words now on screen.'
+          : undefined }));
       wrap.querySelector('[data-pod-audio]').replaceChildren(audio, link);
       const earlier = scriptBox.value !== submittedBox
         || savedScript !== submittedSaved
