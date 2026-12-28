@@ -103,9 +103,5 @@ def test_first_load_within_budget():
                 for p in files)
     # RQ-A touched only lazy surfaces (create hub, section tabs,
     # notifications); first-load is unchanged from the Round P seam.
-<<<<<<< HEAD
-    assert total == 421_455, total  # RAU-B re-pin, shared Show/Hide helper eager (budget 455,000, headroom 33,545 B)
-=======
-    assert total == 420_096, total  # RAU-F re-pin, artifact/files/privacy CSS deferred (budget 455,000, headroom 34,904 B)
->>>>>>> rau/f
+    assert total == 420_978, total  # RAU merged B+F re-pin (Show/Hide eager, CSS deferred) (budget 455,000, headroom 34,022 B)
     assert total <= 455_000
