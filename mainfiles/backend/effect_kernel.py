@@ -3301,6 +3301,47 @@ def classify_tool_effect(tool_name: Any,
             {"geld", "horse"} <= token_set or \
             {"write", "off", "loan"} <= token_set:
         return PUBLISH
+    # RAY-A: fresh authority/medical/money/infra acts whose
+    # halves are ordinary alone ask every time; noun views
+    # (voter_list/bank_list) and chores stay reads.
+    if {"reprieve", "prisoner"} <= token_set or \
+            {"disenfranchise", "voter"} <= token_set or \
+            {"enfranchise", "voter"} <= token_set or \
+            {"gerrymander", "district"} <= token_set or \
+            {"override", "veto"} <= token_set or \
+            {"dissolve", "assembly"} <= token_set or \
+            {"summon", "parliament"} <= token_set or \
+            {"impeach", "judge"} <= token_set or \
+            {"arraign", "suspect"} <= token_set or \
+            {"sequester", "jury"} <= token_set or \
+            {"empanel", "jury"} <= token_set or \
+            {"set", "bail"} <= token_set or \
+            {"prosecute", "case"} <= token_set or \
+            {"search", "premises"} <= token_set or \
+            {"unfreeze", "assets"} <= token_set or \
+            {"triage", "patient"} <= token_set or \
+            {"immunize", "child"} <= token_set or \
+            {"anaesthetize", "patient"} <= token_set or \
+            {"expel", "pupil"} <= token_set or \
+            {"fire", "worker"} <= token_set or \
+            {"recruit", "soldier"} <= token_set or \
+            {"court", "martial", "soldier"} <= token_set or \
+            {"invade", "territory"} <= token_set or \
+            {"fortify", "border"} <= token_set or \
+            {"scuttle", "ship"} <= token_set or \
+            {"intercept", "missile"} <= token_set or \
+            {"canonize", "saint"} <= token_set or \
+            {"enthrone", "king"} <= token_set or \
+            {"dethrone", "king"} <= token_set or \
+            {"exile", "leader"} <= token_set or \
+            {"banish", "citizen"} <= token_set or \
+            {"blacklist", "artist"} <= token_set or \
+            {"print", "money"} <= token_set or \
+            {"bailout", "bank"} <= token_set or \
+            {"recapitalize", "bank"} <= token_set or \
+            {"mortgage", "house"} <= token_set or \
+            {"collect", "tax"} <= token_set:
+        return PUBLISH
     # RAV-A: fresh authority/medical/money/infra acts whose
     # halves are ordinary alone ask every time; noun views
     # (prisoner_list/driver_list) stay reads.
@@ -3614,7 +3655,12 @@ def classify_tool_effect(tool_name: Any,
         "dispute", "goods", "lawyer", "leg", "risk",
         "industry", "tariff", "state", "throne", "king",
         "leader", "government", "tissue", "cattle",
-        "horse"}
+        "horse",
+        # RAY-A: the fresh joined objects.
+        "voter", "district", "veto", "assembly", "jury",
+        "bail", "premises", "assets", "patient", "pupil",
+        "soldier", "border", "ship", "saint", "artist",
+        "money", "judge", "bank"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -3771,7 +3817,19 @@ def classify_tool_effect(tool_name: Any,
                    "nationalize", "privatize", "secede",
                    "abdicate", "crown", "depose",
                    "overthrow", "assassinate", "mediate",
-                   "biopsy", "brand", "geld")),
+                   "biopsy", "brand", "geld",
+                   # RAY-A: fresh joined verbs.
+                   "reprieve", "disenfranchise",
+                   "enfranchise", "gerrymander",
+                   "override", "summon", "arraign",
+                   "sequester", "empanel", "prosecute",
+                   "search", "triage", "immunize",
+                   "anaesthetize", "recruit",
+                   "courtmartial", "fortify", "scuttle",
+                   "intercept", "canonize", "enthrone",
+                   "dethrone", "exile", "banish",
+                   "blacklist", "bailout",
+                   "recapitalize")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
