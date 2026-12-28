@@ -84,6 +84,27 @@ named, document delete guard, sheet import key kept for
 retry; rejects reasoned in test_ras_d docstring).
 test_ras_d 16 failed-first then passed; RAS-D + RAQ-D +
 RAP-D 33 passed isolated. Gate not passed, not perfect.
+Updated 2026-12-28 (Round AS lane E, local `ras/e`, base
+RAR seam `4440ebd1a`; no file/push/merge; blocked
+sangam-rai-d/raj-c/sangam-ral-a/ral-b/sangam-ram-c/
+sangam-rar-b/d/e untouched): life/email/calendar/
+automations fresh plain spellings fixed failing-first
+(every/plural @ triggers, send-me-a-message/daily-backup/
+check-my-dependencies/brief-me, today's-events/unread-mail/
+pending-tasks/schedule/task-list/needs-my-attention
+sections, every-other repeats, noun freq, tues/thurs,
+refusal-word goal/task statuses, refusal-word life kinds,
+rs/rupees currency, display-name recipients, wrapped
+base64 attachments; born off, 9am IST exact, never
+auto-send, undo off, rejects reasoned in test_ras_e).
+Stale neighbour pins truthful, none weakened: 9 failing
+tests found across RAI/RAJ/RAK (parent count 6) -- file/
+storage writes now ask, diff-delete AA color-mix pin,
+badge.cat-design deferred pin, Call/Message history view
+aligned browser=computer (acts still ask). test_ras_e 5
+failed-first then passed; RAS-E + fixed neighbours 82
+passed and RAQ/RAP/RAO-E + RAR judge 21 passed isolated.
+Gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AR seam complete, local only,
 no file/push/merge: lanes A/C/F + independent judge

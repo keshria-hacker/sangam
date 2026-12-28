@@ -1158,6 +1158,15 @@ def _check_recipients(values: Any, label: str) -> list[str]:
     out: list[str] = []
     seen: set[str] = set()
     for value in values:
+        # RAS-E: a pasted "Friend <friend@example.com>" refused
+        # — store the plain address inside the brackets, the
+        # one shown to the owner (a junk inside still refuses;
+        # account addresses stay strict in _check_address).
+        if isinstance(value, str):
+            shown = re.fullmatch(
+                r"[^<>]*<([^<>]+)>", value.strip())
+            if shown:
+                value = shown.group(1).strip()
         address = _check_address(value, label)
         if address.lower() not in seen:
             seen.add(address.lower())
@@ -1194,7 +1203,10 @@ def _decoded_attachment(item: Any) -> bytes:
     if not isinstance(raw, str) or not raw.strip():
         raise _missing_attachment_error(name)
     try:
-        content = base64.b64decode(raw.strip(), validate=True)
+        # RAS-E: mail carries base64 line-wrapped; the wraps
+        # are not part of the file. Other junk still refuses.
+        content = base64.b64decode(
+            "".join(raw.split()), validate=True)
     except Exception:  # noqa: BLE001
         raise EmailError(
             f"The attachment \u201c{name}\u201d could not be read "

@@ -67,7 +67,18 @@ def validate_entry(kind: object, title: object, amount: object,
     # plainly; the import counts the row unreadable instead.
     if kind is not None and not isinstance(kind, str):
         raise ValueError(KIND_PLAIN_ERROR)
-    kind_s = (kind or "").strip().lower()
+    kind_s = " ".join((kind or "").strip().lower().split())
+    # RAS-E: the refusal's own words ("money spent", "a
+    # shopping item", "a health note") and plain "expenses"/
+    # "spending" refused — they are those kinds.
+    kind_s = {"money spent": "expense", "expenses": "expense",
+              "spending": "expense",
+              "money received": "income",
+              "a shopping item": "shopping",
+              "shopping item": "shopping",
+              "a health note": "health",
+              "health note": "health", "a place": "place",
+              "a reminder": "reminder"}.get(kind_s, kind_s)
     if kind_s not in KINDS:
         raise ValueError(KIND_PLAIN_ERROR)
     if title is not None and not isinstance(title, str):
@@ -83,6 +94,11 @@ def validate_entry(kind: object, title: object, amount: object,
     if currency is not None and not isinstance(currency, str):
         raise ValueError("Write the currency as plain text, like INR.")
     currency_s = (currency or "").strip().upper()
+    # RAS-E: the home currency written "rs"/"Rs."/"rupees"
+    # refused while "INR" worked (other currencies keep
+    # their short code — "dollars" stays refused).
+    if currency_s in ("RS", "RS.", "RUPEE", "RUPEES"):
+        currency_s = "INR"
     if len(currency_s) > 8:
         raise ValueError(
             "That currency name is too long — use a short code "
