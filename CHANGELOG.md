@@ -1,5 +1,31 @@
 # Sangam changelog
 
+- Round AO lane C (2026-12-28, local `rao/c`, base
+  4c31cbe0d; no file/push/merge; blocked sangam-rai-d/
+  raj-c/sangam-ral-a/ral-b/sangam-ram-c untouched):
+  defensive only, fresh variants fixed failing-first
+  (test_rao_c 9 failed on base, then passed; lane-C
+  neighbours 78 passed isolated) — approval preview
+  names [url], *url*, _url_, ~url~, [[url]], **[url]**
+  and ![alt](url) destinations (prose and bracketed IPv6
+  unchanged) and redacts ein/esim_code/sim_code/
+  employer_id values; browser fill plan hides ein,
+  unlock/activation/esim/sim codes and decryption-key
+  (#unlock/#sim/#coupon-code stay readable); batch read
+  fetches ?x=1&x=2 vs ?x=2&x=1 and /a;x=1 vs /a as the
+  distinct pages they are, and fetches numeric
+  (0x08080808) / expanded-IPv6 host spellings once with
+  their plain spelling; fix-verify reads *file*, _file_,
+  ~~file~~, unmatched (file/[file and src/app.py:10-20 as
+  the baseline file; paired phone refused eval case add
+  (direct/from-feedback) and proposal create/draft;
+  tracker subresources parsely/optimizely/crazyegg/
+  inspectlet/luckyorange/rollbar/airbrake/
+  munchkin.marketo/pi.pardot/contentsquare/smartlook/
+  abtasty/kameleoon blocked; browser-driver SSRF guard
+  refuses 2001:5::/32 EID space like Python. Gate not
+  passed, not perfect.
+
 - Round AN seam (2026-12-28, local only, no file/push/merge):
   lanes A-F + independent judge merged serially into
   ran/seam; blocked rai-d/raj-c/ral-a/ral-b/ram-c untouched.

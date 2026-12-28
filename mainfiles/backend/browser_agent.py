@@ -555,6 +555,8 @@ _CREDENTIAL_SEGMENTS = frozenset({
     "csc", "psk", "secretkey", "thru",
     # RAN judge: UPI fields showed their values.
     "upi",
+    # RAO-C: ein (employer tax id) showed its value, like ssn.
+    "ein",
 })
 _CREDENTIAL_JOINED = ("apikey", "privatekey", "accesstoken",
                       "refreshtoken", "clientsecret", "onetimecode",
@@ -615,7 +617,9 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAL-C: gpg/pgp/security/hardware keys.
                 "gpg", "pgp", "security", "hardware",
                 # RAN-C: network/wpa/pre-shared keys.
-                "network", "wpa", "shared"}:
+                "network", "wpa", "shared",
+                # RAO-C: decryption key, the encryption twin.
+                "decryption"}:
             return True
         # RAL-C: one-time/access code twins (login/sms/email/
         # access/door/lock/alarm code) and money cards showed
@@ -627,7 +631,9 @@ def _is_credential_field(*labels: str) -> bool:
                 # RAL judge: confirm/reset codes likewise.
                 "confirm", "reset",
                 # RAN-C: device/pairing/puk/branch codes.
-                "device", "pairing", "puk", "branch"}:
+                "device", "pairing", "puk", "branch",
+                # RAO-C: unlock/activation/esim/sim codes.
+                "unlock", "activation", "esim", "sim"}:
             return True
         # RAN-C: backup/key phrase twins of seed/recovery phrase.
         if "phrase" in segments and set(segments) & {
