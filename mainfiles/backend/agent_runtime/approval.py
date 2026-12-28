@@ -167,6 +167,10 @@ _SECRET_KEY_JOINED = ("apikey", "privatekey", "accesstoken",
                       "medicalrecord", "bloodtype", "bankbalance",
                       "creditscore", "homeaddress",
                       "preciselocation",
+                      # RAQ judge: health-insurance / licence
+                      # number compounds rode verbatim.
+                      "healthinsurance", "licensenumber",
+                      "licencenumber",
                       # FIX28-SEC: key/code/phrase compounds whose
                       # text labels FIX27/FIX28 scrub — the tray
                       # key list had not learned them (access_key,
@@ -724,6 +728,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             if display and _exact_address(display.group(1)):
                 text = display.group(1)
                 continue
+            # RAQ judge: a parenthesised recipient is the
+            # address it names, like display-name spelling.
+            paren = next(
+                (m for m in (re.fullmatch(
+                    r"[^()]+\(([^()\s]+)\)", text),
+                    re.fullmatch(r"(\S+)\s+\([^()]+\)", text))
+                 if m and _exact_address(m.group(1))), None)
+            if paren:
+                text = paren.group(1)
+                continue
             # RAQ-C: «…» / “…” / ‘…’ quote wraps and the
             # ||spoiler|| / ==highlight== wraps hid the same
             # way as the ASCII wraps below.
@@ -783,7 +797,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # before any joined-address split.
         if re.fullmatch(
                 r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source"
-                r"|tg|upi|bitcoin|ethereum|callto|skype):\S+",
+                r"|tg|upi|bitcoin|ethereum|callto|skype|facetime|xmpp"
+                r"|matrix|magnet|solana|litecoin|dogecoin"
+                r"|lightning):\S+",
                 text):
             return True
         # RAP judge: a bare international phone number is a
@@ -813,7 +829,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # three-part version (1.2.3) stays ordinary.
         if re.fullmatch(
                 r"(?i)(tel|sms|whatsapp|data|javascript|blob|view-source"
-                r"|tg|upi|bitcoin|ethereum|callto|skype):\S+",
+                r"|tg|upi|bitcoin|ethereum|callto|skype|facetime|xmpp"
+                r"|matrix|magnet|solana|litecoin|dogecoin"
+                r"|lightning):\S+",
                 text) or re.fullmatch(
                 r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?", text):
             return True
@@ -1062,6 +1080,17 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     if display:
                         cleaned = display.group(1)
                         continue
+                    # RAQ judge: parenthesised recipient
+                    # reads as the address it names.
+                    paren = next(
+                        (m for m in (re.fullmatch(
+                            r"[^()]+\(([^()\s]+)\)", cleaned),
+                            re.fullmatch(
+                                r"(\S+)\s+\([^()]+\)", cleaned))
+                         if m and "@" in m.group(1)), None)
+                    if paren:
+                        cleaned = paren.group(1)
+                        continue
                     paired = False
                     for left, right in (("«", "»"), ("“", "”"),
                                         ("‘", "’"),
@@ -1227,9 +1256,25 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 else f"upi:{parsed.path}"
                                 if "@" in parsed.path
                                 else "upi: (no payee named)")
-                elif scheme in ("bitcoin", "ethereum") \
+                elif scheme in ("bitcoin", "ethereum",
+                                # RAQ judge: other recipient/
+                                # wallet schemes name their
+                                # address in the path.
+                                "facetime", "xmpp", "matrix",
+                                "solana", "litecoin",
+                                "dogecoin", "lightning") \
                         and parsed.path:
                     _special = f"{scheme}:{parsed.path}"
+                elif scheme == "magnet":
+                    _special = "magnet:" + (
+                        parsed.query or parsed.path)
+                elif host.startswith("signal."):
+                    # RAQ judge: the fragment number is the
+                    # recipient judged, like wa.me.
+                    _num = re.search(r"\d{7,}",
+                                     parsed.fragment)
+                    if _num:
+                        _special = f"{host}/{_num.group(0)}"
                 elif re.fullmatch(r"\+\d[\d\s-]{6,}\d",
                                   cleaned):
                     _special = cleaned

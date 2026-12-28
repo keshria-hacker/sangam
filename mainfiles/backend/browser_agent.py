@@ -717,7 +717,12 @@ def _is_credential_field(*labels: str) -> bool:
                 or {"licence", "plate"} <= set(segments)
                 or {"driving", "licence"} <= set(segments)
                 or {"driving", "license"} <= set(segments)
-                or {"mac", "address"} <= set(segments)):
+                or {"mac", "address"} <= set(segments)
+                # RAQ judge: licence/license number identity.
+                or {"license", "number"} <= set(segments)
+                or {"licence", "number"} <= set(segments)
+                or {"license", "no"} <= set(segments)
+                or {"licence", "no"} <= set(segments)):
             return True
         joined = "".join(segments)
         if any(part in joined for part in _CREDENTIAL_JOINED):
@@ -852,7 +857,9 @@ def consequential_action(action: dict) -> dict | None:
                        # RAP-A: Credit score reads.
                        "score",
                        # RAQ-A: Share price / Refund status read.
-                       "price", "status"}
+                       "price", "status",
+                       # RAQ judge: Credit report reads.
+                       "report"}
         _name_words = [t for t in re.split(
             r"[^a-z0-9]+",
             str((a11y or {}).get("name") or "").lower()) if t]
@@ -898,7 +905,10 @@ def consequential_action(action: dict) -> dict | None:
                        "invoice", "list",
                        # RAQ-A: Share price is a view, not
                        # the share verb.
-                       "share"}
+                       "share",
+                       # RAQ judge: Credit report is a view,
+                       # not the report verb.
+                       "report"}
         elif a11y is None and tokens \
                 and tokens <= {"order", "book", "booking",
                                "payment", "payments"} | _view_words \
@@ -1563,7 +1573,48 @@ def consequential_action(action: dict) -> dict | None:
                 ({"award", "degree"}, "form"),
                 ({"offer", "admission"}, "form"),
                 ({"register", "deed"}, "form"),
-                ({"auction", "property"}, "purchase")):
+                ({"auction", "property"}, "purchase"),
+                # RAQ judge: fresh authority pairs in button
+                # spelling (the dynamic/computer floor).
+                ({"ship", "package"}, "form"),
+                ({"run", "ad"}, "purchase"),
+                ({"pause", "campaign"}, "form"),
+                ({"allow", "location"}, "form"),
+                ({"allow", "microphone"}, "form"),
+                ({"turn", "notifications"}, "form"),
+                ({"leave", "meeting"}, "form"),
+                ({"present", "screen"}, "form"),
+                ({"lock", "meeting"}, "form"),
+                ({"enable", "waiting", "room"}, "form"),
+                ({"apply", "passport"}, "form"),
+                ({"create", "poll"}, "form"),
+                ({"close", "poll"}, "form"),
+                ({"mark", "sold"}, "form"),
+                ({"leave", "review"}, "form"),
+                ({"moderate", "content"}, "form"),
+                ({"update", "card"}, "purchase"),
+                ({"verify", "degree"}, "form"),
+                ({"issue", "transcript"}, "form"),
+                ({"clock", "in"}, "form"),
+                ({"clock", "out"}, "form"),
+                ({"issue", "offer", "letter"}, "form"),
+                ({"select", "seat"}, "purchase"),
+                ({"add", "meal"}, "purchase"),
+                ({"return", "car"}, "form"),
+                ({"assign", "driver"}, "form"),
+                ({"change", "nameserver"}, "form"),
+                ({"add", "webhook"}, "form"),
+                ({"tag", "release"}, "form"),
+                ({"serve", "notice"}, "form"),
+                ({"file", "lawsuit"}, "form"),
+                ({"post", "bail"}, "purchase"),
+                ({"impound", "vehicle"}, "form"),
+                ({"demonetize", "channel"}, "form"),
+                ({"age", "restrict"}, "form"),
+                ({"set", "limit"}, "form"),
+                ({"raise", "limit"}, "form"),
+                ({"enable", "2fa"}, "form"),
+                ({"disable", "2fa"}, "form")):
             if pair <= tokens:
                 hit = {"action": "click",
                        "selector": selector or None,

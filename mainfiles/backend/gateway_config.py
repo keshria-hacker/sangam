@@ -150,6 +150,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 # "endpoint is"/"gateway is" labels too; a real
                 # http(s) address must still follow.
                 r"|server\s+url|api\s+link|link|api\s+base|base"
+                # RAQ judge: "api url:"/"endpoint url:" labels.
+                r"|api\s+url|endpoint\s+url"
                 r"|openai\s+base\s+url|use\s+this\s+address)"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
@@ -173,7 +175,9 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 ("«", "»"), ("【", "】"),
                 # RAQ-B: CJK brackets, smart quotes.
                 ("「", "」"), ("『", "』"), ("〈", "〉"),
-                ("\u201c", "\u201d"), ("\u2018", "\u2019")):
+                ("\u201c", "\u201d"), ("\u2018", "\u2019"),
+                # RAQ judge: brace wrapping.
+                ("{", "}")):
             ep = ep[1:-1].strip()
         if ep == before:
             break

@@ -77,8 +77,11 @@ ordinary; RAP judge made allow+notifications consequential
 allow camera), so the pin is made truthful, not weakened.
 
 Rejected with checkable reasons (ordinary stays ordinary):
-join/leave meeting, create poll/event (entering/creating
-inside, no send/publish/spend; present/remove/lock ask),
+join/leave meeting, create poll/event as dynamic tool
+names (entering/creating inside, no send/publish/spend;
+present/remove/lock ask) — while the same words as a
+button label in a group/meeting surface ask, because
+clicking publishes/leaves in front of others,
 set priority/due-date/watcher/log-work/assign-resolve
 ticket (internal work state), summary/brief actions and
 goals/habits/weather/news/today briefing sections (not

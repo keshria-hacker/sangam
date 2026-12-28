@@ -1108,12 +1108,14 @@ def clean_pasted_code(code: str) -> str:
         # sentence comma glued on are paste shape too.
         # RAP-B: "Enter (this) code …", semicolon/arrow
         # labels and pair-grouped digits ("12 34 56").
-        r"\s*(?:(?:your|enter(?:\s+this)?)\s+)?"
+        r"\s*(?:(?:your|my|enter(?:\s+this)?)\s+)?"
         r"(?:verification\s+code|code|otp"
         # RAQ-B: "verification:"/"security code:"/"totp:"/
         # "2fa code:" labels copied from a note too.
         r"|one[- ]time code|pin|passcode|verification"
         r"|auth\s+code|security\s+code|login\s+code|totp"
+        # RAQ judge: sms/email/sign-in code labels.
+        r"|sms\s+code|email\s+code|sign-?in\s+code"
         r"|2fa\s+code|mfa\s+code)"
         r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"

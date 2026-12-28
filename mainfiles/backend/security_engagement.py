@@ -370,6 +370,14 @@ def fix_verification_record(*, before_validated: int,
             r"\s*[\(\[]?\s*,?\s*lines?\s*:?\s*\d+"
             r"(?:\s*(?:-|–|—|,|to)\s*\d+)?[\)\]]?$",
             "", text, flags=re.IGNORECASE)
+        # RAQ judge: "lines 10-20 in src/app.py" and the
+        # @L10 editor suffix are where, not which.
+        text = re.sub(
+            r"^lines?\s*:?\s*\d+"
+            r"(?:\s*(?:-|–|—|,|to)\s*\d+)?\s+in\s+",
+            "", text, flags=re.IGNORECASE)
+        text = re.sub(r"@L\d+(?:-L?\d+)?$", "", text,
+                      flags=re.IGNORECASE)
         # RAO-C: a :10-20 line range is where, not which,
         # like the :42[:7] suffix. RAP-C: the comma spelling
         # :10,20 likewise. RAQ-C: :L10, :10,20,30,

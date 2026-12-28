@@ -202,6 +202,8 @@ def clean_folder_path_input(raw: Any) -> str:
         # a full path must still follow.
         r"^(?:folder\s+path|path|folder|directory|dir|location"
         r"|workspace|project\s+folder|chosen\s+folder"
+        # RAQ judge: "save folder:"/"workspace folder:" labels.
+        r"|save\s+folder|workspace\s+folder"
         r"|folder\s+location)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
@@ -242,7 +244,8 @@ def clean_folder_path_input(raw: Any) -> str:
                                # highlight, CJK brackets.
                                ("~~", "~~"), ("||", "||"),
                                ("==", "=="), ("「", "」"),
-                               ("『", "』"), ("〈", "〉")):
+                               ("『", "』"), ("〈", "〉"),
+                               ("{", "}")):
             if len(text) > len(opener) + len(closer) \
                     and text.startswith(opener) \
                     and text.endswith(closer):

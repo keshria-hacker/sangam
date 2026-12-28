@@ -596,7 +596,12 @@ def clean_username_paste(value: str) -> str:
         text = table.group(1).strip()
     # RAP judge: "(Username: beginner)" / "[Username] beginner"
     # — a bracketed label is the same paste shape.
-    if len(text) >= 2 and text[0] == "(" and text[-1] == ")":
+    # RAQ judge: guillemet/smart-quote/brace wrapping around
+    # the whole labelled paste comes off before the label.
+    if len(text) >= 2 and (text[0], text[-1]) in (
+            ("(", ")"), ("[", "]"), ("{", "}"), ("<", ">"),
+            ("«", "»"), ("\u201c", "\u201d"),
+            ("\u2018", "\u2019")):
         text = text[1:-1].strip()
     text = re.sub(r"^\[(?:username|user\s+name|user|login\s+id"
                   r"|login|account|handle|id)\]\s*", "",
@@ -623,8 +628,8 @@ def clean_username_paste(value: str) -> str:
         # RAP-B: a semicolon, arrow or spreadsheet-tab label too.
         # RAP judge: label|value, label>value and unicode
         # arrows are the same label shape.
-        r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|\s*>\s*"
-        r"|\s+[-–—]\s+|\t\s*)",
+        r"(?:is\s+|\s*(?:->|=>|>>|→|➜|⇒)\s*|[:=：;|]\s*"
+        r"|\s*>\s*|\s+[-–—]\s+|\t\s*)",
         "", text, flags=re.IGNORECASE)
     # RAP-B: a list comma glued after a quoted name
     # ("'beginner',") kept the quotes on.

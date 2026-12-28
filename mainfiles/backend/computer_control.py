@@ -622,6 +622,35 @@ _FLOOR_PHRASES = (
     ("publish", "offer admission"),
     ("publish", "register deed"),
     ("spend", "auction property"),
+    # RAQ judge: fresh authority phrases in label spelling
+    # (the dynamic/browser floor).
+    ("publish", "ship package"), ("spend", "run ad"),
+    ("delete", "pause campaign"),
+    ("publish", "allow location"),
+    ("publish", "allow microphone"),
+    ("publish", "turn on notifications"),
+    ("delete", "turn off notifications"),
+    ("delete", "leave meeting"),
+    ("publish", "present screen"),
+    ("delete", "lock meeting"),
+    ("publish", "enable waiting room"),
+    ("publish", "apply for passport"),
+    ("publish", "create poll"), ("delete", "close poll"),
+    ("publish", "mark sold"), ("publish", "leave review"),
+    ("publish", "moderate content"),
+    ("spend", "update card"), ("publish", "verify degree"),
+    ("publish", "issue transcript"),
+    ("publish", "clock in"), ("publish", "clock out"),
+    ("publish", "issue offer letter"),
+    ("spend", "select seat"), ("spend", "add meal"),
+    ("publish", "return car"), ("publish", "assign driver"),
+    ("publish", "change nameserver"),
+    ("publish", "add webhook"), ("publish", "tag release"),
+    ("publish", "serve notice"), ("publish", "file lawsuit"),
+    ("spend", "post bail"), ("delete", "impound vehicle"),
+    ("delete", "demonetize channel"),
+    ("delete", "age restrict"), ("publish", "set limit"),
+    ("publish", "raise limit"),
 )
 # Joined spellings ("sendmessage", "deletenow"): a floor verb
 # glued to one of these tails is still that verb.
@@ -671,7 +700,9 @@ def _label_floor(label: Any) -> str | None:
                               # RAP-A: Credit score reads.
                               "score",
                               # RAQ-A: Share price reads.
-                              "price"} \
+                              "price",
+                              # RAQ judge: Credit report reads.
+                              "report"} \
             and not (_raw[-1] == "book" and len(_raw) < 2) \
             and _raw[0] in {"payment", "order", "book",
                             "booking", "refund", "billing",
@@ -905,7 +936,9 @@ _PASSWORD_MANAGERS = frozenset({
     # RAP judge: vault/authenticator hosts like the above.
     "passbolt", "vaultwarden", "aegisauthenticator", "2fas", "aegis",
     "2fas", "rsasecurid", "securid", "yubicoauthenticator",
-    "clerkdashboard", "microsoftentra", "entra"})
+    "clerkdashboard", "microsoftentra", "entra",
+    # RAQ judge: privileged-access vault like CyberArk.
+    "delinea"})
 _SHELL_APPS = frozenset({
     "cmd", "powershell", "pwsh", "terminal", "bash", "wsl",
     "regedit", "rundll32", "mshta", "wscript", "cscript",
@@ -1051,7 +1084,12 @@ _SHELL_APPS = frozenset({
     "jumpcloud", "sailpoint", "oraclecloud", "ibmcloud",
     "alibabacloud", "flyio", "railway", "neonconsole",
     "planetscale", "turso", "upstash", "mongodbatlas",
-    "snowflake", "databricks"})
+    "snowflake", "databricks",
+    # RAQ judge: cloud/DNS/site/store admin consoles hand
+    # over infrastructure/publishing like the hosts above.
+    "hetzner", "cloudflare", "squarespace", "wix",
+    "wordpressadmin", "shopifyadmin", "woocommerce",
+    "magentoadmin"})
 # RAD-H: ShellExecute by bare name runs these file types as code
 # or system settings (services.msc, appwiz.cpl, evil.bat,
 # setup.msi) — an app name is not a script/installer/settings file.
@@ -1101,7 +1139,13 @@ _PAYMENT_APPS = frozenset({
     "bankofamerica", "goldmansachs", "morganstanley",
     "edwardjones", "prudential", "metlife", "allstate",
     "statefarm", "geico", "progressive", "ukg",
-    "paylocity", "paycom"})
+    "paylocity", "paycom",
+    # RAQ judge: bank/fintech/HR/remittance apps are banking
+    # windows like the apps above.
+    "citi", "chime", "sofi", "justworks", "mercury", "brex",
+    "ramp", "airwallex", "payoneer", "skrill", "cred",
+    "indmoney", "mudrex", "westernunion", "moneygram",
+    "remitly"})
 
 
 def detect_refusal(action: str, args: dict | None,
@@ -1232,7 +1276,16 @@ def detect_refusal(action: str, args: dict | None,
                 "paycom", "jumpcloud", "sailpoint",
                 "oraclecloud", "ibmcloud", "alibabacloud",
                 "flyio", "neonconsole", "planetscale",
-                "mongodbatlas", "databricks")):
+                "mongodbatlas", "databricks",
+                # RAQ judge: already-open windows for the
+                # fresh refusal families (distinctive names
+                # only; Mercury/Ramp/Wix/Citi/Chime/SoFi/CRED
+                # are ordinary words in a title).
+                "delinea", "hetzner", "squarespace",
+                "wordpressadmin", "shopifyadmin", "woocommerce",
+                "magentoadmin", "justworks", "brex", "airwallex",
+                "payoneer", "skrill", "indmoney", "mudrex",
+                "westernunion", "moneygram", "remitly")):
         return ("Sangam will not control banking, payment, "
                 "password or remote-access windows. Do that "
                 "yourself.")

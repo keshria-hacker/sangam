@@ -73,7 +73,9 @@ _KEY_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
                     # RAO-B: guillemet / CJK bracket wrapping.
                     "«": "»", "【": "】",
                     # RAQ-B: CJK corner brackets.
-                    "「": "」", "『": "』", "〈": "〉"}
+                    "「": "」", "『": "』", "〈": "〉",
+                    # RAQ judge: brace wrapping.
+                    "{": "}"}
 # An env/JSON assignment a beginner copies from setup instructions:
 # OPENAI_API_KEY=…, export …="…", "api_key": "…". The name must
 # signal a secret (KEY/TOKEN/SECRET) so a bare key containing '='

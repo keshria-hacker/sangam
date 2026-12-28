@@ -221,11 +221,14 @@ def clean_pair_code(presented: str | None) -> str:
         # RAP-B: "Enter (this) code …", semicolon/arrow
         # labels and pair-grouped digits ("12 34 56", the
         # way people read a code aloud in pairs).
-        r"(?:(?:your|enter(?:\s+this)?)\s+)?"
+        r"(?:(?:your|my|enter(?:\s+this)?)\s+)?"
         r"(?:pair(?:ing)?\s+code"
         # RAQ-B: "pair:"/"device code:"/"phone code:" labels.
         r"|pairing|pair|device\s+code|phone\s+code"
         r"|connect\s+code"
+        # RAQ judge: sms/email/login/sign-in code labels.
+        r"|sms\s+code|email\s+code|login\s+code"
+        r"|sign-?in\s+code"
         r"|verification\s+code|code|otp|pin|passcode)\s*"
         r"(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
         r"|\s*>\s*|\s+[-–—]\s+)?((?:\d[-._ ]?){5}\d)"

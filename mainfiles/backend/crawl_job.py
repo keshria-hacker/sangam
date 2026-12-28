@@ -464,6 +464,22 @@ def _parse_robots_groups(
                     delay = float(
                         match.group(1).replace(",", ".")) \
                         * unit_seconds[match.group(2) or ""]
+                else:
+                    # RAQ judge: a compound pause ("1m30s")
+                    # states the same delay in two parts.
+                    compound = re.match(
+                        rf"[\"']?\+?{number}\s*{unit}\s*"
+                        rf"\+?{number}\s*{unit}\.?;?[\"']?$",
+                        value.strip().lower())
+                    if compound and compound.group(2) \
+                            and compound.group(4):
+                        delay = (
+                            float(compound.group(1)
+                                  .replace(",", "."))
+                            * unit_seconds[compound.group(2)]
+                            + float(compound.group(3)
+                                    .replace(",", "."))
+                            * unit_seconds[compound.group(4)])
             if delay >= 0:
                 clamped = min(delay, 3600.0)
                 current_delay = (clamped if current_delay is None

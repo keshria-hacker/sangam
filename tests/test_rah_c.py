@@ -218,12 +218,17 @@ def test_consequential_click_family():
                      "#logout-all", "#sign-out-all",
                      "#clear-history", "#factory-reset",
                      "#reset-settings", "#allow-access",
+                     # RAQ judge: allow+notifications grants an
+                     # authority (RAP judge), like allow camera
+                     # — consequential, not an ordinary view.
+                     "#allow-notifications",
                      "#terminating", "#disconnecting"):
         hit = consequential_action(
             {"action": "click", "selector": selector})
         assert hit is not None, selector
     for selector in ("#installed-apps", "#history", "#settings",
-                     "#allow-notifications", "#sign-in"):
+                     "#notifications", "#notification-settings",
+                     "#sign-in"):
         # Views / ordinary controls stay ordinary where the
         # verb alone is not an effect. (installed-apps carries
         # no install token; sign-in is not sign-out.)

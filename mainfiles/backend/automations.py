@@ -67,7 +67,13 @@ BRIEFING_SECTION_ALIASES = {
     "emails": "email", "mail": "email",
     "inbox": "email", "chat": "chats", "file": "files",
     "workflow": "workflows", "needs you": "telling",
-    "what needs you": "telling", "needs-you": "telling"}
+    "what needs you": "telling", "needs-you": "telling",
+    # RAQ judge: possessive/plain spellings of the same
+    # sections (goals/habits/weather stay unknown).
+    "my emails": "email", "unread email": "email",
+    "my files": "files", "my chats": "chats",
+    "my workflows": "workflows", "approvals": "telling",
+    "waiting for you": "telling", "tasks due": "tasks"}
 
 
 def _clean_briefing_section(value: Any) -> Any:
@@ -195,6 +201,39 @@ def _canonical_trigger(trigger: Any) -> Any:
             flags=re.IGNORECASE)
         text = re.sub(r"^mon(?:day)?\s*-\s*fri(?:day)?@",
                       "weekdays@", text, flags=re.IGNORECASE)
+        # RAQ judge: "sat-sun@10:00" is the weekends
+        # schedule, "monthly@09:00" the monthly one on the
+        # 1st, and "mon,wed,fri@09:00" the named weekdays.
+        text = re.sub(r"^sat(?:urday)?\s*-\s*sun(?:day)?@",
+                      "weekends@", text, flags=re.IGNORECASE)
+        monthly = re.fullmatch(
+            r"monthly@(\d{1,2})(?::([0-5]\d))?\s*(am|pm)?",
+            text, re.IGNORECASE)
+        if monthly:
+            clock = _clock(monthly.group(1), monthly.group(2),
+                           monthly.group(3).lower()
+                           if monthly.group(3) else None)
+            if clock is not None:
+                return (f"monthly 1st {clock[0]:02d}:"
+                        f"{clock[1]:02d}")
+        listed = re.fullmatch(
+            r"([a-z]+(?:\s*,\s*[a-z]+)+)@(\d{1,2})"
+            r"(?::([0-5]\d))?\s*(am|pm)?", text, re.IGNORECASE)
+        if listed:
+            words = [w.strip().lower()
+                     for w in listed.group(1).split(",")]
+            clock = _clock(listed.group(2), listed.group(3),
+                           listed.group(4).lower()
+                           if listed.group(4) else None)
+            if clock is not None and all(
+                    w in _WEEKDAY_WORDS for w in words):
+                names = ("Monday", "Tuesday", "Wednesday",
+                         "Thursday", "Friday", "Saturday",
+                         "Sunday")
+                days = ", ".join(
+                    names[_WEEKDAY_WORDS[w]] for w in words)
+                return (f"every {days} at {clock[0]:02d}:"
+                        f"{clock[1]:02d}")
         # RAQ-E: "@" triggers in plain spelling ("daily@9",
         # "daily@9am", "weekday@09:00", "monday@09:00") refused
         # while "daily@09:00" worked — same stated schedule.
@@ -250,6 +289,13 @@ def canonical_automation_action(action: Any) -> Any:
             "make a briefing": "briefing",
             "make briefing": "briefing",
             "make a backup": "backup", "make backup": "backup",
+            # RAQ judge: plain verb spellings of the same
+            # choices.
+            "send me a briefing": "briefing",
+            "backup my data": "backup", "back up": "backup",
+            "ask the agent": "agent", "ask agent": "agent",
+            "chat message": "chat",
+            "dependency check": "dependency-brief",
             "check dependencies": "dependency-brief",
             "dependency brief": "dependency-brief",
             "dependencies brief": "dependency-brief",

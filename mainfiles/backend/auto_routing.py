@@ -144,7 +144,27 @@ LOCAL_PROVIDERS = frozenset({
     "openvino-local", "coreml-local", "tflite-local",
     "ncnn-local", "mnn-local", "sherpa-local",
     "deepspeech-local", "nemo-local", "espnet-local",
-    "fairseq-local"})
+    "fairseq-local",
+    # RAQ judge: the same local engines/models/media/ocr
+    # tools in their -local spellings are known-free too.
+    "mlx-lm-local", "oobabooga-local",
+    "text-generation-webui-local", "lm-studio-local",
+    "msty-local", "anythingllm-local", "privategpt-local",
+    "ramalama-local", "whisper-cpp-local",
+    "faster-whisper-local", "parakeet-local",
+    "moonshine-local", "kokoro-local", "styletts-local",
+    "f5-tts-local", "sd3-local", "wan-local", "hunyuan-local",
+    "ltx-local", "mochi-local", "cogvideo-local",
+    "rembg-local", "paddleocr-local", "easyocr-local",
+    "tesseract-local", "surya-local", "marker-local",
+    "docling-local", "markitdown-local", "qwen3-local",
+    "gemma3-local", "phi4-local", "deepseek-r1-local",
+    "mistral-small-local", "command-r-local", "granite-local",
+    "falcon-local", "yi-local", "internlm-local",
+    "baichuan-local", "chatglm-local", "solar-local",
+    "zephyr-local", "openchat-local", "dolphin-local",
+    "hermes-local", "wizardlm-local", "vicuna-local",
+    "alpaca-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1105,7 +1125,12 @@ def _needs_from_request(
                                          # image input too.
                                          "picture", "camera",
                                          "screen", "webcam",
-                                         "graph")
+                                         "graph",
+                                         # RAQ judge: drawing/
+                                         # sketch/map parts
+                                         # need image input.
+                                         "drawing", "sketch",
+                                         "map")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)
@@ -1127,7 +1152,12 @@ def _needs_from_request(
                                          "microphone",
                                          # RAQ-A: call parts need
                                          # audio input too.
-                                         "call")
+                                         "call",
+                                         # RAQ judge: voice-
+                                         # note/audio-file
+                                         # parts likewise.
+                                         "voice-note",
+                                         "audio-file")
                    for p in parts):
                 needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
@@ -1155,7 +1185,12 @@ def _needs_from_request(
                                          # vision too.
                                          "screen-share",
                                          "livestream", "webinar",
-                                         "meeting")
+                                         "meeting",
+                                         # RAQ judge: video-
+                                         # file/webpage parts
+                                         # need vision too.
+                                         "video-file",
+                                         "webpage")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

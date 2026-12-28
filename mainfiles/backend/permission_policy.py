@@ -2292,7 +2292,27 @@ def is_secret_file_path(path: str) -> bool:
                  "mfa-codes.txt", "session-token.json",
                  "refresh-token.json", "database-url.txt",
                  "connection-string.txt", "pgp-key.asc",
-                 "gpg-key.asc") or \
+                 "gpg-key.asc",
+                 # RAQ judge: bank/fintech/cloud-token/
+                 # accounting/HR stores and key/code/card/
+                 # identity stores are credential material
+                 # by exact name; guides stay readable.
+                 "chase.json", "wells-fargo.json",
+                 "revolut.json", "cloudflare-token.json",
+                 "digitalocean-token.json", "linode-token.json",
+                 "vultr-api.json", "hetzner-token.json",
+                 "namecheap.json", "godaddy.json",
+                 "quickbooks.json", "xero.json", "adp.json",
+                 "gusto.json", "mercury-bank.json", "brex.json",
+                 "ramp.json", "payoneer.json", "venmo.json",
+                 "cash-app.json", "zerodha.json", "groww.json",
+                 "coindcx.json", "ssh-keys.json",
+                 "signing-keys.json", "csrf-token.json",
+                 "session-cookie.json", "otp-codes.txt",
+                 "card-number.json", "cvv.json",
+                 "swift-code.json", "routing-number.json",
+                 "account-number.json", "policy-number.json",
+                 "health-insurance.json", "wallet-seed.txt") or \
         (name.startswith("pulumi.") and
          name.endswith((".yaml", ".yml")) and
          name not in ("pulumi.yaml", "pulumi.yml")) or \

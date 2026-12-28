@@ -432,6 +432,19 @@ const TRACKER_HOST_SUFFIXES = [
   'everesttech.net', 'klaviyo.com', 'getdrip.com',
   'honeybadger.io', 'datadoghq-browser-agent.com',
   'sprig.com',
+  // RAQ judge: more well-known tracker/analytics/ad
+  // subresource hosts that still loaded.
+  'snowplow.io', 'simpleanalytics.com', 'pirsch.io',
+  'counter.dev', 'zgo.at', 'convert.com',
+  'dynamicyield.com', 'monetate.net', 'qubit.com',
+  'attentive.com', 'privy.com', 'justuno.com',
+  'wheelio.com', 'optinmonster.com', 'optnmstr.com',
+  'sumome.com', 'sumo.com', 'hellobar.com', 'bouncex.com',
+  'listrak.com', 'listrakbi.com', 'sailthru.com',
+  'bluecore.com', 'zaius.com', 'emarsys.net',
+  'selligent.com', 'pushwoosh.com', 'airship.com',
+  'urbanairship.com', 'netcore.co.in', 'kaleyra.com',
+  'msg91.com',
 ];
 function isTrackerHost(host) {
   const h = String(host || '').toLowerCase().replace(/\.$/, '');

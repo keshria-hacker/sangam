@@ -535,7 +535,12 @@ _BASH_DELETE_CORE = (
     r"|\bpkg\s+delete\b"
     # RAQ-A: neon/turso deletes and mkswap destroy like rm.
     r"|\bneonctl\s+branches\s+delete\b"
-    r"|\bturso\s+db\s+destroy\b|(?<![\w-])mkswap\b")
+    r"|\bturso\s+db\s+destroy\b|(?<![\w-])mkswap\b"
+    # RAQ judge: gpg singular delete-key, vault-item deletes,
+    # nvme format and badblocks write-test destroy like rm.
+    r"|\bgpg\s+--delete-key\b|\bbw\s+delete\b"
+    r"|\bop\s+item\s+delete\b|\bnvme\s+format\b"
+    r"|\bbadblocks\b[^;&|]*\s-w\b")
 _BASH_DELETE = re.compile(
     _BASH_DELETE_CORE + r"|(?<![\w-])(?:del|erase)\b",
     re.IGNORECASE)
@@ -755,7 +760,22 @@ _BASH_PUBLISH = re.compile(
     r"|\bfastlane\s+(?:deliver|supply|pilot)\b"
     r"|\beas\s+submit\b|\bsentry-cli\s+releases\b"
     r"|\bcelery\b[^;&|]*\scall\b|\brq\s+enqueue\b"
-    r"|(?<![\w-])chsh\b",
+    r"|(?<![\w-])chsh\b"
+    # RAQ judge: redis set, buildah push, gpg import, pass
+    # insert, MQTT publish, database restores, archive
+    # extract, gzip/gunzip replace, chmod/ln/mv/cp/mkdir/
+    # touch/fallocate writes and swapon publish/write/run
+    # like the forms above.
+    r"|\bredis-cli\s+(?:set|del|publish)\b"
+    r"|\bbuildah\s+push\b|\bgpg\s+--import\b"
+    r"|\bpass\s+insert\b|\bmosquitto_pub\b"
+    r"|(?<![\w-])(?:pg_restore|mongorestore)\b"
+    r"|\b(?:mysql|psql)\b[^;&|]*<"
+    r"|\btar\s+-[a-z]*x[a-z]*\b|\btar\s+--extract\b"
+    r"|\bunzip\s+(?!-l\b)\S|\b7z\s+x\b"
+    r"|\b(?:gzip|gunzip)\s+(?!-l\b)\S"
+    r"|(?<![\w-])(?:chmod|ln|mv|cp|mkdir|touch|fallocate|"
+    r"swapon)\s+\S",
     re.IGNORECASE)
 # A shell HTTP write is a send: data leaves the machine.
 _BASH_SEND = re.compile(
@@ -1039,7 +1059,22 @@ _CODE_DELETE = re.compile(
     r"|\.(?:upload_blob|delete_blob)\s*\("
     r"|\bjoblib\.dump\s*\(|\bsf\.write\s*\("
     r"|\bconfig\.write\s*\(|\bplistlib\.dump\s*\("
-    r"|\.write_html\s*\()",
+    r"|\.write_html\s*\("
+    # RAQ judge: Worker spawn, bare open-write, dill dump,
+    # cache/store writes, generic .click(), clipboard copy/
+    # read, geolocation/camera-mic capture and Notification
+    # permission/show run/write/read like write_text.
+    r"|\bnew\s+Worker\s*\("
+    r"|(?<![\w.])open\s*\([^)]*,\s*['\"][wax][btx+]*['\"]"
+    r"|\bdill\.dump\s*\(|\bcache\.put\s*\("
+    r"|\bstore\.(?:put|delete)\s*\("
+    r"|\b\w+\.click\s*\(\s*\)"
+    r"|\bdocument\.execCommand\s*\(\s*['\"]copy['\"]"
+    r"|\bclipboard\.readText\s*\("
+    r"|\bgeolocation\.getCurrentPosition\s*\("
+    r"|\bgetUserMedia\s*\("
+    r"|\bNotification\.(?:requestPermission)\s*\("
+    r"|\bnew\s+Notification\s*\()",
 
     re.IGNORECASE)
 # RAE-G: code that shells out (os.system/subprocess) is judged
@@ -1147,7 +1182,11 @@ _CODE_SEND = re.compile(
     # RAP judge: websocket send, twilio calls.create and
     # kafka produce send like messages.create.
     r"|\bwebsocket\.send\s*\(|\.calls\.create\s*\("
-    r"|\bkafka\w*\.produce\s*\(",
+    r"|\bkafka\w*\.produce\s*\("
+    # RAQ judge: xhr/ws bare sends and showNotification send
+    # like websocket.send.
+    r"|\b(?:xhr|ws)\.send\s*\("
+    r"|\.showNotification\s*\(",
     re.IGNORECASE)
 
 
@@ -2319,6 +2358,68 @@ def classify_tool_effect(tool_name: Any,
             {"levy", "account"} <= token_set or \
             {"auction", "property"} <= token_set:
         return PUBLISH
+    # RAQ judge: fresh two-token effects whose halves are
+    # ordinary alone — loan/notice/plea/confiscate/attendance/
+    # clock/offer/seat/meal/rental/package/driver/ad/
+    # nameserver/limit/transcript/degree/screen/waiting-room/
+    # location-microphone-notifications/chat/group/admin/poll/
+    # guest/item/sold/review/content/card/property/land/
+    # vehicle/challan/passport-visa/biometrics/appeal/
+    # complaint acts ask every time.
+    if token_set & {"clockin", "clockout"} or \
+            {"sanction", "loan"} <= token_set or \
+            {"serve", "notice"} <= token_set or \
+            {"plead", "guilty"} <= token_set or \
+            {"confiscate", "assets"} <= token_set or \
+            {"mark", "attendance"} <= token_set or \
+            token_set & {"clock"} and \
+            token_set & {"in", "out"} or \
+            {"issue", "offer", "letter"} <= token_set or \
+            {"select", "seat"} <= token_set or \
+            {"add", "meal"} <= token_set or \
+            {"extend", "rental"} <= token_set or \
+            token_set & {"ship", "return"} and \
+            "package" in token_set or \
+            {"assign", "driver"} <= token_set or \
+            {"run", "ad"} <= token_set or \
+            {"change", "nameserver"} <= token_set or \
+            {"set", "limit"} <= token_set or \
+            {"issue", "transcript"} <= token_set or \
+            {"verify", "degree"} <= token_set or \
+            {"present", "screen"} <= token_set or \
+            {"enable", "waiting", "room"} <= token_set or \
+            "allow" in token_set and token_set & {
+                "location", "microphone", "notifications"} or \
+            token_set & {"turn"} and \
+            "notifications" in token_set or \
+            token_set & {"enable", "disable"} and \
+            "location" in token_set or \
+            token_set & {"export", "backup", "restore"} and \
+            "chat" in token_set or \
+            {"add", "to", "group"} <= token_set or \
+            {"dismiss", "admin"} <= token_set or \
+            {"vote", "poll"} <= token_set or \
+            token_set & {"check"} and "guest" in token_set or \
+            {"list", "item"} <= token_set or \
+            {"mark", "sold"} <= token_set or \
+            {"rate", "seller"} <= token_set or \
+            token_set & {"leave", "edit"} and \
+            "review" in token_set or \
+            {"moderate", "content"} <= token_set or \
+            {"restore", "content"} <= token_set or \
+            {"warn", "user"} <= token_set or \
+            {"update", "card"} <= token_set or \
+            {"register", "property"} <= token_set or \
+            token_set & {"survey", "mutate"} and \
+            "land" in token_set or \
+            {"scrap", "vehicle"} <= token_set or \
+            {"contest", "challan"} <= token_set or \
+            "apply" in token_set and token_set & {
+                "passport", "visa"} or \
+            {"schedule", "biometrics"} <= token_set or \
+            {"appeal", "decision"} <= token_set or \
+            {"register", "complaint"} <= token_set:
+        return PUBLISH
     # RAG judge: a noun view (payment_history, refund_status,
     # order_history) only reads — it asked as spend while
     # list_payments stayed a read. A strong leading verb
@@ -2341,11 +2442,18 @@ def classify_tool_effect(tool_name: Any,
                                   "transfers", "offers",
                                   # RAK judge: refund_policy
                                   # reads like refund_status.
-                                  "policy"} \
+                                  "policy",
+                                  # RAQ judge: credit/attendance/
+                                  # payroll report reads like
+                                  # credit history (report_user
+                                  # still floors: report leads).
+                                  "report"} \
             and tokens[0] not in {"delete", "remove", "cancel",
                                   "clear", "make", "place",
                                   "confirm", "change", "set",
-                                  "update", "reset"}:
+                                  "update", "reset", "send",
+                                  "export", "share", "publish",
+                                  "submit"}:
         return None
     # RAF-A: run_script/run_command run code; a bare run_* name
     # (run_report) does not declare that by itself.
@@ -2426,7 +2534,17 @@ def classify_tool_effect(tool_name: Any,
         "vaccination", "child", "school", "degree",
         "examresults", "results", "applicant", "admission",
         "certificate", "translation", "buyer", "lien",
-        "wages"}
+        "wages",
+        # RAQ judge: the fresh joined objects.
+        "loan", "notice", "guilty", "assets", "offerletter",
+        "seat", "meal", "rental", "package", "driver", "ad",
+        "nameserver", "limit", "transcript", "degree",
+        "waitingroom", "location", "microphone",
+        "notifications", "chat", "togroup", "admin", "poll",
+        "guest", "sold", "seller", "review", "content", "card",
+        "property", "land", "vehicle", "challan", "biometrics",
+        "decision", "complaint", "lawsuit", "bail", "parole",
+        "car"}
     _joined_verbs = (
         (DELETE, ("delete", "remove", "destroy", "erase",
                   "wipe", "clear", "shred", "kick", "ban",
@@ -2489,7 +2607,14 @@ def classify_tool_effect(tool_name: Any,
                    "reject", "waitlist", "offer", "notarize",
                    "apostille", "certify", "break", "lien", "levy",
                    "auction", "garnish", "seize", "counter",
-                   "sublet", "delist", "list")),
+                   "sublet", "delist", "list",
+                   # RAQ judge: fresh joined verbs.
+                   "sanction", "serve", "plead", "confiscate",
+                   "select", "ship", "present", "dismiss",
+                   "vote", "rate", "warn", "survey", "mutate",
+                   "scrap", "contest", "appeal", "edit",
+                   "moderate", "post", "checkin", "checkout",
+                   "turnon", "turnoff", "mark")),
         (SEND, ("send", "export", "import", "forward",
                  # RAN-A: backup joined verb.
                  "backup")),
