@@ -1,6 +1,36 @@
 # Sangam — current state (single source of truth)
 
-Updated 2026-12-28 (Round AK seam complete, local only, no
+Updated 2026-12-28 (Round AL seam complete, local only, no
+file/push/merge: lanes C-F + independent judge merged
+serially; lanes A/B BLOCKED by system folder flag on
+sangam-ral-a/ral-b (A reproduced 9 defect groups in staged
+tests/test_ral_a.py, unfixed), sangam-rai-d/raj-c untouched
+-- C exact-address approval preview, credential code/key
+twins, robots/batch canonical, fix-verify spellings, paired
+attestation, tracker hosts; D diagram names/PNG guard,
+research export reuse, source-export guard, reader Copy,
+attach guard; E repeated keys refuse, unread total exact,
+offset paging reaches tail, window paging, wrong-shape
+caps/import/check; F coarse 44px fields, disabled-opacity
+AA, settings plain words, popover/canvas CSS deferred;
+judge 10 fresh breaks fixed failing-first (wrapped/bare/
+nested approval destinations, confirm/reset/giftcard
+hiding, robots delay spellings, fix-verify trailing
+spellings, paired offline-score/skill-gate, tracker hosts,
+subtitle stale words, settings synonyms, disabled AA),
+reads ordinary. Seam evidence final tree: RAL C-F+judge+
+docs-drift 37 passed isolated, browser release exact CI
+EXIT 0 562 PASS (first run analytics chat-stream timeout
+flake, rerun green; fixtures copied from RAK seam), PoC
+changed-files PASS no new HIGH (53 files, 0 baseline),
+secret grep 0, first-load 423,902/455,000 B gz (31,098
+headroom, budget unchanged). Residuals: ral-a/ral-b +
+rai-d/raj-c blocked pending owner yes; dynamic-name
+judging name-based with per-call approval, shell/code
+unconfined under Always stated in UI, Windows
+GUI/controller, live provider/mailbox/media/mic, real
+phone/screen-reader, owner laptop, CI green post-push;
+gate not passed, not perfect. Previously 2026-12-28 (Round AK seam complete, local only, no
 file/push/merge: lanes A-F + independent judge merged
 serially; sangam-rai-d/raj-c untouched, rak/c not flagged --
 A fresh health/legal/cluster verbs, shell/code spellings,

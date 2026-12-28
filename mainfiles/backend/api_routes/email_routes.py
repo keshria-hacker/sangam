@@ -440,9 +440,12 @@ async def list_email_folders(request: Request,
             stmt.group_by(EmailMessageRow.folder))).all():
         folders[folder] = {"folder": folder, "count": count,
                            "unread": unread}
-    return {"folders": sorted(folders.values(),
-                              key=lambda f: (f["folder"] != "INBOX",
-                                             f["folder"]))}
+    ordered = sorted(folders.values(),
+                     key=lambda f: (f["folder"] != "INBOX",
+                                    f["folder"]))
+    # RAL-E: state the exact total like the neighbour lists.
+    return {"folders": ordered, "total": len(ordered),
+            "has_more": False}
 
 
 @router.get("/email/messages")
@@ -550,10 +553,14 @@ async def list_email_messages(  # noqa: PLR0913, PLR0917 — query filters
         defer(EmailMessageRow.headers_json),
     ).order_by(
         EmailMessageRow.date_at.desc().nullslast(),
-        EmailMessageRow.created_at.desc()).limit(limit).offset(offset))
+        EmailMessageRow.created_at.desc(),
+        # RAL-E: id breaks ties so pages never repeat/skip.
+        EmailMessageRow.id.desc()).limit(limit).offset(offset))
     ).scalars().all()
     return {"messages": [message_out(m) for m in rows],
-            "total": total or 0, "limit": limit, "offset": offset}
+            "total": total or 0,
+            "has_more": offset + len(rows) < (total or 0),
+            "limit": limit, "offset": offset}
 
 
 @router.get("/email/messages/{message_id}")
@@ -862,6 +869,16 @@ async def create_email_draft(request: Request,
         "and try again, so nothing was changed.")
 
     payload = await json_body(request)
+    # RAL-E: edit-only attachment details were silently ignored
+    # on create, so a removal/append was believed done.
+    if "attachments_mode" in payload \
+            or "remove_attachment_indexes" in payload:
+        raise HTTPException(
+            status_code=422,
+            detail="Those attachment details are for editing "
+                   "a saved draft — this new draft was not "
+                   "saved and nothing was sent. Save the "
+                   "draft first, then edit its attachments.")
     account_id = payload.get("account_id")
     if account_id is not None and not isinstance(account_id, str):
         raise HTTPException(status_code=422,

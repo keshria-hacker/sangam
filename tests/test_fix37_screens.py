@@ -83,8 +83,8 @@ def test_reset_not_invisible_tab_stop():
 def test_disabled_button_readability():
     css = _read("css/style.css")
     assert ".btn-secondary:disabled{opacity:.75;" in css
-    assert ".btn-primary:disabled{opacity:.8;" in css
-    assert ".btn-danger:disabled{opacity:.8;" in css
+    assert ".btn-primary:disabled{opacity:.85;" in css
+    assert ".btn-danger:disabled{opacity:.85;" in css
     assert ".btn-secondary:disabled{opacity:.55;" not in css
 
 

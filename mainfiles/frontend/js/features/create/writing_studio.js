@@ -273,12 +273,35 @@ export async function renderWritingStudio(bodyEl) {
         `${a.flags?.length ? ` — ${escapeHtml(a.flags.join(', '))}` : ''}` +
         `<p class="settings-hint">${escapeHtml(a.preview || '')}</p></div>`).join('');
       const quit = data.quit_risk_passages || [];
+      const stale = $('[data-ws-reader-input]').value !== text
+        || $('[data-ws-reader-audience]').value !== audience;
       out.innerHTML = `<p class="settings-hint">Skim view: ${escapeHtml(data.skim?.title || '(no title)')} · ` +
         `${data.skim?.word_count ?? 0} words` +
         `${quit.length ? ` · quit-risk passages: ${quit.join(', ')}` : ' · no quit-risk passages'}` +
         `</p>${rows}<p class="settings-hint">${escapeHtml(data.note || '')}</p>`
-        + ($('[data-ws-reader-input]').value !== text
-          || $('[data-ws-reader-audience]').value !== audience ? STALE_NOTE : '');
+        + (stale ? STALE_NOTE : '')
+        // RAL-D: every other result here offers Copy; the
+        // reader report had to be selected by hand, passage
+        // by passage. Copy the whole shown report.
+        + `<div class="writing-actions">
+          <button class="btn-secondary btn-sm" type="button" data-ws-reader-copy>Copy reader report</button>
+        </div>`;
+      out.querySelector('[data-ws-reader-copy]')
+        .addEventListener('click', (ev) => {
+          const lines = [
+            `Reader pass${audience.trim() ? ` for ${audience.trim()}` : ''}`,
+            `Skim view: ${data.skim?.title || '(no title)'} · ${data.skim?.word_count ?? 0} words`,
+            quit.length ? `Quit-risk passages: ${quit.join(', ')}`
+              : 'No quit-risk passages',
+            ...(data.attention || []).map((a) =>
+              `Passage ${a.passage} (${a.words} words)`
+              + `${a.flags?.length ? ` — ${a.flags.join(', ')}` : ''}`
+              + `\n${a.preview || ''}`),
+            data.note || '',
+            ...(stale ? ['That result is for the earlier words — your newer edits were not included.'] : []),
+          ].filter(Boolean);
+          copyText(lines.join('\n\n'), ev.currentTarget);
+        });
     } catch (err) { showError(out, err); }
     finally { readerBusy = false; btn.disabled = false; if (document.activeElement === document.body) btn.focus(); }
   });

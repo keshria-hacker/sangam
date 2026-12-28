@@ -462,6 +462,22 @@ def validate_check_config(config: Any) -> str | None:
     if kind not in CHECK_KINDS:
         return ("Choose what to watch: a web page, a file, "
                 "or something inside Sangam.")
+    # RAL-E: a detail belonging to another kind (a file path
+    # on a web check, a source on a file check) was kept but
+    # never read, so the person believed it watched that too.
+    _by_kind = {"url": {"url"}, "file": {"path"},
+                "internal": {"source"}}
+    if set(check) & ({"url", "path", "source"} - _by_kind[kind]):
+        return ("This check could not be read. Open the "
+                "automation and save the check again, so "
+                "nothing was saved.")
+    # RAL-E: a threshold beside a plain changed-check was
+    # kept but never compared against.
+    if check.get("compare", "changed") == "changed" \
+            and check.get("threshold") is not None:
+        return ("This check could not be read. Open the "
+                "automation and save the check again, so "
+                "nothing was saved.")
     if kind == "url":
         # RAD-E: a list path/url was stringified ("['notes.txt']")
         # and saved, to fail on schedule instead of at save time.

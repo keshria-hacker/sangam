@@ -370,5 +370,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     source_gz = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                     for p in files)
-    assert source_gz == 424_615, source_gz  # RAK judge re-pin (budget 455,000, headroom 30,385 B)
+    assert source_gz == 423_902, source_gz  # RAL-F re-pin (budget 455,000, headroom 31,128 B)
     assert source_gz <= 455_000

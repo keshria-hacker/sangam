@@ -653,6 +653,45 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(:\d+)?(/\S*)?",
             text))
 
+    def _exact_address(value: str) -> bool:
+        # RAL-C: the whole value IS one address (no prose
+        # around it), whatever key carries it — an exact
+        # address under action/form_action/api_base/feed/
+        # peer/gateway/beacon (or any unlisted spelling)
+        # hid behind a long sibling because only enumerated
+        # key names counted. Prose mentioning an address
+        # stays ordinary text.
+        text = value.strip()
+        # RAL judge: backtick/brace wrapping is a spelling,
+        # like the quote/bracket wraps RAL-C unwrapped.
+        if len(text) > 2 and text[0] in "`{" \
+                and text[-1] in "`}":
+            text = text[1:-1].strip()
+        if not text or re.search(r"\s", text):
+            return False
+        if re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://\S+", text) \
+                or text.startswith("//") \
+                or text.lower().startswith(("www.", "mailto:")):
+            return True
+        # RAL judge: a bare email address is a destination
+        # too (someone@evil.example hid behind a long
+        # sibling), as is a bare bracketed IPv6 host.
+        if re.fullmatch(
+                r"[^@\s]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", text) \
+                or re.fullmatch(r"\[[0-9A-Fa-f:]+\](:\d+)?(/\S*)?",
+                                text):
+            return True
+        # A bare dotted word under an unlisted key is as
+        # often a filename/model/version (app.py, gpt-4.1,
+        # 1.2.3) as a host — it needs a port or path to
+        # read as an address here. Named destination keys
+        # keep the bare-host rule above. RAL judge: a query
+        # or fragment alone (evil.example?x=1) is that same
+        # extra-data signal.
+        return bool(re.fullmatch(
+            r"(localhost|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+)"
+            r"(:\d+(/\S*)?|/\S+|[?#]\S+)", text))
+
     def _note(value: str) -> None:
         # RAK-C: one string carrying several addresses
         # ("https://a.example https://b.example") counted as
@@ -679,7 +718,33 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # the 50-item walk cap, and anything the bounded walk
         # could not reach is announced, never silently dropped.
         if depth > 6:
-            if node:
+            # RAL judge: an exact address nested deeper than
+            # the walk hid silently (no destination line at
+            # all). Keep scanning the subtree iteratively for
+            # exact addresses / named destinations, bounded
+            # by node count; past the budget, say so.
+            stack = [node]
+            budget = 5000
+            while stack and budget > 0:
+                budget -= 1
+                item = stack.pop()
+                if isinstance(item, dict):
+                    for key, value in list(item.items())[:50]:
+                        if isinstance(value, str) and value.strip() \
+                                and (_is_destination_key(
+                                    _norm_preview_key(key))
+                                    or _exact_address(value)):
+                            _note(value)
+                        elif isinstance(value, (dict, list, tuple)):
+                            stack.append(value)
+                elif isinstance(item, (list, tuple)):
+                    for entry in item[:1000]:
+                        if isinstance(entry, str) \
+                                and _exact_address(entry):
+                            _note(entry)
+                        elif isinstance(entry, (dict, list, tuple)):
+                            stack.append(entry)
+            if stack:
                 truncated[0] = True
             return
         if isinstance(node, dict):
@@ -692,6 +757,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 if _is_destination_key(name) \
                         or name in _DESTINATION_LIST_KEYS:
                     _collect({key: value}, depth)
+                elif isinstance(value, str) \
+                        and _exact_address(value):
+                    _note(value)
                 elif isinstance(value, (dict, list, tuple)) and value:
                     truncated[0] = True
             if len(items) > 1000:
@@ -726,12 +794,20 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                 _collect(item, depth + 1)
                     else:
                         _collect(value, depth + 1)
+                elif isinstance(value, str) \
+                        and _exact_address(value):
+                    # RAL-C: exact address, unlisted key.
+                    _note(value)
                 else:
                     _collect(value, depth + 1)
         elif isinstance(node, (list, tuple)):
             for index, item in enumerate(node):
                 if index < 50:
-                    _collect(item, depth + 1)
+                    if isinstance(item, str) \
+                            and _exact_address(item):
+                        _note(item)
+                    else:
+                        _collect(item, depth + 1)
                 elif index < 1000:
                     # Past the walk cap: still count a plainly
                     # named destination so the total is true.
@@ -769,6 +845,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 # "(no site named)".
                 cleaned = re.sub(r"[\t\r\n]", "", url.strip()) \
                     .replace("\\", "/")
+                # RAL-C: a wrapped address (<https://...>,
+                # [text](https://...), quoted/parenthesised)
+                # read "(address unreadable)" — unwrap to the
+                # address it names.
+                markdown = re.fullmatch(
+                    r"\[[^\]]*\]\((\S+)\)", cleaned)
+                if markdown:
+                    cleaned = markdown.group(1)
+                if cleaned[:1] in "<\"'(`{":
+                    cleaned = cleaned.strip("<>\"'()`{}")
                 parsed = urlparse(cleaned)
                 if not parsed.hostname and parsed.scheme in (
                         "http", "https", "ws", "wss", "ftp") \
@@ -777,8 +863,9 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                         f"{parsed.scheme}://"
                         + parsed.path.lstrip("/"))
                 if not parsed.hostname and re.fullmatch(
-                        r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*"
-                        r"(:\d+)?(/\S*)?", cleaned):
+                        r"(\[[0-9A-Fa-f:]+\]|"
+                        r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)"
+                        r"(:\d+)?([/?#]\S*)?", cleaned):
                     # RAH-C: a bare host spelling (example.com)
                     # parses as a path; judge the host it names.
                     # (data:/file: spellings keep their scheme.)
@@ -856,6 +943,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     # address they were approving.
                     host = (f"{scheme}://{shown_host}"
                             if scheme else shown_host)
+                elif "@" in cleaned and (
+                        scheme == "mailto" or not scheme):
+                    # RAL judge: mailto:someone@evil.example
+                    # (and the bare spelling) named no site —
+                    # the domain is the destination judged.
+                    domain = cleaned.rsplit("@", 1)[-1] \
+                        .split("/")[0].split("?")[0].lower() \
+                        .rstrip(".")
+                    host = (f"mailto:{domain}" if scheme
+                            else domain)
                 elif scheme == "file" and parsed.path:
                     # RAK-C: file:///etc/passwd read "(no site
                     # named)" — it is a local file, and the

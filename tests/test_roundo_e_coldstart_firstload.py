@@ -155,7 +155,7 @@ def test_tab_css_deferred_with_cascade_preserved():
         surfaces.index(".image-avail-row{min-height:2.4rem")
     assert ".ca-file-preview,.ca-map-out{background:transparent;" \
         in surfaces
-    assert ".lib-skill-md{background:transparent;" in style
+    assert ".lib-skill-md{background:transparent;" in surfaces  # RAL-F: stale pin, deferred earlier
 
 
 def test_first_load_real_headroom():
@@ -165,7 +165,7 @@ def test_first_load_real_headroom():
     # pre-paint (+eager) offset by dropping teams/learn boot
     # imports and deferring print/analytics CSS — 454,374 merged.
     # Budget unchanged.
-    assert total == 424_615, total
+    assert total == 423_902, total
     assert 455_000 - total >= 600  # 626 B headroom, budget unchanged
 
 

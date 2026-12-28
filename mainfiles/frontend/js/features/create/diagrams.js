@@ -423,6 +423,14 @@ export async function renderDiagramsSection(bodyEl) {
     appendLine(line);
   });
   const nameInput = bodyEl.querySelector('[data-diag-name]');
+  // RAL-D: every export downloaded as diagram.png/.svg/.mmd
+  // even with a name typed beside the buttons, so two diagrams
+  // landed as the same file. Carry the person's own name (own
+  // letters kept, like the poster download), else "diagram".
+  const diagramFileBase = () => (bodyEl
+    .querySelector('[data-diag-name]')?.value || '')
+    .trim().replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
+    .replace(/^-+|-+$/g, '').slice(0, 80) || 'diagram';
   const savedSel = bodyEl.querySelector('[data-diag-saved]');
   const savedSearch = bodyEl.querySelector('[data-diag-saved-search]');
   const savedMore = bodyEl.querySelector('[data-diag-saved-more]');
@@ -789,6 +797,8 @@ export async function renderDiagramsSection(bodyEl) {
 
   async function exportStandalone(kind) {
     if (opBusy) return;
+    const exportedSource = editor.value;
+    const exportedName = `${diagramFileBase()}.${kind}`;
     setOpBusy(true);
     try {
       const ir = await currentIr();
@@ -798,9 +808,12 @@ export async function renderDiagramsSection(bodyEl) {
       if (blob.size === 0) {
         throw new Error('The export came back empty, so nothing was downloaded. Try again.');
       }
-      download(kind === 'png' ? 'diagram.png' : 'diagram.svg', blob);
+      download(exportedName, blob);
       showToast({ type: 'success',
-        title: `Standalone ${kind.toUpperCase()} downloaded` });
+        title: `Downloaded ${exportedName}`,
+        message: editor.value !== exportedSource
+          ? 'It holds the earlier diagram — you typed more while it exported.'
+          : undefined });
     } catch (err) {
       showToast({ type: 'error', title: `Standalone ${kind.toUpperCase()} export failed`, message: err?.message || String(err) });
     } finally { setOpBusy(false); }
@@ -923,7 +936,7 @@ export async function renderDiagramsSection(bodyEl) {
 
   bodyEl.querySelector('[data-diag-export-source]').addEventListener('click', () => {
     if (!editor.value.trim()) { showToast({ type: 'info', title: 'Enter a diagram first' }); markInvalid(editor); return; }
-    download('diagram.mmd', new Blob([editor.value], { type: 'text/plain;charset=utf-8' }));
+    download(`${diagramFileBase()}.mmd`, new Blob([editor.value], { type: 'text/plain;charset=utf-8' }));
     // Downloading is not saving: the draft state stays truthful.
     showToast({ type: 'success', title: 'Diagram source downloaded',
       message: savedSource === editor.value
@@ -944,7 +957,11 @@ export async function renderDiagramsSection(bodyEl) {
     if (!lastSvg) { showToast({ type: 'info', title: 'Diagram not rendered yet' }); return; }
     if (!previewIsCurrent()) return;
     const text = new XMLSerializer().serializeToString(lastSvg);
-    download('diagram.svg', new Blob([text], { type: 'image/svg+xml' }));
+    const name = `${diagramFileBase()}.svg`;
+    download(name, new Blob([text], { type: 'image/svg+xml' }));
+    // RAL-D: client SVG/PNG downloaded in silence, unlike the
+    // source/standalone exports beside them.
+    showToast({ type: 'success', title: `Downloaded ${name}` });
   });
 
   // P3-10: standalone exports from the backend (IR model, tokens
@@ -953,10 +970,21 @@ export async function renderDiagramsSection(bodyEl) {
   bodyEl.querySelector('[data-diag-export-svg2]').addEventListener('click', () => void exportStandalone('svg'));
   bodyEl.querySelector('[data-diag-export-png2]').addEventListener('click', () => void exportStandalone('png'));
 
-  bodyEl.querySelector('[data-diag-export-png]').addEventListener('click', () => {
+  // RAL-D: the client PNG renders asynchronously with no
+  // guard, so a double-click downloaded it twice and words
+  // typed while it rendered were silently not in the file.
+  let pngExporting = false;
+  bodyEl.querySelector('[data-diag-export-png]').addEventListener('click', (event) => {
+    if (pngExporting) return;
     const lastSvg = currentSvg();
     if (!lastSvg) { showToast({ type: 'info', title: 'Diagram not rendered yet' }); return; }
     if (!previewIsCurrent()) return;
+    pngExporting = true;
+    const pngBtn = event.currentTarget;
+    pngBtn.disabled = true;
+    const exportedSource = editor.value;
+    const exportedName = `${diagramFileBase()}.png`;
+    const finishPng = () => { pngExporting = false; pngBtn.disabled = false; };
     const text = new XMLSerializer().serializeToString(lastSvg);
     const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml;charset=utf-8' }));
     const img = new Image();
@@ -978,7 +1006,9 @@ export async function renderDiagramsSection(bodyEl) {
       const ctx = canvas.getContext('2d');
       if (!ctx) {
         URL.revokeObjectURL(url);
-        showToast({ type: 'error', title: 'PNG export failed: canvas unavailable' });
+        finishPng();
+        showToast({ type: 'error', title: 'PNG export failed: canvas unavailable',
+          message: 'Nothing was downloaded. Try Export SVG instead.' });
         return;
       }
       // Opaque background: Mermaid SVGs are transparent, and a transparent
@@ -988,11 +1018,20 @@ export async function renderDiagramsSection(bodyEl) {
       ctx.drawImage(img, 0, 0, w, h);
       URL.revokeObjectURL(url);
       canvas.toBlob((blob) => {
-        if (blob) { download('diagram.png', blob); }
-        else { showToast({ type: 'error', title: 'PNG export failed: could not encode image' }); }
+        finishPng();
+        if (blob) {
+          download(exportedName, blob);
+          showToast({ type: 'success', title: `Downloaded ${exportedName}`,
+            message: editor.value !== exportedSource
+              ? 'It holds the earlier diagram — you typed more while it exported.'
+              : undefined });
+        } else {
+          showToast({ type: 'error', title: 'PNG export failed: could not encode image',
+            message: 'Nothing was downloaded. Try again.' });
+        }
       }, 'image/png');
     };
-    img.onerror = () => { URL.revokeObjectURL(url); showToast({ type: 'error', title: 'PNG export failed: could not load diagram image' }); };
+    img.onerror = () => { URL.revokeObjectURL(url); finishPng(); showToast({ type: 'error', title: 'PNG export failed: could not load diagram image', message: 'Nothing was downloaded. Try again.' }); };
     img.src = url;
   });
 

@@ -279,7 +279,7 @@ def test_first_load_within_budget():
     # Bfix-registry lane: clipboard inline style moved to a CSS class,
     # re-measured 454,502 (498 B headroom); budget unchanged.
     assert source_gz <= 455_000, source_gz
-    assert source_gz == 424_615, source_gz  # RAK judge re-pin (budget 455,000, headroom 30,385 B)
+    assert source_gz == 423_902, source_gz  # RAL-F re-pin (budget 455,000, headroom 31,128 B)
 
 
 def test_docs_record_riders():
