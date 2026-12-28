@@ -938,8 +938,16 @@ def _candidate_local_starts(ev: CalendarEvent, rule: dict, z: ZoneInfo,  # noqa:
 
 
 def expand_event(ev: CalendarEvent, window_start: datetime,
-                 window_end: datetime) -> list[dict]:
-    """Occurrences overlapping [window_start, window_end) (aware UTC)."""
+                 window_end: datetime,
+                 limit: int | None = MAX_OCCURRENCES_PER_QUERY,
+                 ) -> list[dict]:
+    """Occurrences overlapping [window_start, window_end) (aware UTC).
+
+    RAM-E: ``limit=None`` expands the whole window — the calendar
+    list states an exact total and pages it, so a silent cap made
+    the total lie and the tail unreachable. Internal callers that
+    only need a bounded look (reminder tick, skip check) keep the
+    default cap."""
     duration = ev.ends_at - ev.starts_at
     rule = _safe_recurrence(ev.recurrence_json)
     out: list[dict] = []
@@ -963,7 +971,7 @@ def expand_event(ev: CalendarEvent, window_start: datetime,
         if iso_utc(start) in exdates:
             continue
         out.append(_occurrence(ev, start, duration, recurring=True))
-        if len(out) >= MAX_OCCURRENCES_PER_QUERY:
+        if limit is not None and len(out) >= limit:
             break
     return out
 
@@ -1018,7 +1026,9 @@ def _occurrence(ev: CalendarEvent, start: datetime, duration: timedelta,
 
 
 async def list_occurrences(db, user_id: str, window_start: datetime,
-                           window_end: datetime) -> list[dict]:
+                           window_end: datetime,
+                           limit: int | None = MAX_OCCURRENCES_PER_QUERY,
+                           ) -> list[dict]:
     # P45-PERF: SQL prefilter, exact superset of expand_event's own
     # test. It used to load EVERY event the owner ever made (full
     # rows incl. descriptions) and expand each one — measured with
@@ -1043,9 +1053,13 @@ async def list_occurrences(db, user_id: str, window_start: datetime,
     )).scalars().all()
     occurrences: list[dict] = []
     for ev in rows:
-        occurrences.extend(expand_event(ev, window_start, window_end))
+        occurrences.extend(expand_event(
+            ev, window_start, window_end, limit=limit))
     occurrences.sort(key=lambda o: (o["occurrence_start"], o["title"]))
-    return occurrences[:MAX_OCCURRENCES_PER_QUERY]
+    # RAM-E: only a caller that asked for a bounded look is cut;
+    # limit=None (the calendar list/tool) is the whole window, so
+    # its total and paging stay exact.
+    return occurrences if limit is None else occurrences[:limit]
 
 
 # ---------------------------------------------------------------------------

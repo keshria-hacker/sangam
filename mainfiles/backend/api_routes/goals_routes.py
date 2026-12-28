@@ -20,7 +20,7 @@ importing this module from api.py (routes are not self-mounting).
 """
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException, Query
+from fastapi import Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import case, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -44,7 +44,23 @@ from ..goal_models import (
     task_list_out,
     task_out,
 )
-from .common import router
+from .common import refuse_duplicate_body_keys, refuse_unknown_query, router
+
+
+async def _goal_guards(request: Request, allowed_query: set) -> None:
+    """RAM-E: goals/tasks never got the neighbours' guards — an
+    unknown/repeated query key (?confirm=false on a delete, a
+    misspelt ?open= widening the task list) and a repeated JSON
+    key acted anyway. Refuse before any effect."""
+    refuse_unknown_query(
+        request, allowed_query,
+        "That detail is not understood — reload the page "
+        "and try again, so nothing was changed.")
+    await refuse_duplicate_body_keys(
+        request,
+        "That detail repeats, so it was not understood "
+        "— reload the page and try again, so nothing "
+        "was changed.")
 
 
 def _clean_title(value: str, label: str) -> str:
@@ -171,9 +187,11 @@ class GoalUpdateIn(BaseModel):
 
 @router.post("/goals", status_code=201)
 async def create_goal(
-    payload: GoalIn, db: AsyncSession = Depends(get_db),
+    request: Request, payload: GoalIn,
+    db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    await _goal_guards(request, set())
     if payload.parent_id is not None:
         await _get_goal(db, user.id, payload.parent_id)
     row = Goal(id=_new_goal_id(), user_id=user.id,
@@ -196,11 +214,16 @@ def _page(limit: int, offset: int) -> tuple[int, int]:
             status_code=422,
             detail="That page of the list does not exist. "
                    "Start from the beginning of the list.")
-    return max(1, min(limit, 200)), min(offset, 100_000_000)
+    if limit < 1:  # RAM-E: 0 silently became 1
+        raise HTTPException(
+            status_code=422,
+            detail="Show at least 1 at a time.")
+    return min(limit, 200), min(offset, 100_000_000)
 
 
 @router.get("/goals")
 async def list_goals(
+    request: Request,
     q: str = Query(default="", max_length=200),
     limit: int = 100, offset: int = 0,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
@@ -210,6 +233,7 @@ async def list_goals(
     # P19-EVERYDAY: limit/offset paging with an exact total (the list
     # was unbounded), and task counts come from one grouped query for
     # the page instead of one query per goal (weak-laptop friendly).
+    await _goal_guards(request, {"q", "limit", "offset"})
     limit, offset = _page(limit, offset)
     # FIX43-D: light columns (see goal_models.goal_list_columns);
     # the q search below still matches description in SQL.
@@ -246,9 +270,11 @@ async def list_goals(
 
 @router.get("/goals/{goal_id}")
 async def get_goal(
-    goal_id: str, db: AsyncSession = Depends(get_db),
+    request: Request, goal_id: str,
+    db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    await _goal_guards(request, set())
     tree = await goal_tree(db, user.id, goal_id)
     if tree is None:
         raise HTTPException(
@@ -260,9 +286,10 @@ async def get_goal(
 
 @router.patch("/goals/{goal_id}")
 async def update_goal(
-    goal_id: str, payload: GoalUpdateIn,
+    request: Request, goal_id: str, payload: GoalUpdateIn,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    await _goal_guards(request, set())
     row = await _get_goal(db, user.id, goal_id)
     if payload.title is not None:
         row.title = _clean_title(payload.title, "goal")
@@ -316,9 +343,10 @@ def _check_work_ref(payload_work_ref_type: str | None) -> None:
 
 @router.post("/goals/{goal_id}/tasks", status_code=201)
 async def create_task(
-    goal_id: str, payload: TaskIn,
+    request: Request, goal_id: str, payload: TaskIn,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    await _goal_guards(request, set())
     goal = await _get_goal(db, user.id, goal_id)
     _check_work_ref(payload.work_ref_type)
     if payload.parent_id is not None:
@@ -344,11 +372,12 @@ async def create_task(
 
 @router.get("/goals/{goal_id}/tasks")
 async def list_goal_tasks(
-    goal_id: str, limit: int = 100, offset: int = 0,
+    request: Request, goal_id: str, limit: int = 100, offset: int = 0,
     db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
     # P19-EVERYDAY: paged with an exact total, like every other list.
+    await _goal_guards(request, {"limit", "offset"})
     limit, offset = _page(limit, offset)
     goal = await _get_goal(db, user.id, goal_id)
     # FIX39-D: light columns (see goal_models.task_list_out).
@@ -368,6 +397,7 @@ async def list_goal_tasks(
 
 @router.get("/tasks")
 async def list_tasks(
+    request: Request,
     goal_id: str | None = None, project_id: str | None = None,
     open_only: bool = True, status: str | None = None,
     q: str = Query(default="", max_length=200),
@@ -381,6 +411,9 @@ async def list_tasks(
     # filter (the view filtered client-side over the whole list), and
     # limit/offset paging with an exact total. ``status`` composes
     # with ``open_only``: done + open-only is honestly empty.
+    await _goal_guards(request, {"goal_id", "project_id",
+                                 "open_only", "status", "q",
+                                 "limit", "offset"})
     limit, offset = _page(limit, offset)
     if status is not None:
         status = _clean_status(
@@ -412,17 +445,20 @@ async def list_tasks(
 
 @router.get("/tasks/{task_id}")
 async def get_task(
-    task_id: str, db: AsyncSession = Depends(get_db),
+    request: Request, task_id: str,
+    db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    await _goal_guards(request, set())
     return task_out(await _get_task(db, user.id, task_id))
 
 
 @router.patch("/tasks/{task_id}")
 async def update_task(
-    task_id: str, payload: TaskUpdateIn,
+    request: Request, task_id: str, payload: TaskUpdateIn,
     db: AsyncSession = Depends(get_db), user=Depends(get_current_user),
 ):
+    await _goal_guards(request, set())
     row = await _get_task(db, user.id, task_id)
     _check_work_ref(payload.work_ref_type)
     if payload.title is not None:
@@ -451,9 +487,11 @@ async def update_task(
 # the user may still want; deleting a task removes just that task.
 @router.delete("/goals/{goal_id}")
 async def delete_goal(
-    goal_id: str, db: AsyncSession = Depends(get_db),
+    request: Request, goal_id: str,
+    db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    await _goal_guards(request, set())
     row = await _get_goal(db, user.id, goal_id)
     tasks = (await db.execute(
         select(Task).where(Task.user_id == user.id,
@@ -495,9 +533,11 @@ async def delete_goal(
 
 @router.delete("/tasks/{task_id}")
 async def delete_task(
-    task_id: str, db: AsyncSession = Depends(get_db),
+    request: Request, task_id: str,
+    db: AsyncSession = Depends(get_db),
     user=Depends(get_current_user),
 ):
+    await _goal_guards(request, set())
     row = await _get_task(db, user.id, task_id)
     # FIX16: subtasks kept parent_id pointing at the deleted task,
     # so the FK refused the delete with a misleading generic 409

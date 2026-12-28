@@ -1,5 +1,19 @@
 # Sangam changelog
 
+- Round AM lane E (2026-12-28, local `ram/e` only; no
+  file/push/merge): life/email/calendar/automation — a
+  calendar window past 1,000 occurrences is no longer
+  silently cut (total/has_more/paging exact; search with
+  start/end dates refuses plainly instead of ignoring
+  them); habits and goals/tasks got the neighbours'
+  misspelt/repeated/unknown-key guards (a delete carrying
+  ?confirm=false no longer deletes; goals/tasks limit=0
+  refuses; habits list states its total); a new draft with
+  account_id "" saves account-less instead of a misleading
+  conflict, spaces/wrong-shape accounts refuse plainly.
+  Born-off, 9am-IST, undo-restores-off and never-auto-send
+  re-checked true. test_ram_e 4 failed-first then 5 passed;
+  neighbours 42 + 56 passed isolated.
 - Round AL seam (2026-12-28, local only; no file/push/merge):
   lanes C-F + independent judge merged serially; lanes A/B
   blocked by system folder flag (A's 9 reproduced defect
