@@ -459,6 +459,21 @@ async function loadProofLedger(message) {
           const blob = await response.blob();
           // P47-UI40: an empty bundle is not a successful download.
           if (blob.size === 0) throw new Error('empty audit bundle');
+          // RAY-D: a 200 error page saved as the proof bundle;
+          // JSON is genuine only for the JSON pick.
+          if (blob.type.startsWith('text/html')
+              || ((blob.type.startsWith('application/json')
+                || blob.type.startsWith('text/json'))
+                && format !== 'json')
+              || /\+json(;|$)/.test(blob.type)
+              || blob.type.startsWith('application/problem+json')
+              || blob.type.startsWith('application/problem+xml')
+              || blob.type.startsWith('application/xhtml+xml')
+              || blob.type.startsWith('application/xml')
+              || blob.type.startsWith('text/xml')
+              || /\+xml(;|$)/.test(blob.type)) {
+            throw new Error('error page audit bundle');
+          }
           const url = URL.createObjectURL(blob);
           const link = document.createElement('a');
           link.href = url;

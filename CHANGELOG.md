@@ -51,6 +51,20 @@
   blocked, batch canonical dedupe; backend only,
   first-load unchanged 419,884/455,000 B gz. Gate not
   passed, not perfect.
+- Round AY lane D (2026-12-28, local `ray/d`, base RAX
+  seam `fcdc41a42`; no file/push/merge): fresh variants
+  fixed failing-first (test_ray_d 7 failed-first then 7
+  passed; D neighbours 29 passed isolated) — unguarded
+  downloads/exports (calendar, everyday PDF/photo, email
+  attachment cross-type, proof bundle, project/package/
+  my-data/workflow-run JSON, diagram PNG, usage CSV,
+  voice audio) refuse 200 error pages and empty replies,
+  genuine types kept; kept-link seed/mnemonic/assertion/
+  webhook/authenticator/2fa/two-factor and device/user/
+  access/invite/activation-code parts stripped; diagram
+  Open second-confirm keeps newer words named. First-load
+  unchanged 419,884/455,000 B gz. Rejects in test
+  docstring. Gate not passed, not perfect.
 - Round AX seam complete (2026-12-28, local only):
   56 passed, browser 562 PASS, PoC PASS 74/2,
   secret 0, first-load 419,884/455,000. Target 5,100.

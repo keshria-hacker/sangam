@@ -969,6 +969,21 @@ export async function renderCalendarPage(bodyEl) {
       try {
         const res = await apiFetch('/calendar/export.ics');
         const blob = await res.blob();
+        // RAY-D: a 200 error page (ended sign-in behind a
+        // proxy) saved as the .ics itself; empty likewise.
+        if (blob.size === 0) throw new Error('The calendar export came back empty, so nothing was downloaded. Try again.');
+        if (blob.type.startsWith('text/html')
+            || blob.type.startsWith('application/json')
+            || blob.type.startsWith('text/json')
+            || /\+json(;|$)/.test(blob.type)
+            || blob.type.startsWith('application/problem+json')
+            || blob.type.startsWith('application/problem+xml')
+            || blob.type.startsWith('application/xhtml+xml')
+            || blob.type.startsWith('application/xml')
+            || blob.type.startsWith('text/xml')
+            || /\+xml(;|$)/.test(blob.type)) {
+          throw new Error('The calendar export came back as an error page, so nothing was downloaded. Sign in again, then retry.');
+        }
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob);
         a.download = 'sangam-calendar.ics';

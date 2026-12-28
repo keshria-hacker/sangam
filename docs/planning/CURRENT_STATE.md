@@ -106,6 +106,26 @@ bare-vs-empty stay distinct); backend only, first-load
 unchanged 419,884/455,000 B gz. Rejects in test docstring.
 Gate not passed, not perfect; Windows/live/phone/laptop
 owed.
+Updated 2026-12-28 (Round AY lane D, local `ray/d` on
+RAX seam `fcdc41a42`; no file/push/merge): fresh
+stale/downloads/guards/drafts/keys/exports beyond AX,
+failing-first (test_ray_d 7 failed-first then 7 passed;
+RAY+RAX+RAW+RAV D neighbours 29 passed isolated, scratch
+`/dev/shm/sangam-ray-d`) — the downloads/exports never
+guarded at all now refuse a 200 error page (and empty
+reply) in plain words: calendar .ics, everyday PDF/photo,
+email attachment (cross-type; genuine .html/.json/.xml/
+.svg kept), proof bundle (JSON genuine only for JSON),
+project/package/my-data/workflow-run JSON (genuine
+application/json kept), diagram PNG, usage CSV, voice
+audio (audio-only); kept-link draft stripping adds
+seed/mnemonic/assertion/webhook/authenticator/2fa/
+two-factor and device/user/access/invite/activation-code
+spellings (query, fragment, unparseable fallback; benign
+country_code/author kept); diagram Open's second confirm
+keeps words typed while deciding, named. All touched
+modules lazy: first-load unchanged 419,884/455,000 B gz.
+Rejects in test docstring. Gate not passed, not perfect.
 
 Updated 2026-12-28 (Round AX seam complete, local only:
 lanes A-F + judge merged; target file at 5,100).
