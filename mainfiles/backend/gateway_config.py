@@ -78,8 +78,12 @@ def clean_gateway_endpoint(endpoint: str) -> str:
     # same paste shape; the scheme check still runs below.
     # RAQ-B: "(addr)." / "[addr]," sentence wrapping.
     # RAS-B: wrapped-plus-sentence ('"addr".', "**addr**.").
-    ep = re.sub(r"([\"\'`*)\]}〉】»›])[.,;]+$", r"\1", ep)
+    ep = re.sub(r"([\"\'`*)\]}〉】»›\u201c\u2018])[.,;]+$",
+                r"\1", ep)
     if len(ep) >= 2 and (ep[0], ep[-1]) in (("(", ")"),
+                                            # RAT-B: low-9 whole label.
+                                            ("\u201e", "\u201c"),
+                                            ("\u201a", "\u2018"),
                                             ("‹", "›")):
         ep = ep[1:-1].strip()
     ep = re.sub(r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
@@ -158,7 +162,12 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 r"|local\s+server"  # RAS-B: server labels
                 # RAS judge: model/inference/llm labels.
                 r"|model\s+address|inference\s+server|llm\s+server"
-                r"|openai\s+base\s+url|use\s+this\s+address)"
+                r"|openai\s+base\s+url|use\s+this\s+address"
+                # RAT-B: local/ai/backend/provider/server-link
+                # labels; a real http(s) address must follow.
+                r"|local\s+(?:address|url)|ai\s+(?:server|address)"
+                r"|backend\s+(?:url|address)|provider\s+url"
+                r"|openai\s+(?:url|address)|server\s+link)"
                 r"\s*(?:is\s+|\s*(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*"
                 r"|\s*>\s*|\s+[-–—]\s*))"  # RAO judge: = label
                 r"(?=https?://)", "", ep, flags=re.IGNORECASE)
@@ -188,6 +197,8 @@ def clean_gateway_endpoint(endpoint: str) -> str:
                 ("\u201c", "\u201d"), ("\u2018", "\u2019"),
                 # RAQ judge: brace wrapping.
                 ("{", "}"),
+                # RAT-B: low-9 quote wrapping.
+                ("\u201e", "\u201c"), ("\u201a", "\u2018"),
                 # RAS judge: ~addr~ wrapping.
                 ("~", "~")):
             ep = ep[1:-1].strip()

@@ -95,7 +95,9 @@ def _is_within(target: Path, root: Path) -> bool:
         return False
 
 
-_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`"}
+_QUOTE_PAIRS = {'"': '"', "'": "'", "“": "”", "‘": "’", "`": "`",
+                # RAT-B: low-9 quote wrapping.
+                "\u201e": "\u201c", "\u201a": "\u2018"}
 
 
 def clean_folder_path_input(raw: Any) -> str:
@@ -160,6 +162,16 @@ def clean_folder_path_input(raw: Any) -> str:
                    r"|documents|home\s+folder|docs\s+folder"
                    r"|my\s+docs)"
                    r"\s*[:=：;|]?\s*(.+)›$",
+                   # RAT-B: "„Folder: /path“" likewise.
+                   r"^\u201e(?:folder(?:\s+path)?|path|directory"
+                   r"|dir|location|workspace|project\s+folder"
+                   r"|chosen\s+folder|folder\s+location"
+                   r"|documents|home\s+folder|docs\s+folder"
+                   r"|my\s+docs|project\s+path"
+                   r"|documents\s+folder|my\s+documents"
+                   r"|data\s+folder|local\s+folder"
+                   r"|directory\s+path)"
+                   r"\s*[:=：;|]?\s*(.+)\u201c$",
                    r"^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+"
                    r"(?:folder(?:\s+path)?|path|directory|dir"
                    r"|location|workspace|project\s+folder"
@@ -218,6 +230,10 @@ def clean_folder_path_input(raw: Any) -> str:
         r"|documents|home\s+folder|docs\s+folder|my\s+docs"
         # RAS judge: work/my/shared folder labels.
         r"|work\s+folder|my\s+folder|shared\s+folder"
+        # RAT-B: project/documents/data/local/directory labels;
+        # a full path must still follow.
+        r"|project\s+path|documents\s+folder|my\s+documents"
+        r"|data\s+folder|local\s+folder|directory\s+path"
         r"|folder\s+location)"
         # RAP-B: semicolon/arrow labels are the same shape.
         r"\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*"
@@ -247,7 +263,8 @@ def clean_folder_path_input(raw: Any) -> str:
     # bare trailing mark stays (legal in a folder name).
     # RAS-B: wrapped-plus-sentence ('"/path".', "**/path**.");
     # a bare trailing mark stays (legal in a folder name).
-    text = re.sub(r"([\"\'`*)\]}〉】»›])[.,;]+$", r"\1", text)
+    text = re.sub(r"([\"\'`*)\]}〉】»›\u201c\u2018])[.,;]+$",
+                  r"\1", text)
     for _round in range(6):
         before = text
         while len(text) >= 2 and \
@@ -283,7 +300,9 @@ def clean_folder_path_input(raw: Any) -> str:
                                      ("【", "】"), ("~~", "~~"),
                                      ("||", "||"), ("==", "=="),
                                      ("「", "」"), ("『", "』"),
-                                     ("〈", "〉"), ("‹", "›")):
+                                     ("〈", "〉"), ("‹", "›"),
+                                     ("\u201e", "\u201c"),
+                                     ("\u201a", "\u2018")):
                         if len(stripped) > len(op2) + len(cl2) \
                                 and stripped.startswith(op2) \
                                 and stripped.endswith(cl2):

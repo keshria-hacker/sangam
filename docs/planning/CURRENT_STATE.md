@@ -33,6 +33,30 @@ still 403 (pinned). RAR urlopen pin re-pinned to ask
 empire/havoc titles, imageCompression pinned ordinary).
 No frontend change, first-load unchanged. Gate not
 passed, not perfect; Windows/live/phone/laptop owed.
+Updated 2026-12-28 (Round AT lane B, local `rat/b`, base
+RAS seam `557d3361d`; no file/push/merge; formerly blocked
+ral-b/rar-b beginner scope integrated fresh, owner approved
+2026-12-28): low-9 quote wrapping + plain labels (screen/
+display name, registered as, forgotten/account/new-password
+code, api secret, paste your api key, local/ai/backend/
+provider/server-link gateway, project/documents/data folder,
+google-authenticator/auth-app/security-pin/temporary code,
+pairing/phone pin, link/mobile code) across login/forgot/
+reset/setup/provider/gateway/folder/one-time/pair surfaces
+with page mirrors, refusals still on cleaned values;
+singleton-workspace draft cap keeps newest (oldest scope
+evicted, protected scope never); settings eyesight/color
+blind/hinglish/male-female voice/listen/talk plain words;
+change/delete password boxes on shared Show/Hide+Caps Lock
+helper (RAQ-B pin re-pinned truthfully); server username
+refusal names 3-64 (raw min_length removed, clean-before-
+cap both ends). test_rat_b 7 failed-first then 7 passed;
+RAT-B + RAG-RAS B + RAS/RAR judge
+neighbours 82 passed isolated; Chromium desktop+390px PASS (settings
+search, folder mirror, 44px Show toggle, no overflow);
+first-load 421,262 -> 421,657/455,000 B gz (+395, 33,343
+headroom), AGENTS re-pinned. Gate not passed, not perfect;
+Windows/live-provider/phone/laptop proof still owed.
 
 Updated 2026-12-28 (Round AS seam complete, local only,
 no file/push/merge: lanes A-F + independent judge merged

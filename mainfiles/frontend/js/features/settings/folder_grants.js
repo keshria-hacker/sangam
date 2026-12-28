@@ -61,7 +61,8 @@ export const FOLDER_SAFETY_WORDS = [
  * before anything is shared, so cleaning never bypasses a
  * refusal (root/home/system/data/install stay refused).
  */
-const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`' };
+const QUOTE_PAIRS = { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`',
+  '„': '“', '‚': '‘' };  // RAT-B low-9 quotes mirror the server
 
 function looksLikeFullPath(text) {
   return ['/', '\\', '~', '%'].includes(text[0])
@@ -104,12 +105,15 @@ export function cleanFolderPathInput(raw) {
     // label lines mirror the server.
     /^\((?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location)\s*[:=：;|]?\s*(.+)\)$/is,
     /^‹(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs)\s*[:=：;|]?\s*(.+)›$/is,
+    // RAT-B: low-quote whole label + project/documents/data
+    // labels mirror the server; a full path must follow.
+    /^„(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path)\s*[:=：;|]?\s*(.+)“$/is,
     /^(?:[-*+•·→➜>▶⇒»›◦▪–—]|\d+[.)])\s+(?:folder(?:\s+path)?|path|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs)\s*(?:[:=：;|]\s*|\s*(?:->|=>|→|➜|⇒)\s*)(.+)$/is,
     /^open\s+(.+)$/is,
     /^(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*_PATH\s*=\s*(.+)$/s,
     /^cd\s+(\S+)\s+&&\s+.+$/is,
     /^cd\s+(.+)$/is,
-    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
+    /^(?:folder\s+path|path|folder|directory|dir|location|workspace|project\s+folder|chosen\s+folder|folder\s+location|documents|home\s+folder|docs\s+folder|my\s+docs|project\s+path|documents\s+folder|my\s+documents|data\s+folder|local\s+folder|directory\s+path)\s*(?:(?:->|=>|→|➜|⇒)\s*|[:=：;|]\s*|>\s*|[-–—]\s+)(.+)$/is,
   ]) {
     const match = path.match(shape);
     if (match) {
@@ -154,7 +158,7 @@ export function cleanFolderPathInput(raw) {
   };
   // RAQ-B: "(/path)." / "[/path]," sentence wrapping.
   // RAS-B: wrapped-plus-sentence mirrors the server.
-  path = path.replace(/(["'`*)\]}〉】»›])[.,;]+$/, '$1');
+  path = path.replace(/(["'`*)\]}〉】»›“‘])[.,;]+$/, '$1');  // RAT-B
   for (let round = 0; round < 6; round += 1) {
     const before = path;
     while (path.length >= 2 && QUOTE_PAIRS[path[0]] === path[path.length - 1]) {

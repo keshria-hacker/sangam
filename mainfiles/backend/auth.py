@@ -259,6 +259,9 @@ def _clean_reset_code(raw: str) -> str:
             # RAS-B: "recovery:"/"reset:"/"forgot password
             # code:" labels copied from a note too.
             r"|forgot[\s-]+password\s+code"
+            # RAT-B: forgotten/account/new-password code labels.
+            r"|forgotten\s+password\s+code"
+            r"|account\s+reset\s+code|new\s+password\s+code"
             r"|reset\s+password\s+code|recovery\s+token"
             r"|recovery|reset"
             # RAS judge: account-recovery/security-token/
@@ -288,6 +291,9 @@ def _clean_reset_code(raw: str) -> str:
                                ("==", "=="), ("「", "」"),
                                ("『", "』"), ("〈", "〉"),
                                ("\u2018", "\u2019"),
+                               # RAT-B: low-9 quote wrapping.
+                               ("\u201e", "\u201c"),
+                               ("\u201a", "\u2018"),
                                # RAS judge: ~code~ wrapping.
                                ("~", "~")):
             if text.startswith(opener) and text.endswith(closer) \
