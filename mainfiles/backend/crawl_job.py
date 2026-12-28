@@ -361,9 +361,15 @@ def _parse_robots_groups(
     # — was silently ignored.
     for raw_line in robots_txt.lstrip("\ufeff").splitlines():
         line = raw_line.split("#", 1)[0].strip().lstrip("\ufeff")
-        if not line or ":" not in line:
+        # RAN-C: "Crawl-delay=5" (equals spelling) dropped the
+        # stated pause like a missing colon did.
+        if not line or (":" not in line and "=" not in line):
             continue
-        key, _, value = line.partition(":")
+        if ":" in line and ("=" not in line
+                            or line.index(":") < line.index("=")):
+            key, _, value = line.partition(":")
+        else:
+            key, _, value = line.partition("=")
         # RAI-C: User_agent / "User agent" key spellings
         # dropped the whole group.
         key = re.sub(r"[\s_]+", "-", key.strip().lower())
@@ -407,9 +413,12 @@ def _parse_robots_groups(
             # RAK-C: "5s" and "2,5" are stated delays too —
             # dropping them read as no pause asked for.
             # RAL-C: ".5"/"5." are stated delays too.
+            # RAN-C: quoted ("'5'") and exponent ("1e1") delays
+            # are stated pauses too.
             match = re.match(
-                r"\+?(\d+(?:[.,]\d*)?|[.,]\d+)"
-                r"\s*(?:s|sec|secs|seconds)?;?$",
+                r"[\"']?\+?(\d+(?:[.,]\d*)?(?:e[+-]?\d+)?"
+                r"|[.,]\d+)"
+                r"\s*(?:s|sec|secs|seconds)?;?[\"']?$",
                 value.strip().lower())
             delay = (float(match.group(1).replace(",", "."))
                      if match else -1.0)

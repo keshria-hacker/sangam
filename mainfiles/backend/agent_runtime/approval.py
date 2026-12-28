@@ -664,14 +664,41 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         text = value.strip()
         # RAL judge: backtick/brace wrapping is a spelling,
         # like the quote/bracket wraps RAL-C unwrapped.
-        if len(text) > 2 and text[0] in "`{" \
-                and text[-1] in "`}":
+        # RAN-C: angle/quote/paren wraps under an unlisted key
+        # and **/__/~~ emphasis wraps hid the same way.
+        for wrap in ("**", "__", "~~"):
+            if len(text) > 2 * len(wrap) and text.startswith(wrap) \
+                    and text.endswith(wrap):
+                text = text[len(wrap):-len(wrap)].strip()
+        if len(text) > 2 and text[0] in "`{<\"'(" \
+                and text[-1] in "`}>\"')":
             text = text[1:-1].strip()
-        if not text or re.search(r"\s", text):
+        if not text:
             return False
+        # RAN-C: several exact addresses joined by space, tab,
+        # newline or pipe under an unlisted key hid every host
+        # (prose tokens are not exact addresses, so prose that
+        # merely mentions one stays ordinary).
+        # A data: value carries commas itself — judge it whole
+        # before any joined-address split.
+        if re.fullmatch(
+                r"(?i)(tel|sms|data|javascript|blob|view-source):\S+",
+                text):
+            return True
+        tokens = [t for t in re.split(r"[\s,;|]+", text) if t]
+        if len(tokens) > 1:
+            return all(_exact_address(t) for t in tokens)
         if re.fullmatch(r"[A-Za-z][A-Za-z0-9+.-]*://\S+", text) \
                 or text.startswith("//") \
                 or text.lower().startswith(("www.", "mailto:")):
+            return True
+        # RAN-C: scheme spellings without // (tel:/data:/sms:)
+        # and a bare IPv4 quad are exact destinations too; a
+        # three-part version (1.2.3) stays ordinary.
+        if re.fullmatch(
+                r"(?i)(tel|sms|data|javascript|blob|view-source):\S+",
+                text) or re.fullmatch(
+                r"\d{1,3}(\.\d{1,3}){3}(:\d+)?(/\S*)?", text):
             return True
         # RAL judge: a bare email address is a destination
         # too (someone@evil.example hid behind a long
@@ -697,7 +724,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         # ("https://a.example https://b.example") counted as
         # one and hid every host after the first.
         # RAK judge: semicolon-joined addresses likewise.
-        tokens = [t for t in re.split(r"[\s,;]+", value.strip()) if t]
+        tokens = [t for t in re.split(r"[\s,;|]+", value.strip()) if t]
         if len(tokens) > 1 and all(
                 _address_shaped(t) for t in tokens):
             for token in tokens:
@@ -748,6 +775,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                 truncated[0] = True
             return
         if isinstance(node, dict):
+            # RAN-C: an address used as a dict key hid behind a
+            # long sibling like any unlisted-key value.
+            for key in list(node)[:50]:
+                if isinstance(key, str) and _exact_address(key):
+                    _note(key)
             items = list(node.items())
             # RAI-C: past the 50-key walk cap, still scan for
             # plainly named destinations (bounded) — a url
@@ -800,7 +832,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     _note(value)
                 else:
                     _collect(value, depth + 1)
-        elif isinstance(node, (list, tuple)):
+        elif isinstance(node, (list, tuple, set, frozenset)):
             for index, item in enumerate(node):
                 if index < 50:
                     if isinstance(item, str) \
@@ -853,8 +885,20 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     r"\[[^\]]*\]\((\S+)\)", cleaned)
                 if markdown:
                     cleaned = markdown.group(1)
+                # RAN-C: **/__/~~ emphasis wraps read unreadable.
+                for wrap in ("**", "__", "~~"):
+                    if len(cleaned) > 2 * len(wrap) \
+                            and cleaned.startswith(wrap) \
+                            and cleaned.endswith(wrap):
+                        cleaned = cleaned[len(wrap):-len(wrap)]
                 if cleaned[:1] in "<\"'(`{":
                     cleaned = cleaned.strip("<>\"'()`{}")
+                # RAN-C: blob:/view-source: wrap a real address;
+                # name its inner host, not "(no site named)".
+                inner = re.match(
+                    r"(?i)(?:blob|view-source):(\S+://\S+)$", cleaned)
+                if inner:
+                    cleaned = inner.group(1)
                 parsed = urlparse(cleaned)
                 if not parsed.hostname and parsed.scheme in (
                         "http", "https", "ws", "wss", "ftp") \

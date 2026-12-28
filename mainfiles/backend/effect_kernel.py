@@ -2615,6 +2615,12 @@ _PAIRED_REFUSALS = (
         r"^/(eval-suites/[^/]+/score-offline|"
         r"eval-depth/skill-gate)$"),
      "record evaluation verdicts"),
+    # RAN-C: editing/deleting the suite itself rewrites/removes
+    # the attestation record the doors above protect; reading
+    # and creating stay ordinary.
+    (frozenset({"PATCH", "DELETE"}), re.compile(
+        r"^/eval-suites/[^/]+$"),
+     "edit or delete evaluation suites"),
 )
 
 
