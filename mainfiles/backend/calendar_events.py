@@ -493,6 +493,48 @@ def _natural_recurrence(raw: str) -> dict | None:
                          "month": "monthly",
                          "year": "yearly"}[other.group(1)],
                 "interval": 2}
+    # RAT-E: "every two weeks" (word number), "every 2nd
+    # week" (ordinal), "each monday" / "weekly on monday" /
+    # "every other monday" / "alternate mondays" refused
+    # while their plain twins worked ("twice a week" and
+    # "first monday of every month" stay refused — days /
+    # nth-weekday are not stated or not storable).
+    word_num = {"one": 1, "two": 2, "three": 3, "four": 4,
+                "five": 5, "six": 6, "seven": 7, "eight": 8,
+                "nine": 9, "ten": 10, "eleven": 11,
+                "twelve": 12}
+    freq_of = {"day": "daily", "days": "daily",
+               "week": "weekly", "weeks": "weekly",
+               "month": "monthly", "months": "monthly",
+               "year": "yearly", "years": "yearly"}
+    counted = re.fullmatch(
+        r"every (" + "|".join(word_num) + r") "
+        r"(day|days|week|weeks|month|months|year|years)", text)
+    if counted:
+        return {"freq": freq_of[counted.group(2)],
+                "interval": word_num[counted.group(1)]}
+    ordinal = re.fullmatch(
+        r"every (\d{1,3})(?:st|nd|rd|th) "
+        r"(day|days|week|weeks|month|months|year|years)", text)
+    if ordinal:
+        interval = int(ordinal.group(1))
+        if not 1 <= interval <= 366:
+            raise CalendarError(
+                "That repeat was not understood — it can repeat "
+                "every 1 to 366 days, weeks, months or years.")
+        return {"freq": freq_of[ordinal.group(2)],
+                "interval": interval}
+    alternate_day = re.fullmatch(
+        r"(?:every other|alternate) ([a-z]+?)s?", text)
+    if alternate_day and alternate_day.group(1) in _WEEKDAY_WORDS:
+        return {"freq": "weekly", "interval": 2,
+                "by_weekday": [
+                    _WEEKDAY_WORDS[alternate_day.group(1)]]}
+    each_day = re.fullmatch(
+        r"(?:each|weekly on) ([a-z]+?)s?", text)
+    if each_day and each_day.group(1) in _WEEKDAY_WORDS:
+        return {"freq": "weekly", "interval": 1,
+                "by_weekday": [_WEEKDAY_WORDS[each_day.group(1)]]}
     listed = re.fullmatch(
         r"(?:every |on )?([a-z]+(?:\s*(?:,|and|&)\s*[a-z]+)+)",
         text)
@@ -549,6 +591,13 @@ def _natural_recurrence(raw: str) -> dict | None:
         "every Monday, monthly or every 2 weeks.")
 
 
+def _day_name(value: str) -> str:
+    name = value.strip().lower().rstrip(".")
+    if name not in _WEEKDAY_WORDS and name.endswith("s"):
+        name = name[:-1]
+    return name
+
+
 def validate_recurrence(raw: Any, tz_name: str = "UTC",  # noqa: PLR0912 — one branch per rule field
                         *, _stored: bool = False) -> dict | None:
     if raw is None:
@@ -573,7 +622,15 @@ def validate_recurrence(raw: Any, tz_name: str = "UTC",  # noqa: PLR0912 — one
     # same choice as daily/weekly/monthly/yearly.
     freq = {"day": "daily", "week": "weekly",
             "month": "monthly", "year": "yearly",
-            "annually": "yearly"}.get(freq, freq)
+            "annually": "yearly",
+            # RAT-E: "every week" / "per day" are that freq
+            # ("fortnightly" stays refused here — it carries
+            # an interval beside any explicit one).
+            "every day": "daily", "every week": "weekly",
+            "every month": "monthly", "every year": "yearly",
+            "per day": "daily", "per week": "weekly",
+            "per month": "monthly", "per year": "yearly",
+            }.get(" ".join(freq.split()), freq)
     if freq not in FREQS:
         raise CalendarError("Choose how often it repeats: daily, weekly, monthly or yearly.")
     # FIX16: interval 0 was silently coerced to 1 (`or 1`) while
@@ -610,10 +667,12 @@ def validate_recurrence(raw: Any, tz_name: str = "UTC",  # noqa: PLR0912 — one
                 break
             if isinstance(d, int):
                 parsed_days.append(d)
-            elif isinstance(d, str) and d.strip().lower() \
-                    in _WEEKDAY_WORDS:
+            elif isinstance(d, str) and (
+                    # RAT-E: "mondays" / "mon." / "thurs." are
+                    # that day, like "monday" / "thu".
+                    _day_name(d) in _WEEKDAY_WORDS):
                 parsed_days.append(
-                    _WEEKDAY_WORDS[d.strip().lower()])
+                    _WEEKDAY_WORDS[_day_name(d)])
             elif isinstance(d, str) and d.strip().upper() \
                     in WEEKDAY_CODES:
                 parsed_days.append(

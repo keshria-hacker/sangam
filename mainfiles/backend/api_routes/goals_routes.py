@@ -77,7 +77,14 @@ def _clean_title(value: str, label: str) -> str:
 # "urgent", "completed") map to the stored vocabulary; junk
 # still refuses plainly naming the choices.
 _PRIORITY_WORDS = {"urgent": "high", "important": "high",
-                   "normal": "medium", "minor": "low"}
+                   "normal": "medium", "minor": "low",
+                   # RAT-E: plain priority spellings.
+                   "high priority": "high",
+                   "low priority": "low",
+                   "normal priority": "medium",
+                   "medium priority": "medium",
+                   "very important": "high",
+                   "top priority": "high"}
 # RAS-E: the refusal's own words ("being worked on",
 # "waiting to start", "being checked") and plain "doing" /
 # "not started" refused ("paused"/"waiting"/"open" name no
@@ -89,7 +96,12 @@ _GOAL_STATUS_WORDS = {"in progress": "active", "in_progress": "active",
                       "canceled": "cancelled",
                       "being worked on": "active",
                       "doing": "active",
-                      "not started": "planned"}
+                      "not started": "planned",
+                      # RAT-E: plain status spellings
+                      # ("blocked" names no goal state).
+                      "ongoing": "active", "underway": "active",
+                      "yet to start": "planned",
+                      "not yet started": "planned"}
 _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "in review": "in_review", "to do": "todo",
                       "completed": "done", "complete": "done",
@@ -97,7 +109,16 @@ _TASK_STATUS_WORDS = {"in progress": "in_progress",
                       "waiting to start": "backlog",
                       "being checked": "in_review",
                       "doing": "in_progress",
-                      "not started": "backlog"}
+                      "not started": "backlog",
+                      # RAT-E: plain status spellings
+                      # ("ready" names no one state).
+                      "started": "in_progress",
+                      "underway": "in_progress",
+                      "ongoing": "in_progress",
+                      "under review": "in_review",
+                      "awaiting review": "in_review",
+                      "yet to start": "backlog",
+                      "not yet started": "backlog"}
 
 
 # P51B113-F: choices in words, never an echo of the typed
@@ -127,7 +148,8 @@ def _clean_status(value: str, allowed, words, label: str) -> str:
 def _clean_priority(value: str | None) -> str:
     if value is None:
         return "medium"
-    priority = value.strip().lower()
+    priority = " ".join(
+        value.strip().lower().replace("-", " ").split())
     if not priority:
         # RAN-E: priority:"" silently reset a high priority to
         # medium on edit; an empty choice refuses plainly

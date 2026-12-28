@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- Round AT lane E (2026-12-28, local `rat/e`, base RAS
+  seam `557d3361d`; no file/push/merge; formerly blocked
+  rar-e life scope integrated fresh, owner approved):
+  fresh plain spellings fixed failing-first (test_rat_e 5
+  failed-first then 5 passed) — automation dot/seconds/
+  spaced-@/noon/each/time-first triggers, plain briefing/
+  chat/backup/dependency actions and schedule/inbox/tasks/
+  attention sections born off, IST exact, undo restores
+  OFF; calendar word-number/ordinal/each/alternate
+  repeats, every/per freq, plural/abbrev repeat days;
+  goal/task plain status/priority words; life money-out/
+  in, shopping-list, earnings kinds, Indian-rupees and
+  grouped/rupee amounts; email mailto:/parenthetical/
+  two-in-one recipients stored plainly, data-URI
+  attachments, charset types, never auto-sent. Misspelt/
+  unknown/repeated keys refuse, exact totals hold, honest
+  rejects in the test docstring; one stale RAQ-E pin
+  re-pinned. First-load unchanged (no frontend change).
+  Gate not passed, not perfect.
+
 - Round AS seam (2026-12-28, local only, no
   file/push/merge): lanes A-F + independent judge
   merged serially; evidence RAS A-F+judge+docs-drift

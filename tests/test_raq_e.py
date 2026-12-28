@@ -130,7 +130,9 @@ def test_automation_plain_phrases_at_triggers_sections_born_off(
             assert ist.weekday() < 5, (trigger, ist)
     # Ambiguous actions still refuse, nothing saved for them.
     before = client.get("/api/automations", headers=h).json()
-    for action in ("summary", "brief", "send briefing"):
+    # RAT-E re-pin: RAS judge made "send briefing" the
+    # briefing choice; summary/brief stay ambiguous.
+    for action in ("summary", "brief"):
         bad = client.post("/api/automations", headers=h, json={
             "name": "Nope", "trigger": "daily@09:00",
             "action": action, "config": {}})
