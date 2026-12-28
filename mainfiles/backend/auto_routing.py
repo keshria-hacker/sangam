@@ -236,7 +236,26 @@ LOCAL_PROVIDERS = frozenset({
     "ace-step", "musicgen", "paddleocr", "easyocr",
     "tesseract", "surya", "marker", "docling",
     "mineru", "rapidocr", "onnx-runtime", "ncnn",
-    "mnn", "tvm", "executorch", "litert", "mlx-vlm"})
+    "mnn", "tvm", "executorch", "litert", "mlx-vlm",
+    # RAX-A: training/audio/speech/OCR/doc/runtime local
+    # engines in their bare and -local provider ids are
+    # known-free too; framework/toolkit names (nemo/
+    # espnet/speechbrain/funasr/sensevoice), chatterbox
+    # (flagged voice cloning), bare tensorrt (RAV pin) and
+    # cloud twins stay unknown.
+    "llama-factory", "axolotl", "unsloth", "torchtune",
+    "lit-gpt", "demucs", "deepfilternet", "silero",
+    "matcha-tts", "zonos", "fish-speech", "cosyvoice",
+    "melo-tts", "sherpa-onnx", "dia", "orpheus",
+    "canary", "ocrmypdf", "kraken", "doctr", "trocr",
+    "donut", "layoutlm", "reforge", "fluxgym",
+    "simpletuner", "ggml", "qnn", "xnnpack",
+    "onednn", "whisperx-local", "demucs-local",
+    "silero-local", "ocrmypdf-local", "doctr-local",
+    "trocr-local", "ggml-local", "qnn-local",
+    "xnnpack-local", "llama-factory-local",
+    "axolotl-local", "unsloth-local", "torchtune-local",
+    "lit-gpt-local"})
 
 AUTO_MODELS: dict[str, dict[str, Any]] = {
     "auto": {
@@ -1223,7 +1242,18 @@ def _needs_from_request(
                                          # stay ordinary
                                          # (RAQ/RAR/RAS pins).
                                          "html", "xml",
-                                         "yaml", "log")
+                                         "yaml", "log",
+                                         # RAX-A: rtf/eml/msg/
+                                         # vcf/gpx/kml/dwg/dxf/
+                                         # djvu/xps/cbz parts
+                                         # are documents too;
+                                         # text/toml/ini/css/
+                                         # code parts stay
+                                         # ordinary.
+                                         "rtf", "eml", "msg",
+                                         "vcf", "gpx", "kml",
+                                         "dwg", "dxf", "djvu",
+                                         "xps", "cbz")
                    for p in parts):
                 needs.append("documents")
             # RAO-A: screenshot/photo and voice/speech parts
@@ -1288,7 +1318,14 @@ def _needs_from_request(
                                          # RAW-A: painting
                                          # parts need image
                                          # input too.
-                                         "painting")
+                                         "painting",
+                                         # RAX-A: heic/heif/
+                                         # avif/tiff/bmp/ico/
+                                         # psd parts likewise.
+                                         "heic", "heif",
+                                         "avif", "tiff",
+                                         "bmp", "ico",
+                                         "psd")
                    for p in parts):
                 needs.append("chat_image_input")
             if any(isinstance(p, dict)
@@ -1318,7 +1355,18 @@ def _needs_from_request(
                                          "audio-file",
                                          # RAR-A: radio
                                          # parts likewise.
-                                         "radio")
+                                         "radio",
+                                         # RAX-A: aac/wma/
+                                         # opus/amr/aiff/
+                                         # voicemail/dictation
+                                         # parts likewise;
+                                         # midi/interview/
+                                         # lecture stay
+                                         # ordinary.
+                                         "aac", "wma",
+                                         "opus", "amr",
+                                         "aiff", "voicemail",
+                                         "dictation")
                    for p in parts):
                 needs.append("chat_audio_input")
             # RAK-A: an audio/video part added no need, so
@@ -1360,7 +1408,16 @@ def _needs_from_request(
                                          # RAW-A: screen-
                                          # recording parts
                                          # need vision too.
-                                         "screen-recording")
+                                         "screen-recording",
+                                         # RAX-A: avi/wmv/
+                                         # flv/3gp/mpeg/mpg/
+                                         # screencast parts
+                                         # likewise; tutorial
+                                         # stays ordinary.
+                                         "avi", "wmv",
+                                         "flv", "3gp",
+                                         "mpeg", "mpg",
+                                         "screencast")
                    for p in parts):
                 needs.append("vision")
     return list(dict.fromkeys(needs)), prefer

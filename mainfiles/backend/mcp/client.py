@@ -219,7 +219,25 @@ _LABELLED_SECRET_RE = re.compile(
     r"pf no|cibil|tax return|gst|tan|cin|udyam|fssai|"
     r"khata|survey no|mobile|whatsapp|beneficiary account|"
     r"bitcoin address|salary slip|bank statement|nominee|"
-    r"emergency contact|income)"
+    r"emergency contact|"
+    # RAX-A: voter/epic/ration/ayushman/abha/health-id,
+    # certificate, pension/deposit/account/balance, lock/
+    # code, recovery-email, phone, customer/utility/fastag/
+    # challan/fir and health-measure labels rode whole;
+    # guides and public helpline stay readable.
+    r"voter card|epic no|ration no|ayushman card|abha no|"
+    r"health id|disability certificate|caste certificate|"
+    r"income certificate|gratuity|pension|provident fund|"
+    r"fixed deposit|recurring deposit|savings account|"
+    r"current account|joint account|nri account|"
+    r"account balance|outstanding balance|wallet balance|"
+    r"pattern lock|safe combination|locker no|vault code|"
+    r"garage code|door code|gate code|alarm code|"
+    r"keypad code|recovery email|alternate email|"
+    r"personal email|landline|telephone|contact number|"
+    r"customer id|consumer no|meter no|gas connection|"
+    r"lpg id|fastag|challan no|fir no|blood pressure|"
+    r"blood sugar|hba1c|cholesterol|allergy|income)"
     # RAT judge: "ifsc account <number>" (space separator,
     # like aadhaar/pan labels) ate only "account" and left
     # the number whole; other labels keep colon/is shape.

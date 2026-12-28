@@ -2281,6 +2281,43 @@ def is_secret_file_path(path: str) -> bool:
                 "state.vscdb", "zoomus.conf") or \
             name.endswith(".mobileprovision"):
         return True
+    # RAX-A: wallet/authenticator/cloud-CLI credential
+    # stores by location/name, like the stores above;
+    # public/ordinary configs beside them (gh/git config,
+    # daemon.json, bookmarks, prefs, editor settings,
+    # obsidian.json, bluetooth main.conf, authorized
+    # yubikeys) stay readable.
+    if {"exodus", "ledger-live", ".trezor", "metamask",
+         "phantom", "rabby", "keplr", "guarda", "coinomi",
+         "sparrow", "wasabi", "bluewallet", "nunchuk",
+         "daedalus", "yoroi", "keyring-file", ".cardano",
+         "ente-auth", "2fas", "freeotp", "andotp",
+         "enpass", "dashlane", "nordpass", "proton-pass",
+         "lastpass", "roboform", "bitwarden-cli", "gopass",
+         "yubico",
+         ".bluemix", "openshift", "rancher", "k3s",
+         "minikube", "argocd", "circleci", "travis",
+         "midori", "luakit"} & set(lowered[:-1]):
+        return True
+    if len(lowered) >= 2 and (
+            lowered[-2] == "helm"
+            and name == "repositories.yaml"
+            or lowered[-2] == "registry"
+            and "helm" in lowered[:-1]
+            or lowered[-2] in ("oci", "ibmcloud", "atomic",
+                               "keeper", "authy")
+            and name.startswith(("config", "atomic",
+                                 "vault", "tokens"))
+            or "bluetooth" in lowered[:-1]
+            and name == "info"
+            or lowered[-2] == "pulse"
+            and name == "cookie"):
+        return True
+    if name in (".pulse-cookie", ".xauthority",
+                ".iceauthority", ".irb_history",
+                ".pry_history", ".rhistory",
+                "repl_history.jl", "u2f_keys"):
+        return True
     if name in _SECRET_FILE_BASENAMES:
         return True
     if name == ".env" or name.startswith(".env."):
