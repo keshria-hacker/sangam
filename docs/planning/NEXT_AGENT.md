@@ -1,5 +1,8 @@
 # Sangam — next agent handover
 
+Verify the real MiniLM ranking on GitHub. The local network cannot download
+the Chroma archive. Keep the five-tool check and the 66% combined coverage gate.
+
 Review the Python check annotations for source lines and the fixed-fixture
 code tool ranking when a real MiniLM check fails.
 

@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Improved tool ranking for prompts that mention a file. Reuse the query words
+  for all candidates, and keep exact tool matches first. Updated workflow
+  checkpoint tests and video summary error checks.
+
 - Fixed chat filters stealing keyboard focus from the More actions menu
   when a conversation is opened immediately after the dialog closes.
 

@@ -54,8 +54,9 @@ from typing import Any
 #: so the batch file, the loop and the tests all read one number.
 DEFAULT_MAX_TOOLS_PER_TURN = 5
 
-#: Exact name-token bonus weight (see module docstring).
-_NAME_TOKEN_WEIGHT = 0.10
+#: A match on one half of a two-word name can bridge a modest
+#: cosine gap (0.125), without reversing a strong semantic preference.
+_NAME_TOKEN_WEIGHT = 0.25
 
 #: P51-FIX: description-text -> embedding vector (see select_tools).
 _DESC_VECTOR_CACHE: dict[str, Any] = {}
@@ -102,13 +103,10 @@ def _stem(token: str) -> str:
     return token
 
 
-def _name_token_bonus(query: str, name: str) -> float:
-    """Fraction of the tool's name tokens present in the query, weighted."""
+def _query_tokens(query: str) -> set[str]:
+    """Expand stemmed query words once for all the candidate tools."""
     import re  # noqa: PLC0415 — stdlib, local import keeps the module light
 
-    name_tokens = [_stem(t) for t in name.split("_") if t]
-    if not name_tokens:
-        return 0.0
     # FIX8-CHAT: verb forms count — 'creating a daily automation'
     # did not force-include create_automation, so narrowing could
     # drop the very tool the sentence asks for.
@@ -135,6 +133,15 @@ def _name_token_bonus(query: str, name: str) -> float:
             # tool-name verb — the -ing branch already dedoubled.
             if len(token) > 5 and token[-3] == token[-4]:
                 query_tokens.add(token[:-3])
+    return query_tokens
+
+
+def _name_token_bonus(query: str | set[str], name: str) -> float:
+    """Fraction of the tool's name tokens present in the query, weighted."""
+    name_tokens = [_stem(t) for t in name.split("_") if t]
+    if not name_tokens:
+        return 0.0
+    query_tokens = _query_tokens(query) if isinstance(query, str) else query
     matched = sum(1 for t in name_tokens if t in query_tokens)
     return _NAME_TOKEN_WEIGHT * matched / len(name_tokens)
 
@@ -254,31 +261,20 @@ def select_tools(
                         _DESC_VECTOR_CACHE.clear()
                     _DESC_VECTOR_CACHE[text] = vector
                 desc_vectors.append(vector)
+        tokens = _query_tokens(str(query or ""))
+        bonuses = {name: _name_token_bonus(tokens, name) for name in offered}
         scored = [
-            (name, _cosine(query_vec, desc_vectors[i])
-             + _name_token_bonus(str(query or ""), name))
+            (name, _cosine(query_vec, desc_vectors[i]) + bonuses[name])
             for i, name in enumerate(offered)
         ]
     except Exception:  # noqa: BLE001 — fail-open: see module docstring
         return {"selected": list(offered), "scores": {}, "narrowed": False,
                 "fallback": True, "offered": offered}
-    # Deterministic: best score first, name as the tiebreak.
-    scored.sort(key=lambda item: (-item[1], item[0]))
+    # A full name match stays in front even when extra words in the
+    # request lower its cosine. Break ties by score, then by tool name.
+    scored.sort(key=lambda item: (bonuses[item[0]] < _NAME_TOKEN_WEIGHT - 1e-9,
+                                  -item[1], item[0]))
     selected = [name for name, _ in scored[:cap]]
-    # FIX7-CUSTOMER: a tool whose EVERY name token appears in the
-    # request ("create a daily automation" -> create_automation) is
-    # almost certainly the one the customer means; embedding rank
-    # alone dropped it when the sentence carried extra text, and the
-    # assistant then could not do the asked thing at all. Force such
-    # exact-name tools into the selection (best score first among
-    # them), displacing the lowest-ranked non-exact picks.
-    exact = [name for name, _ in scored
-             if _name_token_bonus(str(query or ""), name)
-             >= _NAME_TOKEN_WEIGHT - 1e-9]
-    if exact:
-        keep = exact[:cap]
-        selected = keep + [n for n in selected
-                           if n not in keep][:cap - len(keep)]
     return {"selected": selected,
             "scores": {name: round(score, 4) for name, score in scored},
             "narrowed": True, "fallback": False, "offered": offered}

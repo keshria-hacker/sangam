@@ -1,5 +1,9 @@
 # Sangam — current state (single source of truth)
 
+Browser release passed on 78e6e15e9. The local fixed-vector ranking benchmark
+for 110 tools took 0.44 ms per selection versus 2.80 ms before token reuse.
+All 11 targeted ranking, 28 vision and 14 workflow tests passed locally.
+
 The workspace browser suite passed on the sidebar focus fix with no uncaught
 browser errors. First load remains 420,289 bytes gzipped.
 

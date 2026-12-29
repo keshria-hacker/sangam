@@ -165,6 +165,21 @@ def test_select_tools_caps_at_n_and_is_deterministic():
     assert len(first["selected"]) == 5
 
 
+def test_select_tools_name_match_breaks_close_semantic_ranking():
+    # Cosines of 0.60 and 0.71 model a near miss. A file reference should
+    # resolve it, while a clear semantic match must still win.
+    candidates = [{"name": "edit_file"}, {"name": "wait_timer"}]
+
+    def pick(query, file_vector):
+        result = select_tools(query, candidates, max_tools=1,
+                              embed_fn=lambda _: [[1, 0], file_vector, [1, 1]])
+        return result["selected"]
+
+    assert pick("Update the CSV file", [3, 4]) == ["edit_file"]
+    assert pick("Wait for the file to sync", [3, 4]) == ["wait_timer"]
+    assert pick("Pause until the file arrives", [0, 1]) == ["wait_timer"]
+
+
 def test_select_tools_skips_embedding_when_everything_fits():
     """All chat tools under a cap equal to their count: no embedding
     runs at all (an embed_fn that raises proves it) and all are

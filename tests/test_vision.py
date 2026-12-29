@@ -586,7 +586,10 @@ def test_video_summary_no_engine_fails_but_keeps_frames(tmp_path, monkeypatch):
     assert resp.status_code == 202, resp.text
     job = _poll(client, resp.json()["id"], h)
     assert job["status"] == "failed", job
-    assert "STT engine" in (job["error"] or "")
+    error = job["error"] or ""
+    assert "Listening is not set up" in error
+    assert "recording was not sent anywhere" in error
+    assert "Set up a local speech engine in Settings" in error
     # The frame inventory is preserved in the failed result.
     assert job["result"]["frame_count"] >= 1
     assert job["result"]["frames"][0]["timestamp_s"] == 0.0

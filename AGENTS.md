@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+Keep workflow pause and cancel tests synchronized with the first mocked fetch.
+Check lexical and embedding ranking together when changing tool selection.
+
 The native dialog close event is queued. Preserve a newer keyboard focus
 target in the sidebar. See verify_sidebar_archive_menu.
 
