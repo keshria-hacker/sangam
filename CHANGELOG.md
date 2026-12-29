@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Fixed chat filters stealing keyboard focus from the More actions menu
+  when a conversation is opened immediately after the dialog closes.
+
 - Fixed Python 3.11 imports that broke file deletion, connector URLs and
   dictation. Poster export now measures only visible text rows. Added
   FFmpeg to CI and isolated the settings used by startup and Ollama tests.

@@ -1,5 +1,8 @@
 # Sangam — current state (single source of truth)
 
+The workspace browser suite passed on the sidebar focus fix with no uncaught
+browser errors. First load remains 420,289 bytes gzipped.
+
 Reproduced the file delete HTTP 500 on Python 3.11 and verified 204 after
 fixing approval imports. Regenerated the inventory of 192 tables. The
 poster stress case ran in 0.09 s after limiting layout to visible rows.

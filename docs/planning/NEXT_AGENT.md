@@ -1,5 +1,8 @@
 # Sangam — next agent handover
 
+Review the Python check annotations for source lines and the fixed-fixture
+code tool ranking when a real MiniLM check fails.
+
 Check the development push for the MiniLM tool ranking, combined coverage
 and browser release. The local Python 3.11 smoke now deletes files with 204.
 

@@ -416,6 +416,11 @@ async function archiveChat(chatId, archived, keyboard = false) {
   }
 }
 
+// Native close events run after focus is restored. Leave any newer menu alone.
+function restoreDialogFocus(trigger) {
+  if (document.activeElement === document.body && trigger?.isConnected) trigger.focus();
+}
+
 function openGroupDialog(chatId, trigger) {
   const chat = [...historySearch.chats, ...getChats()].find((entry) => entry.id === chatId);
   if (!chat) return;
@@ -437,7 +442,7 @@ function openGroupDialog(chatId, trigger) {
   input.value = chat.group_name || '';
   cancel.addEventListener('click', () => dialog.close());
   dialog.addEventListener('cancel', (event) => { if (submit.disabled) event.preventDefault(); });
-  dialog.addEventListener('close', () => { dialog.remove(); if (trigger?.isConnected) trigger.focus(); });
+  dialog.addEventListener('close', () => { dialog.remove(); restoreDialogFocus(trigger); });
   dialog.querySelector('form').addEventListener('submit', async (event) => {
     event.preventDefault();
     if (submit.disabled) return;
@@ -1035,7 +1040,7 @@ function openHistoryFilters(trigger) {
     dialog.addEventListener('close', () => {
       trigger.setAttribute('aria-expanded', 'false');
       dialog.remove();
-      if (trigger.isConnected) trigger.focus();
+      restoreDialogFocus(trigger);
     });
     document.body.appendChild(dialog);
     dialog.showModal();
@@ -1132,7 +1137,7 @@ function openHistoryFilters(trigger) {
     trigger.setAttribute('aria-expanded', 'false');
     lifetime.abort();
     dialog.remove();
-    if (trigger.isConnected) trigger.focus();
+    restoreDialogFocus(trigger);
   });
   form.addEventListener('submit', (event) => {
     event.preventDefault();

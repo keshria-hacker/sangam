@@ -230,7 +230,7 @@ def test_select_tools_real_embedding_36_tools():
     assert reduction > 50.0
 
 
-def test_select_tools_real_embedding_code_agent_turn(capsys):
+def test_select_tools_real_embedding_code_agent_turn(record_property):
     """Measured reduction on a REAL code-agent turn (14 tools -> 5):
     the selected tools are the file/code ones, and the schema-token
     estimate drops. This is the number the batch file reports —
@@ -245,11 +245,8 @@ def test_select_tools_real_embedding_code_agent_turn(capsys):
         "data as a bar chart", cands, max_tools=5)
     selected = result["selected"]
     expected = {"read_file", "write_file", "list_files", "execute_code", "edit_file"}
-    if os.getenv("GITHUB_ACTIONS") and set(selected) != expected:
-        # Only named built-in tools from this fixed fixture belong in CI.
-        with capsys.disabled():
-            names = [name for name in selected if name in CODE_AGENT_TOOLS]
-            print("::notice::Code tool ranking: " + ", ".join(names))
+    # Report only built-in identifiers from this fixed test fixture.
+    record_property("code_tool_ranking", ", ".join(n for n in selected if n in CODE_AGENT_TOOLS))
     assert result["narrowed"] and not result["fallback"], result
     assert len(selected) == 5 and set(selected) == expected, result
     assert set(selected[:2]) == {"read_file", "write_file"}, result

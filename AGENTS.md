@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+The native dialog close event is queued. Preserve a newer keyboard focus
+target in the sidebar. See verify_sidebar_archive_menu.
+
 Browser CI runs Python 3.11. Compile the backend with that interpreter
 when editing modules used by lazy routes. The Python test jobs use 3.13.
 

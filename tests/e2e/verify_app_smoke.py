@@ -4069,7 +4069,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(page.locator('#errorState')).to_be_hidden()
             with page.expect_request(stream_route):
                 response_actions.last.click()
-            expect(page.locator('#errorState')).to_be_visible()
+            # This second regeneration goes through the same retrieval and
+            # provider path as the first one, including cold model startup.
+            expect(page.locator('#errorState')).to_be_visible(timeout=30000)
             expect(page.locator('#errorState')).to_contain_text('Wait at least 17 seconds')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
             page.unroute(stream_route)

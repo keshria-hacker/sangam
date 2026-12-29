@@ -491,6 +491,20 @@ def verify_sidebar_archive_menu(page, url):
     page.evaluate('archiveReads[0].finish(archivedFixture)')
     history = page.get_by_role('navigation', name='Chat history')
     more = history.get_by_role('button', name='More actions')
+    # Closing the filters queues a native close event. Open More in the
+    # same task, before that event can return focus to the old trigger.
+    page.locator('#chatHistoryFilters').press('Enter')
+    expect(filters_dialog.get_by_label('Show archived')).to_be_checked()
+    page.locator('#chatHistory .chat-item-menu-btn').evaluate('''button => {
+        document.querySelector('dialog[open] [data-cancel]').click();
+        button.focus();
+        button.click();
+    }''')
+    expect(filters_dialog).to_have_count(0)
+    page.wait_for_function("!document.querySelector('#chatHistoryFilters[aria-expanded=true]')")
+    expect(page.get_by_role('button', name='Open in new Chat tab')).to_be_focused()
+    page.keyboard.press('Escape')
+    expect(more).to_be_focused()
     more.press('Enter')
     actions = page.get_by_role('group', name='Actions for chat')
     open_tab = actions.get_by_role('button', name='Open in new Chat tab')

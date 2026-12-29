@@ -28,15 +28,24 @@ class TestSlice:
     def pytest_terminal_summary(self, terminalreporter):
         if not os.environ.get("GITHUB_ACTIONS"):
             return
-        failures = sorted({
-            report.nodeid.split("[", 1)[0]
-            for key in ("failed", "error")
-            for report in terminalreporter.stats.get(key, [])
-        })
+        failures = set()
+        for key in ("failed", "error"):
+            for report in terminalreporter.stats.get(key, []):
+                path = Path(report.location[0])
+                failures.add(report.nodeid.split("[", 1)[0])
+                # Show source locations without printing exception contents,
+                # captured output, or parametrized values in annotations.
+                crash = getattr(report.longrepr, "reprcrash", None)
+                if crash and str(crash.path).endswith(str(path)) and re.fullmatch(
+                        r"tests/[a-zA-Z0-9_./-]+\.py", path.as_posix()):
+                    print(f"::notice file={path.as_posix()},line={crash.lineno}::"
+                          f"Failure during test {report.when}")
+                for name, value in report.user_properties:
+                    if name == "code_tool_ranking" and re.fullmatch(r"[a-z_, ]{1,256}", str(value)):
+                        print(f"::notice::Code tool ranking: {value}")
         if failures:
-            # Only test names belong in the check summary, never captured data.
             batch = []
-            for name in failures:
+            for name in sorted(failures):
                 safe_name = re.sub(r"[^a-zA-Z0-9_./:-]", "_", name)
                 if len(", ".join([*batch, safe_name])) > 3400 and batch:
                     print("::notice::Failing tests: " + ", ".join(batch))
