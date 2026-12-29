@@ -1,6 +1,10 @@
 # Sangam — current state (single source of truth)
 
-Browser release passed on 78e6e15e9. The local fixed-vector ranking benchmark
+Browser release, MiniLM ranking and both security checks passed on 2e2c07a40.
+After isolating workflow fetches, scoping media assertions to result cards
+and measuring sort CPU on the calling thread, 68 focused tests passed locally.
+
+The local fixed-vector ranking benchmark
 for 110 tools took 0.44 ms per selection versus 2.80 ms before token reuse.
 All 11 targeted ranking, 28 vision and 14 workflow tests passed locally.
 
@@ -15,10 +19,6 @@ Reproduced the graph keyboard failure from 71fd0f830 with a delayed registry
 response. The three focused knowledge browser checks pass after the fix.
 
 PR #26 is closed. Use the development push runs for current verification.
-
-CI follow-up to ee812be41. The workspace tab suite passed in local Chromium.
-The hosted smoke check failed on file deletion. The next run reports the HTTP
-status and uses its own vector store. Hosted verification is still pending.
 
 Restoration passed five repeated local runs after fixing a race from the
 GitHub browser job on cee846c3b. The 262-case regression rerun passed.

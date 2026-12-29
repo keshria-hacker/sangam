@@ -162,9 +162,11 @@ def test_auto_routing_order_unchanged_and_not_quadratic():
 
     rows = [{"model": f"m{i}", "quota_remaining": float(i % 5)}
             for i in range(5_000)]
-    start = time.process_time()
+    # Only the calling thread performs the sort. Other tests can leave
+    # worker threads running in the same process.
+    start = time.thread_time()
     ordered = order_combo_steps(rows, "headroom")
-    assert time.process_time() - start < 0.2
+    assert time.thread_time() - start < 0.2
     # Highest quota first, written order within a tier (stable sort).
     assert [r["model"] for r in ordered[:3]] == ["m4", "m9", "m14"]
     assert ordered[-1]["quota_remaining"] == 0.0

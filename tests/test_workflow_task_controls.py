@@ -4,8 +4,7 @@ redirect, restart recovery, audit trail, blocked-task listing, summary.
 
 Runs execute in the background (202 + poll, the media-job pattern);
 tests poll the single-run GET the same way test_phase4_media_jobs.py
-polls jobs. Slow nodes use a mocked httpx client (as in
-test_phase3_workflows.py::test_node_timeout) so pause/cancel can land
+polls jobs. Slow nodes use a controlled fetch so pause/cancel can land
 mid-run deterministically.
 """
 from __future__ import annotations
@@ -27,7 +26,7 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from backend.workflows import execute_definition
 
@@ -144,18 +143,6 @@ class _SlowClient:
     """httpx stand-in: one slow GET, counted, then a 200 page."""
 
     calls = 0
-    started: asyncio.Event | None = None
-
-    @classmethod
-    async def _fetch(cls):
-        cls.calls += 1
-        if cls.started is None:
-            await asyncio.sleep(4)
-        elif cls.calls == 1:
-            # The executor must interrupt this request. The resumed
-            # request completes immediately and is counted separately.
-            cls.started.set()
-            await asyncio.Event().wait()
 
     def __init__(self, *a, **k):
         pass
@@ -167,7 +154,8 @@ class _SlowClient:
         return False
 
     async def get(self, *_a, **_k):
-        await self._fetch()
+        type(self).calls += 1
+        await asyncio.sleep(4)
         return MagicMock(status_code=200, content=b"slow page")
 
     def stream(self, *_a, **_k):
@@ -177,7 +165,8 @@ class _SlowClient:
 
         class _Stream:
             async def __aenter__(self):
-                await client._fetch()
+                type(client).calls += 1
+                await asyncio.sleep(4)
                 return _StreamResp(b"slow page")
 
             async def __aexit__(self, *a):
@@ -367,14 +356,22 @@ async def _apoll_run(ac, wid, run_id, h, *, timeout=20.0,
 
 
 async def _start_slow_run(aclient, h, monkeypatch):
-    """Create the slow workflow, seed a running run, start the
-    executor as a task; returns (wid, run_id, user_id, task)."""
+    """Start the executor and wait for node b to enter its first fetch."""
     from backend.workflows import execute_workflow_run_background
 
     started = asyncio.Event()
-    monkeypatch.setattr(_SlowClient, "started", started)
-    _SlowClient.calls = 0
-    _patch_fetch(monkeypatch, _SlowClient)
+
+    async def fetch_page(url, **kwargs):
+        assert url == _SLOW_DEF["nodes"][1]["config"]["url"]
+        if not started.is_set():
+            started.set()
+            await asyncio.Event().wait()  # interrupted by pause or cancel
+        return 200, {}, b"slow page"
+
+    # A process-wide httpx patch also sees provider and health checks.
+    # Only this workflow's page retrieval should signal the test.
+    fetch = AsyncMock(side_effect=fetch_page)
+    monkeypatch.setattr("backend.ingest_url.get_capped", fetch)
     r = await aclient.post("/api/workflows",
                            json={"name": "controlled", "definition": _SLOW_DEF, "enabled": True}, headers=h)
     assert r.status_code == 201, r.text
@@ -389,7 +386,7 @@ async def _start_slow_run(aclient, h, monkeypatch):
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         raise
-    return wid, run_id, user_id, task
+    return wid, run_id, fetch, task
 
 
 async def test_live_status_then_pause_resume_reuses_checkpoint(aclient, monkeypatch):
@@ -399,7 +396,7 @@ async def test_live_status_then_pause_resume_reuses_checkpoint(aclient, monkeypa
     resume re-runs only the interrupted node — succeeded nodes are
     never re-executed."""
     h = await _aauth(aclient)
-    wid, run_id, _, task = await _start_slow_run(aclient, h, monkeypatch)
+    wid, run_id, fetch, task = await _start_slow_run(aclient, h, monkeypatch)
     # Live status mid-flight: node a already succeeded while b is slow.
     r = await aclient.get(f"/api/workflows/{wid}/runs/{run_id}", headers=h)
     mid = r.json()
@@ -427,7 +424,7 @@ async def test_live_status_then_pause_resume_reuses_checkpoint(aclient, monkeypa
     assert done["output"]["c"] == "done Ada Hello Ada"
     # b was interrupted, so resume re-runs it exactly once more;
     # succeeded node a is reused from the checkpoint.
-    assert _SlowClient.calls == 2, "interrupted node b should re-run once on resume"
+    assert fetch.await_count == 2, "interrupted node b should re-run once on resume"
     events = (await aclient.get(f"/api/workflows/{wid}/runs/{run_id}/events", headers=h)).json()["events"]
     assert [e["event"] for e in events] == ["run.started", "run.pause_requested", "run.paused"]
     resumed_events = (await aclient.get(

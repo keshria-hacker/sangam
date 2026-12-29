@@ -1,6 +1,7 @@
 # Sangam — agent entry point (read this first)
 
-Keep workflow pause and cancel tests synchronized with the first mocked fetch.
+Synchronize pause and cancel tests with the workflow node's get_capped call.
+A global HTTP client mock also intercepts unrelated background work.
 Check lexical and embedding ranking together when changing tool selection.
 
 The native dialog close event is queued. Preserve a newer keyboard focus

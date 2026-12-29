@@ -196,6 +196,7 @@ def test_first_load_unchanged_lazy_modules():
 
 @pytest.mark.parametrize("width,height", [(1280, 900), (390, 844)])
 def test_chromium_media_studio_research_journeys(width, height):
+    from playwright.sync_api import expect
     from workspace_browser import shell
 
     jobs = {"jobs": [
@@ -247,18 +248,19 @@ def test_chromium_media_studio_research_journeys(width, height):
           const media = await import('/js/features/media/media.js');
           await media.renderMediaTab(host);
         }""")
-        page.wait_for_selector('[data-job-id="mj-blank"]')
-        assert "no result to show" in page.inner_text(
-            '[data-job-id="mj-blank"]')
-        srcs = page.eval_on_selector_all(
-            '[data-job-id="mj-img"] img',
-            'els => els.map(e => e.getAttribute("src"))')
-        assert srcs == ["/x.png"]
-        assert page.eval_on_selector(
-            '[data-le-field="volume_db"]', 'e => e.min') == "-24"
+        # Action buttons repeat the job id. Scope each assertion to the
+        # loaded result card and wait for the actual text and focus.
+        blank = page.locator('#probe article[data-job-id="mj-blank"] .sg-card-body')
+        expect(blank).to_be_visible()
+        expect(blank).to_contain_text("no result to show")
+        images = page.locator('#probe article[data-job-id="mj-img"] img')
+        expect(images).to_have_count(1)
+        expect(images).to_have_attribute("src", "/x.png")
+        expect(page.locator('[data-le-field="volume_db"]')).to_have_attribute("min", "-24")
         page.click('.mj-full-text-btn')
-        page.wait_for_timeout(300)
-        assert page.evaluate('document.activeElement.tagName') == "P"
+        transcript = page.locator('article[data-job-id="mj-long"] p[data-mj-result-text]')
+        expect(transcript).to_have_text("y" * 400)
+        expect(transcript).to_be_focused()
         page.evaluate("""async () => {
           document.body.innerHTML = '<div id="host"></div>';
           const st = await import('/js/features/media/studio.js');
@@ -271,11 +273,9 @@ def test_chromium_media_studio_research_journeys(width, height):
             ".forEach(d => d.open = true)")
         page.fill('#studioDiagram', '{not json')
         page.click('#studioValidate')
-        page.wait_for_timeout(300)
-        assert "not readable as JSON" in page.inner_text(
-            '#studioValidateOut')
-        assert "Unexpected token" not in page.inner_text(
-            '#studioValidateOut')
+        validation = page.locator('#studioValidateOut')
+        expect(validation).to_contain_text("not readable as JSON")
+        expect(validation).not_to_contain_text("Unexpected token")
         page.evaluate("""async () => {
           document.body.innerHTML = '<div id="host"></div>';
           const r = await import('/js/features/knowledge/research.js');

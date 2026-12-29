@@ -1029,11 +1029,13 @@ def order_combo_steps(  # noqa: PLR0912,PLR0911,PLR0915 — one branch per strat
         # Headroom = absolute remaining when the provider reported a
         # limit; quota-weighted = the fraction. Both keep unknown
         # quota after known, written order within a tier.
-        def _headroom(row: dict[str, Any]) -> tuple:
-            remaining = _nonneg(row.get("quota_remaining"))
-            value = remaining if strategy == "headroom" and \
-                remaining is not None else _row_fraction(row)
-            return (value is None, -(value if value is not None else 0.0))
+        def _headroom(row: dict[str, Any]) -> float:
+            value = _nonneg(row.get("quota_remaining")) if strategy == "headroom" else None
+            if value is None:
+                value = _row_fraction(row)
+            # Known values are finite. A scalar key keeps unknowns last
+            # without allocating a tuple for every candidate.
+            return -value if value is not None else math.inf
 
         return sorted(rows, key=_headroom)
     if strategy in ("fill-first", "reset-aware"):

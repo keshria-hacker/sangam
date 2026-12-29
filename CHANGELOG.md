@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Reduced allocations when ranking models by remaining quota. Isolated
+  workflow requests and checked the rendered media result and keyboard focus
+  directly in browser tests.
+
 - Improved tool ranking for prompts that mention a file. Reuse the query words
   for all candidates, and keep exact tool matches first. Updated workflow
   checkpoint tests and video summary error checks.
