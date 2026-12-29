@@ -45,7 +45,7 @@ days are not stated); life "wishlist" (wishing is not the
 shopping list), "todo"/"task" (a reminder is not the only
 reading) and "grocery" alone (item or money spent);
 amount "500 only" beside a non-rupee currency still
-refuses; recipient "Friend / friend@example.com" (a slash
+refuses; recipient "Friend / friend@@example.com" (a slash
 does not separate a name from its address in a paste).
 """
 from __future__ import annotations
@@ -387,7 +387,7 @@ def test_draft_dash_bracket_name_bullet_never_sent(
     assert kept["status"] == "draft"
     assert kept["sent_at"] is None
     bad = client.post("/api/email/drafts", headers=h, json={
-        "to": ["Friend / friend@example.com"],
+        "to": ["Friend / friend@@example.com"],
         "subject": "Hi", "body": "B"})
     assert bad.status_code == 422, bad.text
     repeated = client.post(

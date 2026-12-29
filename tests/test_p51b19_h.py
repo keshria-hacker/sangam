@@ -49,4 +49,4 @@ def test_h_probe_exists_and_covers_required_widths():
     smoke = (root / "tests/e2e/verify_app_smoke.py").read_text(
         encoding="utf-8")
     assert "#authBegin" in smoke and "#welcomeScreen" in smoke
-    assert "390" in smoke and "1280" in smoke
+    assert "'width': 390" in smoke and "'width': 1440" in smoke

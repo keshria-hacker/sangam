@@ -273,12 +273,29 @@ def _load_json(text: str):
             "for this tool.") from exc
 
 
+def _check_indent_depth(root) -> None:
+    """Bound indentation growth independently of Python's recursion limit."""
+    stack = [(root, 0)]
+    while stack:
+        value, depth = stack.pop()
+        if depth > 512:
+            raise EverydayError("That document is nested too deeply. Flatten it and try again.")
+        if isinstance(value, dict):
+            children = value.values()
+        elif isinstance(value, list) or ET.iselement(value):
+            children = value
+        else:
+            continue
+        stack.extend((child, depth + 1) for child in children)
+
+
 def _format_json(action: str, text: str) -> dict:
     value = _load_json(text)
     if action == "validate":
         return {"ok": True, "output": "",
                 "note": f"Valid JSON ({type(value).__name__})."}
     if action == "pretty":
+        _check_indent_depth(value)
         return {"ok": True,
                 "output": json.dumps(value, indent=2, ensure_ascii=False)}
     if action == "minify":
@@ -395,6 +412,7 @@ def _format_xml(action: str, text: str) -> dict:
                 "note": f"Valid XML (root <{root.tag}>)."}
     if action in ("pretty", "minify"):
         if action == "pretty":
+            _check_indent_depth(root)
             ET.indent(root, space="  ")
         else:
             # FIX23-BACKEND: minify only re-serialised, keeping

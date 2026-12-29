@@ -112,7 +112,8 @@ def test_no_models_match_only_when_searching():
 
 def test_setup_name_greeting_is_live_and_words_plain():
     setup = _read("features/setup/setup.js")
-    assert "nameInput.addEventListener('input', paintSetupWords);" in setup
+    handler = setup.split("nameInput.addEventListener('input',", 1)[1].split("});", 1)[0]
+    assert "paintSetupWords();" in handler
     assert "Use a free model on this computer" in setup
     assert "Use an online provider" in setup
 

@@ -115,12 +115,13 @@ def test_destructive_bash_dot_and_flag_order_bypasses():
     # Scoped deletes/publish: not denied, never-Always ask.
     for cmd in ("rm -rf ./build", "rm -rf build/*", "rm -rf /tmp/x",
                 "rm -rf /home/user/project", "rm file.txt",
+                "chmod -R 755 ./src", "cp a.txt b.txt",
                 "git push -f origin feature",
                 "git push --force-with-lease origin main"):
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")
         assert decision.decision == "ask", cmd
-    for cmd in ("chmod -R 755 ./src", "cp a.txt b.txt",
+    for cmd in ("pwd",
                 "echo x > /dev/null"):
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")

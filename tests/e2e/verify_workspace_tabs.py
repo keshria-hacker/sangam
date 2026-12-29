@@ -11554,6 +11554,8 @@ def verify_restoration(page, url):
     page.keyboard.press('Enter')
     expect(work.locator('.tab-close')).to_have_count(1)
     print('PASS: pinning restores and protects a tab until it is unpinned by keyboard')
+    # switchTab starts an async mount after loading the surface module.
+    page.wait_for_function("count => window.mounts.length >= count", arg=1)
     assert page.evaluate('mounts') == ['work']
     page.evaluate("tabs.switchTab('tool-create'); tabs.openToolTab('library'); tabs.openToolTab('knowledge')")
     knowledge = page.locator('[data-tab-id="tool-knowledge"]')
@@ -11577,6 +11579,8 @@ def verify_restoration(page, url):
     # closeTab is async now; do not await its promise here.
     page.evaluate("() => { void tabs.closeTab('tool-knowledge'); }")
     print('PASS: Close other tabs confirms once, keeps pins and preserves the requested tab')
+    # switchTab starts an async mount after loading the surface module.
+    page.wait_for_function("count => window.mounts.length >= count", arg=2)
     assert page.evaluate('mounts') == ['work', 'create']
     # closeTab is async (lazy document-drafts check, RK-E): wait for
     # the saved session to settle instead of racing the promise.

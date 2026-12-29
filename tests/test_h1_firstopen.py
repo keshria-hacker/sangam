@@ -57,7 +57,7 @@ def test_short_or_empty_fields_get_the_plain_in_app_error():
     # novalidate: no native bubble; submitAuthForm checks instead.
     assert 'id="authForm" data-stage="welcome" novalidate' in INDEX
     assert "Please enter your password." in AUTH
-    assert "Password must be at least 10 characters." in AUTH
+    assert "password.length >= 10, 'at least 10 characters'" in AUTH
 
 
 def test_duplicate_account_becomes_the_sign_in_form():

@@ -9,6 +9,7 @@ index in the same commit (guarded by `tests/test_p51_structure.py`).
 | Script | Job |
 |---|---|
 | `serve_frontend.py` | Static frontend server with gzip/brotli (used by `start.py`) |
+| `ci_pytest.py` | Run one file-based slice of the Python suite under CI coverage |
 | `run_isolated_tests.py` | Run pytest from a copy of the tree with isolated data |
 | `verify_browser_release.py` | The two isolated Chromium release suites |
 | `e2e_walkthrough.py` | End-to-end feature walkthrough |

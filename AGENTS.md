@@ -1,5 +1,6 @@
 # Sangam — agent entry point (read this first)
 
+Workspace tab mounts are asynchronous. Wait for the renderer before checking its calls.
 Use tests.ui_styles for deferred CSS checks and tests.route_request
 for direct route tests that need an empty HTTP body.
 

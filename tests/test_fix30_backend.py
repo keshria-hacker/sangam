@@ -216,8 +216,7 @@ def test_email_limit_bad_shapes_are_422_not_500():
 
     assert _limit_or_422({}) == 100
     assert _limit_or_422({"limit": 5}) == 5
-    assert _limit_or_422({"limit": "7"}) == 7
-    for bad in ({"limit": [1]}, {"limit": {"a": 1}},
+    for bad in ({"limit": "7"}, {"limit": [1]}, {"limit": {"a": 1}},
                 {"limit": float("inf")}, {"limit": "abc"},
                 {"limit": True}):
         with pytest.raises(HTTPException) as exc:
@@ -256,6 +255,7 @@ def test_pipeline_budget_and_stage_input_validation():
 
 # ---------------------------------------------------------------- 6 huge offset
 def test_huge_offset_clamped_on_list_routes():
+    from tests.route_request import empty_request
     from backend.api_routes.crew_routes import list_crew_runs
     from backend.api_routes.deferred_routes import list_notes
     from backend.api_routes.email_routes import (
@@ -273,14 +273,14 @@ def test_huge_offset_clamped_on_list_routes():
         async with maker() as db:
             assert (await list_notes(offset=HUGE, db=db, user=USER))["notes"] == []
             assert (await list_email_drafts(
-                offset=HUGE, db=db, user=USER))["drafts"] == []
+                empty_request(), offset=HUGE, db=db, user=USER))["drafts"] == []
             assert (await list_email_messages(
-                offset=HUGE, db=db, user=USER))["messages"] == []
+                empty_request(), offset=HUGE, db=db, user=USER))["messages"] == []
             assert (await list_crew_runs(
                 offset=HUGE, db=db, user=USER))["crews"] == []
-            assert (await list_goals(q="", offset=HUGE, db=db, user=USER))["goals"] == []
+            assert (await list_goals(empty_request(), q="", offset=HUGE, db=db, user=USER))["goals"] == []
             assert (await list_life_entries(
-                offset=HUGE, db=db, user=USER))["entries"] == []
+                empty_request(), offset=HUGE, db=db, user=USER))["entries"] == []
             assert (await list_research_jobs(
                 offset=HUGE, db=db, user=USER))["jobs"] == []
             assert (await list_all_notes(

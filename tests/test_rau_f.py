@@ -161,9 +161,9 @@ def test_tool_surface_css_deferred_guards_stay_eager():
     for selector in (".artifact-pages[hidden]{display:none;}",
                      ".home-view", ".composer{",
                      ".token-counter.warning{",
-                     ".response-outline{",
-                     ".segmented button{"):
-        assert selector in style or selector in surfaces, selector
+                     ".response-outline{"):
+        assert selector in style, selector
+    assert ".segmented button{" in surfaces
 
 
 def _eager_files():

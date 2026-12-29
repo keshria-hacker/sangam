@@ -399,11 +399,13 @@ def test_bulk_cascade_deletes_and_artifact_prune(tmp_path, monkeypatch):
     deletes = [s for s in counter["stmts"]
                if s.strip().upper().startswith("DELETE")]
     assert len(deletes) <= 8, deletes
-    # No child-table SELECT at all (old path loaded every child row).
+    # Undo needs a snapshot. Read each child table once, never per row.
     child_selects = [s for s in counter["stmts"]
                      if s.strip().upper().startswith("SELECT")
                      and ("notebook_notes" in s or "notebook_sources" in s)]
-    assert not child_selects, child_selects
+    assert len(child_selects) == 2, child_selects
+    for table in ("notebook_notes", "notebook_sources"):
+        assert sum(table in sql for sql in child_selects) == 1
 
     counter["stmts"].clear()
     r = client.delete("/api/eval-suites/suite1", headers=headers)

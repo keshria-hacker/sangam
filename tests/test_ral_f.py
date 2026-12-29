@@ -120,10 +120,10 @@ def test_popover_and_canvas_css_deferred():
     # RAO-F: .doctor-view left this list — its only caller is
     # the Settings Connection-check section, an interaction
     # that flips surfaces.css first (home.js renderDoctor).
-    for selector in (".home-view",
-                     ".settings-label{", ".modal-body{",
-                     ".badge.cat-design{", ".loading{"):
-        assert selector in style or selector in surfaces, selector
+    for selector in (".home-view", ".loading{"):
+        assert selector in style, selector
+    for selector in (".settings-label{", ".modal-body{", ".badge.cat-design{"):
+        assert selector in surfaces, selector
     index = _read("index.html")
     assert "sangam:colour-vision" in index
     # Popovers still start hidden in the markup.

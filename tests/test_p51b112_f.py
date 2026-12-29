@@ -59,7 +59,7 @@ def test_calendar_validators_plain_no_echo():
         {**base, "recurrence": {"freq": "weekly",
                                 "by_weekday": "mon"}},
         {**base, "recurrence": {"freq": "weekly",
-                                "by_weekday": ["mon"]}},
+                                "by_weekday": ["not-a-day"]}},
         {**base, "recurrence": {"freq": "weekly",
                                 "by_weekday": [9]}},
         {**base, "recurrence": {"freq": "weekly", "count": "3"}},

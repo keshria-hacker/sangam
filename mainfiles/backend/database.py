@@ -855,10 +855,23 @@ async def _dedupe_tool_permissions(conn: Any) -> None:
     from sqlalchemy import text
 
     try:
+        # A current database enforces uniqueness already. Avoid a window
+        # scan and a write on every launch. Inspect both index columns to
+        # keep legacy, partial and incorrectly shaped indexes on the repair path.
+        result = await conn.execute(text("""
+            SELECT name FROM pragma_table_info('tool_permissions')
+            WHERE NOT EXISTS (
+                SELECT 1 FROM pragma_index_list('tool_permissions') AS idx
+                WHERE idx."unique" = 1 AND idx.partial = 0
+                  AND (SELECT count(*) = 2 AND min(name) = 'tool' AND max(name) = 'user_id'
+                       FROM pragma_index_info(idx.name))
+            )
+        """))
+        columns = {row[0] for row in result.fetchall()}
+    except Exception:
+        # Older SQLite may lack table-valued PRAGMAs.
         columns = {row[1] for row in (await conn.execute(
             text("PRAGMA table_info(tool_permissions)"))).fetchall()}
-    except Exception:
-        return
     if not {"id", "user_id", "tool"} <= columns:
         return
     strength = (

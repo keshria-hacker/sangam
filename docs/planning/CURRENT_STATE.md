@@ -1,5 +1,8 @@
 # Sangam — current state (single source of truth)
 
+Restoration passed five repeated local runs after fixing a race from the
+GitHub browser job on cee846c3b. The 262-case regression rerun passed.
+
 Follow-up to c133b1e20. Workspace tabs passed in local Chromium. The
 authenticated smoke run reached the extension-based zoom check, where
 the local browser failed to start its worker. Hosted CI is pending.

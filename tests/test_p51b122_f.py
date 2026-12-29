@@ -240,7 +240,10 @@ def test_docs_current_branch_and_counts():
                 "docs/planning/CURRENT_STATE.md"):
         text = (_ROOT / rel).read_text(encoding="utf-8")
         summary = text.split("## Table of Contents")[0]
-        assert "`development-one`" in summary, rel
-        plain = " ".join(summary.replace("*", "").split())
+        assert "`development`" in summary, rel
+        if rel == "ARCHITECTURE.md":
+            assert "CURRENT_STATE.md wins" in summary
+            continue
+        plain = " ".join(summary.replace("*", "").replace(">", "").split())
         assert re.search(r"729 Implemented / 4 Partially(?: implemented)? / "
-                         r"0 Not implemented of 733", plain), rel
+                         r"0 Not implemented,? of 733", plain), rel

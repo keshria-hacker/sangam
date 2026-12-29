@@ -191,7 +191,7 @@ def test_design_exports_and_media_plain_states(tmp_path, monkeypatch):
     up = client.post("/api/image/upscale", headers=h,
                      json={"image_b64": b64})
     assert up.status_code == 422, up.text
-    assert "nothing was made" in up.json()["detail"]
+    assert "nothing was made" in up.json()["detail"].lower()
     # Voice/telling/night/undo plain states stay plain.
     tts = client.post("/api/voice/tts", headers=h,
                       json={"text": "Namaste"})

@@ -1776,7 +1776,16 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         else:
             truncated[0] = True
 
+    # Share one budget across siblings and the deep scan. Limiting depth
+    # alone still expands 50-way nested lists billions of times.
+    remaining = 5000
+
     def _collect(node, depth: int) -> None:
+        nonlocal remaining
+        if remaining <= 0:
+            truncated[0] = True
+            return
+        remaining -= 1
         # RAH judge: depth 6 like the redactor (four objects
         # down hid), and the true count is tracked past the
         # stored cap (150 addresses claimed 100, hiding 50).
@@ -1808,9 +1817,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             # exact addresses / named destinations, bounded
             # by node count; past the budget, say so.
             stack = [node]
-            budget = 5000
-            while stack and budget > 0:
-                budget -= 1
+            while stack and remaining > 0:
+                remaining -= 1
                 item = stack.pop()
                 if isinstance(item, dict):
                     for key, value in list(item.items())[:50]:
@@ -1942,6 +1950,8 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
 
     _collect(args, 0)
     if not urls:
+        if remaining <= 0 and truncated[0]:
+            return "Some details could not be checked for addresses. [...]"
         return None
     from urllib.parse import unquote, urlparse
 
@@ -2990,8 +3000,8 @@ class AsyncApprovalChannel:
                         and _norm_preview_key(k) not in
                         _DESTINATION_LIST_KEYS}
                 if rest:
-                    preview += (" · Other details: "
-                                + str(_redact_preview(rest))[:500])
+                    details = " · Other details: " + str(_redact_preview(rest))
+                    preview += details[:max(0, 500 - len(preview))]
         bounded_args = None
         if isinstance(args, dict):
             def _bound(value):

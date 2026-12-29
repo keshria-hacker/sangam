@@ -597,6 +597,6 @@ def test_secret_file_fresh_spellings():
         assert is_secret_file_path(path), path
     for path in ("notes.txt", "readme.md", ".env.example",
                  "config.json", "settings.xml", "hosts.yml",
-                 ".ssh/id_rsa.pub", "src/main.py",
+                 ".ssh/id_rsa.pub", "authorized_keys", "src/main.py",
                  "passwords.md.example"):
         assert not is_secret_file_path(path), path

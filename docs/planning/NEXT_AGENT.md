@@ -1,5 +1,6 @@
 # Sangam — next agent handover
 
+The managed local Chromium blocks unpacked extensions. Check hosted zoom results.
 The Python jobs annotate failed test names in batches. Browser failures
 include the last matching verifier frame. Check both on the latest run.
 

@@ -59,8 +59,10 @@ def test_mcp_catalogue_add_approve_connect(tmp_path, monkeypatch):
         connected[cfg.name] = cfg
         return 3
 
-    async def fake_unregister(name):
-        connected.pop(name, None)
+    async def fake_unregister(name, *, owner_key):
+        assert connected[name].owner_key == owner_key
+        connected.pop(name)
+        return True
 
     monkeypatch.setattr(bridge, "register_mcp_server", fake_register)
     monkeypatch.setattr(bridge, "unregister_mcp_server", fake_unregister)

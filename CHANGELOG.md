@@ -1,5 +1,7 @@
 # Sangam changelog
 
+- Bounded nested approval and formatting work, avoided redundant database writes
+  at startup, and fixed a race in the workspace restoration check.
 - Restored the pop-in animation and fixed account names in approval previews.
   Computer controls now require agent approval. Draft recovery tolerates
   deeply nested attachment data.

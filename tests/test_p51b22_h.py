@@ -58,7 +58,7 @@ def test_h_probe_covers_mic_snake_thinking_transparent_first_load():
     smoke = (root / "tests/e2e/verify_app_smoke.py").read_text(
         encoding="utf-8")
     assert "#authBegin" in smoke and "#welcomeScreen" in smoke
-    assert "390" in smoke and "1280" in smoke
+    assert "'width': 390" in smoke and "'width': 1440" in smoke
 
 
 def test_j09_waits_for_settings_saved_before_reload():
@@ -73,7 +73,7 @@ def test_j09_waits_for_settings_saved_before_reload():
     smoke = (root / "tests/e2e/verify_app_smoke.py").read_text(
         encoding="utf-8")
     assert "#authBegin" in smoke and "#welcomeScreen" in smoke
-    assert "390" in smoke and "1280" in smoke
+    assert "'width': 390" in smoke and "'width': 1440" in smoke
 
 
 def test_every_factory_session_close_is_shielded():

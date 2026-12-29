@@ -60,6 +60,10 @@ def test_coarse_44px_refloor_measured_controls():
     style = _read("css/style.css")
     block = style[style.rindex("RAK-F"):]
     assert "@media (pointer:coarse)" in block
+    surfaces = _read("css/surfaces.css")
+    deferred = surfaces.split("/* RAV-F: coarse floors", 1)[1].split("/* RAW-F:", 1)[0]
+    assert "@media (pointer:coarse)" in deferred and "min-height:44px" in deferred
+    block += deferred
     for selector in (".new-chat-btn",
                      ".chat-instructions-dialog",
                      ".chat-find-dialog",
@@ -70,7 +74,7 @@ def test_coarse_44px_refloor_measured_controls():
                      ".slash-item",
                      "[data-note-picker-search]",
                      ".switch"):
-        assert selector in block or selector in _read("css/surfaces.css").split("/* RAG-F:")[-1], selector
+        assert selector in block, selector
     assert "min-height:44px" in block
     assert "min-width:44px" in block
     surfaces = _read("css/surfaces.css")
@@ -115,8 +119,9 @@ def test_inspector_approval_ctxmenu_css_deferred():
     # sign-in); colour-vision first paint untouched.
     for selector in (".chat-item .chat-rename-input{",
                      ".chat-item-menu-btn{",
-                     ".loading{", ".modal-body{"):
-        assert selector in style or selector in surfaces, selector
+                     ".loading{"):
+        assert selector in style, selector
+    assert ".modal-body{" in surfaces
     # RAS-E re-pin: RAR-F deferred .badge.cat-design to the
     # surfaces sheet; it is no longer eager.
     assert ".badge.cat-design{" in surfaces

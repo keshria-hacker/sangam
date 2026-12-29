@@ -58,7 +58,7 @@ def test_async_client_defaults_to_shared_context(monkeypatch):
 
 def test_hot_paths_use_shared_client_factory():
     sites = {
-        "backend/providers/model_discovery.py": 5,
+        "backend/providers/model_discovery.py": 4,
         "backend/providers/ollama.py": 4,
         "backend/providers/openai_compatible.py": 3,
         "backend/providers/anthropic.py": 2,

@@ -94,7 +94,7 @@ def test_automation_and_media_cards_use_plain_labels():
     assert "${escapeHtml(a.action)}" not in auto
     media = _read("features/media/media.js")
     assert "kindLabel(j.kind)" in media
-    assert "Error: ${escapeHtml(j.error.slice(0, 600))}" in media
-    assert "j.error.slice(0, 600)" in media
+    assert "Error: ${escapeHtml(errorText.slice(0, 600))}" in media
+    assert "errorText.slice(0, 600)" in media
     studio = _read("features/media/studio.js")
     assert "kindLabel(j.kind)" in studio

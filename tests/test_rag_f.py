@@ -60,6 +60,10 @@ def test_coarse_44px_refloor_covers_measured_sub44_controls():
     assert refloor > style.rindex("RAF-F")
     block = style[refloor:]
     assert "@media (pointer:coarse)" in block
+    surfaces = _read("css/surfaces.css")
+    deferred = surfaces.split("/* RAV-F: coarse floors", 1)[1].split("/* RAW-F:", 1)[0]
+    assert "@media (pointer:coarse)" in deferred and "min-height:44px" in deferred
+    block += deferred
     for selector in (".chat-group-export-btn",
                      ".design-control .sg-segment",
                      ".announcement-banner button",
@@ -68,7 +72,7 @@ def test_coarse_44px_refloor_covers_measured_sub44_controls():
                      ".composer-more .composer-popover .btn-sm",
                      ".sp-custom-section .btn-sm",
                      ".sp-custom-section .studio-picker"):
-        assert selector in block or selector in _read("css/surfaces.css").split("/* RAG-F:")[-1], selector
+        assert selector in block, selector
     assert block.count("44px") >= 4
 
 
@@ -81,7 +85,7 @@ def test_surfaces_coarse_floors_win_sheet_order():
                      ".slide-present-btn",
                      ".create-ed-bar .btn-sm",
                      ".sp-search-clear"):
-        assert selector in block or selector in _read("css/surfaces.css").split("/* RAG-F:")[-1], selector
+        assert selector in block, selector
     # Resize handle: intended coarse size is 24px (WCAG 2.5.8 AA
     # floor; Alt+arrow keys are the non-drag path), restored in
     # the sheet that loads last so the 14px base cannot win.
