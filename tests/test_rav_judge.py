@@ -163,7 +163,7 @@ def test_calendar_every_sat_sun_and_life_kinds(tmp_path,
             "freq": "weekly", "interval": 1,
             "by_weekday": [5, 6]}, words
     bad = client.post("/api/calendar/events", headers=h,
-                      json={**base, "recurrence": "every morning"})
+                      json={**base, "recurrence": "every imaginaryday"})
     assert bad.status_code == 422, bad.text
     for payload, kind in (
             ({"kind": "grocery list", "title": "Milk"},

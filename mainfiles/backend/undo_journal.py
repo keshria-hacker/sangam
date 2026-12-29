@@ -551,7 +551,7 @@ def email_draft_snapshot(draft: Any) -> dict[str, Any]:
     journal cap and are honestly not journaled."""
     try:
         attachments = json.loads(draft.attachments_json or "[]")
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         attachments = []
     kept = []
     for att in attachments if isinstance(attachments, list) else []:

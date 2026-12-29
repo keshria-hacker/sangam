@@ -35,9 +35,9 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 _JS = _ROOT / "mainfiles/frontend/js"
-SIDEBAR = (_JS / "features/sidebar/sidebar.js").read_text()
-SETUP = (_JS / "features/setup/setup.js").read_text()
-PREFS = (_JS / "features/settings/preferences_section.js").read_text()
+SIDEBAR = (_JS / "features/sidebar/sidebar.js").read_text(encoding="utf-8")
+SETUP = (_JS / "features/setup/setup.js").read_text(encoding="utf-8")
+PREFS = (_JS / "features/settings/preferences_section.js").read_text(encoding="utf-8")
 
 
 def test_chat_open_and_new_chat_arm_back_to_previous_place():

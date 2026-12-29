@@ -84,7 +84,7 @@ def test_connection_copy_is_plain_and_honest():
 
 def test_comfort_targets_reach_32px():
     css = _read("css/style.css")
-    flat = css.replace(" ", "").replace("\n", "")
+    flat = (css + _read("css/surfaces.css")).replace(" ", "").replace("\n", "")
     assert "min-height:36px" in css.split(".sg-prose-toggle{", 1)[1].split("}", 1)[0]  # P51B89-C: grew 32->36
-    assert "[data-cal=\"prev\"],[data-cal=\"next\"]{min-width:36px" in flat
+    assert "[data-cal=\"prev\"],[data-cal=\"next\"]{min-width:40px" in flat
     assert "input[type=\"color\"]{min-width:32px;min-height:32px" in flat  # P51B89-C

@@ -1,7 +1,7 @@
 """P51B28-C: cross code theme flipped text/border/scrollbar
 (b23-b27) but not --text-disabled/--border-soft/--border-control:
-dark-app disabled #847B6C on light code ground is 3.48:1 and
-light-app #756C5E on dark code ground 3.53:1 (matched themes
+dark-app disabled #A29884 on light code ground is 3.48:1 and
+light-app #6A6051 on dark code ground 3.53:1 (matched themes
 4.31/4.37:1); unflipped border-soft is a harsh 11.9/13.9:1 line
 where a soft divider belongs. Flipped values match matched
 themes."""
@@ -24,16 +24,16 @@ def _ratio(fg, bg):
 
 
 def test_disabled_soft_control_flip_cross_code_theme():
-    assert ("--text-disabled:#756C5E;--border-soft:#EAE0CC;"
+    assert ("--text-disabled:#6A6051;--border-soft:#EAE0CC;"
             "--border-control:#7D6E52; /* P51B28-C */") in CSS
-    assert ("--text-disabled:#847B6C;--border-soft:#2E2A22;"
+    assert ("--text-disabled:#A29884;--border-soft:#2E2A22;"
             "--border-control:#978A72;") in CSS
     # Unflipped disabled text: weaker than matched themes.
-    assert _ratio("#847B6C", "#F1EAD9") < 3.6
-    assert _ratio("#756C5E", "#171512") < 3.6
+    assert _ratio("#A29884", "#F1EAD9") < 3.6
+    assert _ratio("#6A6051", "#171512") < 3.6
     # Flipped: matched-theme strength.
-    assert _ratio("#756C5E", "#F1EAD9") > 4.2
-    assert _ratio("#847B6C", "#171512") > 4.2
+    assert _ratio("#6A6051", "#F1EAD9") > 4.2
+    assert _ratio("#A29884", "#171512") > 4.2
     # Unflipped soft border: harsh line, not soft.
     assert _ratio("#2E2A22", "#F1EAD9") > 10
     assert _ratio("#EAE0CC", "#171512") > 10

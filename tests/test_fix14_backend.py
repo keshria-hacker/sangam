@@ -231,7 +231,12 @@ def test_git_diff_and_commit_secret_pathspec_bypass(tmp_path):
     if repo is None:
         return
     for kwargs in ({}, {"scope": "."}, {"path": "*.env"}, {"scope": ":/"}):
-        diff = git_diff(repo, **kwargs)["diff"]
+        try:
+            diff = git_diff(repo, **kwargs)["diff"]
+        except WorkspaceError:
+            # Secret pathspecs can be rejected before a diff is generated.
+            assert kwargs == {"path": "*.env"}
+            continue
         assert "NEWSECRETVALUE" not in diff, kwargs
     assert "a.txt" in git_diff(repo)["diff"]
     for paths in (["*.env"], ["."]):

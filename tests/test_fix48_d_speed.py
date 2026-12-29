@@ -36,6 +36,7 @@ Groups fixed (bench before -> after, throttled VM; payloads exact):
 """
 from __future__ import annotations
 
+from tests.route_request import empty_request
 import asyncio
 import json
 import os
@@ -150,7 +151,7 @@ def test_trigger_and_integration_lists_light():
             assert detail["config"]["task"] == "x" * 20_000
             assert detail["config"]["model"] == "m"
 
-            ints = await list_integrations(db=db, user=u)
+            ints = await list_integrations(request=empty_request(), db=db, user=u)
             by_id = {r["id"]: r for r in ints["integrations"]}
             assert set(by_id) == {"i-set", "i-empty", "i-none"}
             assert by_id["i-set"]["secret_set"] is True

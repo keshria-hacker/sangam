@@ -79,10 +79,10 @@ def test_sheet_type_and_menu_widths():
         in BLOCK
     assert ".model-dropdown{width:min(360px,calc(100vw - 24px));}" \
         in BLOCK
-    assert ".slash-menu,.trigger-menu{width:min(440px,100%);}" in BLOCK
-    assert ".slash-item{min-height:44px;}" in BLOCK
+    assert ".slash-menu,.trigger-menu{width:min(440px,100%);}" in SURFACES
+    assert ".slash-item{min-height:44px;}" in SURFACES
     assert ".slash-item small{white-space:nowrap;overflow:hidden;" \
-        in BLOCK
+        in SURFACES
 
 
 def test_format_strip_and_quiet_focus():

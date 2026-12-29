@@ -62,7 +62,7 @@ def test_knowledge_detail_back_closes_panel_only():
 
 def test_knowledge_node_hit_target_is_44px():
     src = _read("js/features/knowledge/knowledge.js")
-    assert "hit.setAttribute('r', 22);" in src  # 44px across
+    assert "hit.setAttribute('r', Math.min(34, 22 / scale));" in src  # 44px across
     assert "hit.setAttribute('r', 13);" not in src
 
 

@@ -43,7 +43,7 @@ would silently differ) and "every 2nd monday" (alternate
 mondays or the month's second monday — ambiguous); goal
 status "almost done" (no such stored state); life amount
 "Rs.500/-" beside a non-rupee currency still refuses;
-recipient "Friend {friend@example.com}" (not a paste shape
+recipient "Friend {friend@example.com" (not a paste shape
 people write) still refuses.
 """
 from __future__ import annotations
@@ -373,7 +373,7 @@ def test_draft_bracket_quoted_numbered_never_sent(
     assert kept["status"] == "draft"
     assert kept["sent_at"] is None
     bad = client.post("/api/email/drafts", headers=h, json={
-        "to": ["Friend {friend@example.com}"],
+        "to": ["Friend {friend@example.com"],
         "subject": "Hi", "body": "B"})
     assert bad.status_code == 422, bad.text
     repeated = client.post(

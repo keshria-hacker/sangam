@@ -8,6 +8,8 @@ in docs/planning/fix13/FIX13-UITABS.md.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 CSS = (FE / "css/style.css").read_text(encoding="utf-8")
@@ -71,7 +73,7 @@ def test_menus_align_to_trigger():
     auth = read("js/features/auth/auth.js")
     assert "rect.left + (rect.width / 2) - 130" not in auth
     assert "Math.min(rect.left," in auth
-    assert ".profile-popup{width:min(260px" in BLOCK
+    assert ".profile-popup{width:min(260px" in SURFACES
     assert ".profile-popup-item{min-height:36px" in BLOCK
     sidebar = read("js/features/sidebar/sidebar.js")
     assert "x - _contextMenuEl.offsetWidth" in sidebar

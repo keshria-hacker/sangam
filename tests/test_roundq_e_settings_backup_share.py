@@ -86,7 +86,7 @@ def test_phrase_terms_land_one_clear_place():
     assert "stop off disable silence notifications alerts" in page
     # Bigger buttons / easy to read land in Design.
     assert "buttons button touch target" in page
-    assert "small easy read reading" in page
+    assert "small large print tiny easy read reading" in page
     # Factory/reset-everything lands on Reset all settings (asks
     # first), clear-data on Delete account.
     assert "factory everything" in page

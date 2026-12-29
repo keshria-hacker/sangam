@@ -141,7 +141,7 @@ def test_write_preview_and_approval_use_repaired_args(tmp_path, monkeypatch):
                                       "content": "hello seam"}
     assert approvals[0].file_change
     assert "hello seam" in approvals[0].file_change["diff"]
-    assert (tmp_path / "b.txt").read_text() == "hello seam"
+    assert (tmp_path / "b.txt").read_text(encoding="utf-8") == "hello seam"
 
 
 def test_enum_error_echo_is_bounded_and_scrubbed():

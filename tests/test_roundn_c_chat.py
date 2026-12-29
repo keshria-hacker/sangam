@@ -45,8 +45,8 @@ from backend.response_events import ResponseEventBuilder  # noqa: E402
 
 _ratelimit.TEST_MODE = True
 FE = ROOT / "mainfiles" / "frontend"
-CHAT = (FE / "js/features/chat/chat.js").read_text()
-VIEW = (FE / "js/features/chat/message_view.js").read_text()
+CHAT = (FE / "js/features/chat/chat.js").read_text(encoding="utf-8")
+VIEW = (FE / "js/features/chat/message_view.js").read_text(encoding="utf-8")
 
 
 @pytest.fixture

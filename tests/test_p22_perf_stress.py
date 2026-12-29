@@ -148,7 +148,7 @@ def test_write_and_edit_file_atomic_and_honest(tmp_path, monkeypatch):
     def boom(*args, **kwargs):
         raise OSError("disk full")
 
-    monkeypatch.setattr(builtin, "atomic_write_text", boom, raising=False)
+    monkeypatch.setattr("backend.folder_grants.write_confined_bytes", boom)
     result = asyncio.run(builtin.write_file_handler("code.py", "new\n"))
     assert "error" in result
     assert target.read_text(encoding="utf-8") == "original\n"

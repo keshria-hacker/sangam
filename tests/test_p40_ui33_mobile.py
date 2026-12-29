@@ -1,6 +1,7 @@
 """P40-UI33-MOBILE: UI round 33 (Voice/Media/Teams honesty) + mobile
 leftovers + inspector-width customization. Static pins in the style of
 rounds 17-32; behaviour is probe-verified in Chromium."""
+from tests.ui_styles import SURFACES
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,8 +61,8 @@ def test_media_ref2_submit_fires_once():
 
 
 def test_media_history_search_sequenced_and_capped_note():
-    assert "historySeq" in MEDIA
-    assert "Showing ${items.length} of ${plural(data.count" in MEDIA  # P51B89-C: plural-aware cap note
+    assert "box.dataset.loadVersion !== current" in MEDIA
+    assert "Showing ${shown} of ${plural(total" in MEDIA  # P51B89-C: plural-aware cap note
 
 
 def test_media_jobs_failure_keeps_shown_list():
@@ -90,10 +91,11 @@ def test_teams_poll_skips_hidden_and_restart_keeps_newer_words():
 
 def test_mobile_coarse_targets_44():
     block = CSS[CSS.index("P40-UI33"):]
-    for sel in (".send-btn", ".scroll-bottom-btn", ".sidebar-empty-hint-link",
+    for sel in (".send-btn", ".sidebar-empty-hint-link",
                 ".toast-close", ".chat-item-menu-btn", ".btn-primary"):
         assert sel in block, sel
     assert "44px" in block
+    assert ".scroll-bottom-btn{width:44px;height:44px;}" in SURFACES
 
 
 def test_mobile_drawer_brand_not_duplicated():
@@ -104,7 +106,7 @@ def test_inspector_width_setting_end_to_end():
     assert "key: 'inspectorWidth'" in SCHEMA
     assert "default: 300" in SCHEMA.split("inspectorWidth")[1].split("}")[0]
     assert "--inspector-width" in APPEARANCE
-    assert "width:var(--inspector-width,300px)" in CSS.replace(" ", "") \
+    assert "width:var(--inspector-width,300px)" in SURFACES.replace(" ", "") \
         or "width: var(--inspector-width, 300px)" in CSS
 
 

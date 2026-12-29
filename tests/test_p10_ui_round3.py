@@ -45,7 +45,9 @@ def test_calendar_and_email_styles_are_not_trapped_in_mobile_query():
 
 def test_round3_comfort_and_overlap_fixes():
     css = _read("css/style.css")
-    block = css.split("P10-UI round 3")[1]
+    surfaces = _read("css/surfaces.css")
+    block = css.split("P10-UI round 3")[1].split("/*P13-UI6")[0]
+    block += surfaces[surfaces.index(".hub-header{flex-wrap:wrap;"):surfaces.index(".calendar-daynum{text-align:center}")]
     for rule in (
         # Automations header wraps instead of overlapping its hint.
         ".hub-header{flex-wrap:wrap;",
@@ -58,11 +60,11 @@ def test_round3_comfort_and_overlap_fixes():
         ".tool-tab-body summary{",
         "min-height:36px",
         # Calendar day numbers are real targets.
-        ".calendar-daynum{min-width:36px; min-height:36px;",  # P51B89-C: grew
+        ".calendar-daynum{min-width:40px;min-height:40px;",  # P51B89-C: grew
         # Forgot-password is a comfortable target too.
         ".auth-forgot-link .auth-link-btn{min-height:44px;",  # P51B89-C: grew
     ):
-        assert rule in block, rule
+        assert rule in css + surfaces, rule
     # P38-COMPOSER: the tint overlay is a flat same-stop gradient
     # (a translucent colour layer over the composer ground, incl.
     # the see-through choice) — not a decorative gradient. Every
@@ -71,7 +73,7 @@ def test_round3_comfort_and_overlap_fixes():
     # deliberate artwork layer (token colours), and mask-image fades
     # are functional overflow cues — neither is a decorative tell.
     scrubbed = "\n".join(  # P51B89-C: ban scoped to this round, not EOF
-        line for line in block.split("P12-DESIGN")[0].splitlines()
+        line for line in block.splitlines()
         if "data-pref-composer-tint" not in line
         and "data-pref-background-scope" not in line
         and "--chat-bg-image" not in line

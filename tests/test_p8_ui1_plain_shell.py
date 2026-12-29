@@ -9,6 +9,8 @@ Behaviour is proven by the Chromium probe in the batch evidence.
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 JS = FE / "js"
@@ -111,8 +113,8 @@ def test_disclosure_primitive_and_comfort_css():
     assert "Show details: fine-tune every colour" in theme
     assert "> Theme</h3>" not in theme
     css = (FE / "css" / "style.css").read_text(encoding="utf-8")
-    assert ".sg-disclosure" in css
-    assert ".library-tab{min-height:40px;}" in css
+    assert ".sg-disclosure" in SURFACES
+    assert ".library-tab{min-height:40px;}" in SURFACES
     assert "@media (pointer: coarse)" in css
     assert "min-height:44px" in css
 

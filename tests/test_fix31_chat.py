@@ -33,7 +33,7 @@ def test_model_menu_capped_to_anchor_space():
     block = MODELS[MODELS.index("function fitModelDropdown()"):]
     block = block[:block.index("export function openModelDropdown()")]
     # Cap is the anchor bottom minus margin, never the dvh guess.
-    assert "Math.max(160, Math.min(500," in block and "bottom - 14" in block
+    assert "Math.max(160, Math.min(580," in block and "bottom - 14" in block
     assert "classList.contains('open')" in block
     # Resize while open re-fits instead of stranding the menu.
     assert "window.addEventListener('resize', fitModelDropdown);" in MODELS

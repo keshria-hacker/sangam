@@ -1,5 +1,9 @@
 # Sangam — current state (single source of truth)
 
+Follow-up to c133b1e20. Workspace tabs passed in local Chromium. The
+authenticated smoke run reached the extension-based zoom check, where
+the local browser failed to start its worker. Hosted CI is pending.
+
 Development CI follow-up to 91a31d95e. The original GitHub run failed
 in browser and Python tests. Local database and UI regression checks
 passed (59 passed, one skipped). Full GitHub verification is pending.

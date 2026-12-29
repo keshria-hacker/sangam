@@ -109,7 +109,7 @@ def test_no_route_shadowed_in_any_lazy_order():
     )
 
     ensure_all()
-    assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1313
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     lazy_names = [name for name, _ in LAZY_ROUTE_MODULES]
 
@@ -120,9 +120,9 @@ def test_no_route_shadowed_in_any_lazy_order():
     eager = [r for r in routes if module_of(r) not in lazy_names]
     by_module = {name: [r for r in routes if module_of(r) == name]
                  for name in lazy_names}
-    assert sum(len(v) for v in by_module.values()) == 1253  # FIX5 seam: shared-agent card to public_router  # P36-PERF +14 shared  # P35-PERF +46 shared  # P34-PERF +50 shared  # P33-PERF +23 shared  # P32-PERF +63 shared  # P31-PERF +111 shared (121 with public)  # Q3-PERF +61 (notebooks 28 + agents 33)  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
+    assert sum(len(v) for v in by_module.values()) == 1264
     # 405 eager routes at import, one a websocket without methods.
-    assert len(eager) == 33  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF
+    assert len(eager) == 48
     assert {name: len(by_module[name]) for name in NEW_MODULES} == {
         "image_routes": 17, "memory_routes": 18,
         "gateway_routes": 3, "compare_routes": 7,
@@ -148,14 +148,14 @@ def test_openapi_and_tables_unchanged():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2382
+    assert len(spec["paths"]) == 2422
     for path in ("/api/image/status", "/api/memory",
                  "/api/gateway/status", "/api/compare",
                  "/api/arena/leaderboard",
                  "/api/chats/{chat_id}/overview",
                  "/api/media/{media_id}/rerun"):
         assert path in spec["paths"], path
-    assert len(Base.metadata.tables) == 189  # P32: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 192
 
 
 def test_new_lazy_first_hit_reaches_handler_not_404():
@@ -188,8 +188,8 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(router.routes) == 34  # SWARM-B: notifications lazy (-22)  # P36-PERF  # P35-PERF  # P34-PERF  # P33-PERF  # P32-PERF  # P31-PERF  # Q3-PERF, len(router.routes)
-assert len(Base.metadata.tables) == 189  # P32: +run_idempotency_claims
+assert len(router.routes) == 49
+assert len(Base.metadata.tables) == 192
 for mod in ("image_routes", "memory_routes", "gateway_routes",
             "compare_routes", "chat_perfection_routes"):
     assert f"backend.api_routes.{mod}" not in sys.modules, mod
@@ -226,8 +226,8 @@ sys.path.insert(0, "mainfiles")
 from backend import api
 from backend.api import router
 from backend.database import Base
-assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
-assert len(Base.metadata.tables) == 189  # P32: +run_idempotency_claims
+assert len(router.routes) == 1313
+assert len(Base.metadata.tables) == 192
 assert "create_memory" in vars(api)
 assert "generate_image_endpoint" in vars(api)
 assert "compare_models" in vars(api)

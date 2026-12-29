@@ -86,7 +86,7 @@ def test_distribution_publish_and_spend_fire_once():
     # Re-picking the same package file after import did nothing.
     assert "event.target.value = '';" in d
     # Publish source lists cap at 100 without saying so.
-    assert "Showing the first 100 artifacts and notes to publish." in d
+    assert "Showing ${shown} of ${total} artifacts and notes" in d
 
 
 def test_notifications_buttons_really_disable_and_cap_is_honest():

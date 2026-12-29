@@ -98,7 +98,7 @@ def test_poster_stage_scroll_keyboard_region():
     poster = _read("js/features/design/poster-canvas.js")
     assert ('data-poster-scroll tabindex="0" role="region" '
             'aria-label="Poster page — scroll to see it all"') in poster
-    assert ".poster-stage-scroll:focus-visible{" in _read("css/style.css")
+    assert ".poster-stage-scroll:focus-visible{" in _read("css/surfaces.css")
 
 
 def test_empty_pick_controls_disabled_with_reason():

@@ -11,6 +11,8 @@ B49-B58 comments shortened (first-load reclaim, rules kept).
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(
     encoding="utf-8")
@@ -26,8 +28,8 @@ def test_iframe_border_and_dialog_backdrop():
     assert "canvas,iframe{max-width:100%;}" in CSS  # B57 kept
     assert "dialog::backdrop{background:rgba(0,0,0,.55);}" in CSS
     # Surface backdrops still present and win by specificity.
-    assert ".file-preview-dialog::backdrop" in CSS
-    assert ".devices-confirm-dialog::backdrop" in CSS
+    assert ".file-preview-dialog::backdrop" in SURFACES
+    assert ".devices-confirm-dialog::backdrop" in SURFACES
 
 
 def test_assistant_list_logical_padding():

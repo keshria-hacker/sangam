@@ -52,7 +52,7 @@ def test_first_load_exact_454621_headroom_379():
     # Exact pin retired P51B90-G (seam repins each batch);
     # budget is the durable invariant.
     assert total < 455000
-    assert len(files) == 43
+    assert len(files) == 37
 
 
 def test_h_probe_covers_mic_snake_thinking_transparent():
@@ -67,7 +67,7 @@ def test_h_probe_covers_mic_snake_thinking_transparent():
     smoke = (root / "tests/e2e/verify_app_smoke.py").read_text(
         encoding="utf-8")
     assert "#authBegin" in smoke and "#welcomeScreen" in smoke
-    assert "390" in smoke and "1280" in smoke
+    assert "390" in smoke and "1440" in smoke
 
 
 def test_record_exists_and_names_base():
@@ -82,4 +82,4 @@ def test_record_exists_and_names_base():
     smoke = (root / "tests/e2e/verify_app_smoke.py").read_text(
         encoding="utf-8")
     assert "#authBegin" in smoke and "#welcomeScreen" in smoke
-    assert "390" in smoke and "1280" in smoke
+    assert "390" in smoke and "1440" in smoke

@@ -20,6 +20,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 
@@ -75,7 +77,7 @@ def test_toast_normalises_errors_and_keeps_focus():
 def test_busy_buttons_look_busy_and_noscript():
     css = read("css/style.css")
     assert 'button[aria-disabled="true"]:not(.popover-option)' in css
-    assert ".slash-item[aria-disabled=\"true\"]" in css
+    assert ".slash-item[aria-disabled=\"true\"]" in SURFACES
     # Code line numbers: tertiary text at 0.6 opacity was below AA.
     # FIX48-D: the dead .hljs-ln block is gone; the live gutter is
     # .code-line-number (secondary text, no opacity dimming).

@@ -1,6 +1,8 @@
 """P51B109-C chat/composer/Thinking/mic pins (probe-verified)."""
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 INDEX = (FE / "index.html").read_text(encoding="utf-8")
@@ -20,9 +22,9 @@ def test_mic_toggle_state_from_rest():
 def test_dictation_caption_exists_and_is_capped():
     assert 'id="dictCaption"' in INDEX
     assert 'role="status"' in INDEX.split('id="dictCaption"')[1][:200]
-    assert ".dict-caption{" in CSS
-    assert "max-height:4.5em" in CSS
-    assert ".dict-caption[hidden]{display:none;}" in CSS
+    assert ".dict-caption{" in SURFACES
+    assert "max-height:4.5em" in SURFACES
+    assert ".dict-caption[hidden]{display:none;}" in SURFACES
 
 
 def test_dictation_caption_hearing_and_states():

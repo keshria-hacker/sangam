@@ -111,7 +111,7 @@ def test_thinking_file_step_says_what_really_happened():
     assert "_files_read = len({c.get" in STREAM
     assert "_files_no_evidence = True" in STREAM
     assert "no \"\n                            \"passage answered" in STREAM \
-        or "passage answered this question" in STREAM
+        or "nothing in them answered this question" in STREAM
     assert "Attached files could not be read for" in STREAM
     # The id-count claim is gone.
     assert "_n = len(effective_file_ids)" not in STREAM

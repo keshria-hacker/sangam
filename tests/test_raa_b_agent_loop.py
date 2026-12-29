@@ -89,7 +89,7 @@ def test_multi_step_write_read_edit_completes_visibly(tmp_path, monkeypatch):
     assert kinds.count("approval_needed") == 2  # write + edit ask
     assert kinds.count("tool_result") == 3
     assert "answer" in kinds
-    assert (tmp_path / "a.txt").read_text() == "hello Sangam"
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "hello Sangam"
     # The edit approval carried a server diff preview.
     edit_approval = [s for s in steps if s.kind == "approval_needed"][-1]
     assert edit_approval.file_change
@@ -109,7 +109,7 @@ def test_repeating_identical_call_trips_breaker_plainly(tmp_path, monkeypatch):
 
 def test_invalid_tool_args_never_raise_approval_and_model_recovers(
         tmp_path, monkeypatch):
-    (tmp_path / "a.txt").write_text("hello world")
+    (tmp_path / "a.txt").write_text("hello world", encoding="utf-8")
     steps = _run(tmp_path, monkeypatch, [
         # Wrong argument names: schema-invalid, can never execute.
         _resp([("edit_file", {"path": "a.txt", "old": "world",
@@ -124,7 +124,7 @@ def test_invalid_tool_args_never_raise_approval_and_model_recovers(
     assert len(approvals) == 1, [s.content for s in steps]
     results = [s.content for s in steps if s.kind == "tool_result"]
     assert any("old_text" in r for r in results), results
-    assert (tmp_path / "a.txt").read_text() == "hello Sangam"
+    assert (tmp_path / "a.txt").read_text(encoding="utf-8") == "hello Sangam"
 
 
 # --- defect: MCP structured / non-text results dropped --------------------
@@ -181,7 +181,7 @@ def test_mcp_structured_and_image_results_are_not_empty_success(
     )
 
     server = tmp_path / "fake_mcp.py"
-    server.write_text(_MCP_SERVER)
+    server.write_text(_MCP_SERVER, encoding="utf-8")
 
     async def main():
         count = await register_mcp_server(MCPServerConfig(
@@ -221,7 +221,7 @@ def test_mcp_invalid_args_never_raise_approval(tmp_path, monkeypatch):
     )
 
     server = tmp_path / "fake_mcp.py"
-    server.write_text(_MCP_SERVER)
+    server.write_text(_MCP_SERVER, encoding="utf-8")
 
     async def main():
         await register_mcp_server(MCPServerConfig(

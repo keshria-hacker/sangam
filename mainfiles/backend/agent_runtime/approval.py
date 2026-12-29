@@ -2508,13 +2508,7 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               # first segment too.
                               "carrd.co",
                               "indiehackers.com",
-                              "flickr.com", "500px.com",
-                              "pixabay.com",
-                              "spotify.com",
-                              "rumble.com",
-                              "archive.org", "last.fm",
-                              "discogs.com", "itch.io",
-                              "codesandbox.io",
+                              "archive.org", "discogs.com",
                               "civitai.com",
                               "openart.ai",
                               "nightcafe.studio",
@@ -2568,9 +2562,11 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                             "user_details"):  # RAZ judge
                         _special = (f"{host}/{_parts[0]}"
                                     f"/{_parts[1]}")
-                    elif _bare_host == "genius.com" and _parts:
-                        # RAZ judge: genius.com/<user> names
-                        # the user (artists/<user> above).
+                    elif _parts and _bare_host in (
+                            "genius.com", "codesandbox.io", "flickr.com",
+                            "500px.com", "pixabay.com", "spotify.com",
+                            "rumble.com", "last.fm", "itch.io"):
+                        # These sites also accept direct /<user> profiles.
                         _special = f"{host}/{_parts[0]}"
                 elif _bare_host in ("linkedin.com",
                               "quora.com", "figma.com",

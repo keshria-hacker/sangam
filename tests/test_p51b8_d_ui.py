@@ -40,9 +40,9 @@ def test_320_composer_send_on_screen_without_hiding_controls():
     assert ".composer{padding-inline:var(--space-3);}" in small
     assert ".composer-wrap{padding-inline:var(--space-2);}" in small
     assert "flex-basis:54px;min-width:54px;" in small
-    assert ".composer-more-btn{\n    min-width:40px;" in small
+    assert ".composer-more-btn{\n    min-width:44px;" in small
     # Nothing hidden, no touch-floor cut: every control (mic
-    # included) stays visible at the FIX48 40px small-phone floor.
+    # included) stays visible at the 44px small-phone floor.
     assert "display:none" not in small
     assert "min-height:3" not in small
     assert "height:3" not in small

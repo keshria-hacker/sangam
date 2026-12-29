@@ -321,19 +321,19 @@ def test_media_list_names_the_job_and_says_when_text_is_cut():
 
 
 def test_media_gallery_frontend_names_jobs_and_offers_full_text():
-    media = (FE / "features/media/media.js").read_text("utf-8")
+    media = (FE / "features/media/media.js").read_text(encoding="utf-8")
     assert "j.title" in media
     assert "See the full text" in media
     assert "text_truncated" in media
     assert "lockCard" in media  # approve/cancel cannot race
-    studio = (FE / "features/media/studio.js").read_text("utf-8")
+    studio = (FE / "features/media/studio.js").read_text(encoding="utf-8")
     assert "j.title" in studio
 
 
 # ----------------------------------------------------------- research
 def test_research_plan_dirty_means_changed_since_loaded():
     research = (FE / "features/knowledge/research.js") \
-        .read_text("utf-8")
+        .read_text(encoding="utf-8")
     assert "initial:" in research
     assert "rowChanged" in research
     # The stale captured focus/pixel pair is gone; approve reads
@@ -345,7 +345,7 @@ def test_research_plan_dirty_means_changed_since_loaded():
 # ------------------------------------------------------------- design
 def test_design_download_packs_local_assets():
     studio = (FE / "features/design/design-studio.js") \
-        .read_text("utf-8")
+        .read_text(encoding="utf-8")
     assert "preview=1&inline_assets=1" in studio
     assert "packed into it" in studio
 
@@ -361,10 +361,10 @@ def test_design_preview_packs_media_srcset_icon_and_imports(tmp_path):
     (project / "large.png").write_bytes(b"large")
     (project / "icon.png").write_bytes(b"icon")
     (project / "font.woff2").write_bytes(b"font")
-    (project / "base.css").write_text("h1 { color: maroon }")
+    (project / "base.css").write_text("h1 { color: maroon }", encoding="utf-8")
     (project / "theme.css").write_text(
-        '@import "base.css" screen;\np { color: ink }')
-    (project / "app.js").write_text("document.title = 'Hi';")
+        '@import "base.css" screen;\np { color: ink }', encoding="utf-8")
+    (project / "app.js").write_text("document.title = 'Hi';", encoding="utf-8")
     entry = project / "index.html"
     entry.write_text(
         '<link rel="stylesheet" href="theme.css">'

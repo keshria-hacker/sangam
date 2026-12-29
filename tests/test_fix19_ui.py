@@ -18,6 +18,8 @@ import gzip
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
@@ -56,14 +58,14 @@ def test_slash_rows_one_height():
     # The right label repeats the /command's mode; hiding it on
     # desktop lets every description sit on one line. Trigger menus
     # keep their kind label (not scoped here).
-    assert ".slash-menu .slash-item-label{display:none;}" in BLOCK
+    assert ".slash-menu .slash-item-label{display:none;}" in SURFACES
     assert ".trigger-menu .slash-item-label" not in BLOCK
 
 
 def test_sources_panel_control_rhythm_and_one_primary():
     assert ".nb-source-picker [data-note-picker-search]" \
-        "{min-height:36px;}" in BLOCK
-    assert "font-size:var(--text-sm);}" in BLOCK
+        "{min-height:36px;}" in SURFACES
+    assert ".nb-source-picker [data-note-picker-search]{font-size:var(--text-sm);}" in SURFACES
     assert "#nbPickerDone{background:var(--accent);" in BLOCK
     assert "color:var(--on-accent);" in BLOCK
 

@@ -3486,6 +3486,7 @@ details.sg-panel-collapse > summary,
    Later style.css tail overrides re-asserted after the bases
    so sheet order cannot clobber them. */
 /* OPT-7 (D-OPT7-6): notifications panel, on the profile-popup pattern. */
+@keyframes popIn{from{opacity:0}to{opacity:1}}
 .notifications-panel{animation:popIn var(--dur-fast) var(--ease); transform-origin:bottom left; position:fixed; z-index:var(--z-top); left:12px; bottom:132px; width:320px; max-width:calc(100vw - 24px);}
 .notifications-panel-card{
   background:var(--surface-raised); border-radius:var(--radius-12); border:1px solid var(--border);

@@ -6,6 +6,8 @@ second-open). These pins keep the measured mechanisms in place.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
@@ -51,7 +53,7 @@ def test_icon_box_and_font_preload_stop_swap_shift():
 
 
 def test_knowledge_export_pinned():
-    assert ".kn-stats{flex:1 1 auto;min-width:0;}" in CSS
+    assert ".kn-stats{flex:1 1 auto;min-width:0;}" in SURFACES
 
 
 def test_welcome_caption_and_shloka_reserved():

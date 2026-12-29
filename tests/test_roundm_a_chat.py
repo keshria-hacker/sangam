@@ -41,11 +41,11 @@ os.environ["SANGAM_MOCK_PROVIDER"] = "1"
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))
 FE = ROOT / "mainfiles" / "frontend"
-MARKDOWN = (FE / "js/shared/markdown.js").read_text()
-VIEW = (FE / "js/features/chat/message_view.js").read_text()
-CHAT = (FE / "js/features/chat/chat.js").read_text()
+MARKDOWN = (FE / "js/shared/markdown.js").read_text(encoding="utf-8")
+VIEW = (FE / "js/features/chat/message_view.js").read_text(encoding="utf-8")
+CHAT = (FE / "js/features/chat/chat.js").read_text(encoding="utf-8")
 STREAM = (ROOT / "mainfiles/backend/api_routes"
-          / "chat_stream_routes.py").read_text()
+          / "chat_stream_routes.py").read_text(encoding="utf-8")
 
 
 def _run(text):

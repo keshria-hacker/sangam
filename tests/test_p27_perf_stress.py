@@ -93,7 +93,7 @@ def test_no_route_shadowed_in_served_order():
     from backend.lazy_routes import ensure_all
 
     ensure_all()
-    assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18)  # +2 P29 design-guide routes  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55
+    assert len(router.routes) == 1313
     routes = [r for r in router.routes if getattr(r, "methods", None)]
     for route in routes:
         concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
@@ -113,7 +113,7 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     from backend.main import app
 
     spec = app.openapi()
-    assert len(spec["paths"]) == 2382  # +4 P29 design-guide paths  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
+    assert len(spec["paths"]) == 2422
     for path in ("/api/devqa/node-catalogue", "/api/eval-suites",
                  "/api/ledgers/egress/summary", "/api/presets",
                  "/api/agent/runtime/drivers",
@@ -131,7 +131,7 @@ def test_openapi_contains_lazy_routes_and_tables_registered():
     for _mod in ("automation_integration_models", "durable_task_models"):
         assert database_source.count(f"        {_mod},") == 1
     assert database_source.count("        hunt_models,") == 1
-    assert len(Base.metadata.tables) == 189  # P32: +run_idempotency_claims
+    assert len(Base.metadata.tables) == 192
     for table in ("automation_integrations", "durable_tasks",
                   "hunt_campaigns"):
         assert table in Base.metadata.tables

@@ -35,10 +35,10 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 _JS = _ROOT / "mainfiles/frontend/js"
-SIDEBAR = (_JS / "features/sidebar/sidebar.js").read_text()
-TABS = (_JS / "features/tabs/tabs.js").read_text()
-SETUP = (_JS / "features/setup/setup.js").read_text()
-APP = (_JS / "app.js").read_text()
+SIDEBAR = (_JS / "features/sidebar/sidebar.js").read_text(encoding="utf-8")
+TABS = (_JS / "features/tabs/tabs.js").read_text(encoding="utf-8")
+SETUP = (_JS / "features/setup/setup.js").read_text(encoding="utf-8")
+APP = (_JS / "app.js").read_text(encoding="utf-8")
 
 
 def test_chat_back_is_a_place_not_an_overlay():

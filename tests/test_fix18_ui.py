@@ -75,7 +75,7 @@ def test_search_row_owns_focus_ring():
 
 def test_palette_selected_mode_is_filled():
     assert '.palette-modes button[aria-pressed="true"]' \
-        "{background:var(--accent);" in CSS
+        "{background:var(--accent);" in SURFACES
     assert "color:var(--on-accent);}" in CSS
 
 
@@ -98,7 +98,7 @@ def test_menu_scroll_fades_and_tab_picker_radius():
     # One consolidated both-edge fade rule set (defect lane A).
     assert ".menu-more-above.menu-more-below{mask-image" in CSS
     assert ".tab-picker-menu{min-width:min(320px, " \
-        "calc(100vw - 16px));\n  border-radius:var(--radius-md);}" in CSS
+        "calc(100vw - 16px));\n  border-radius:var(--radius-md);}" in SURFACES
 
 
 def test_chat_tools_one_text_row_and_toast_close():

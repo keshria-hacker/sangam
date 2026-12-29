@@ -41,7 +41,7 @@ _JS = _ROOT / "mainfiles/frontend/js"
 
 
 def test_sidebar_failure_is_said_and_boot_chat_names_place():
-    app = (_JS / "app.js").read_text()
+    app = (_JS / "app.js").read_text(encoding="utf-8")
     # User-tapped entry points say the sidebar could not load
     # instead of silently doing nothing; background ones stay
     # quiet and retry on next use.
@@ -51,7 +51,7 @@ def test_sidebar_failure_is_said_and_boot_chat_names_place():
         body = app[app.index(f"function {fn}"):]
         body = body[:body.index("\n}")]
         assert "sidebarUnavailable" in body, fn
-    chat = (_JS / "features/chat/chat.js").read_text()
+    chat = (_JS / "features/chat/chat.js").read_text(encoding="utf-8")
     # Opening a saved chat over an unnamed main place (boot
     # remembered chat, #chat= link) names that place, so Back
     # from the next chat (drawer/palette included) returns here.
@@ -60,7 +60,7 @@ def test_sidebar_failure_is_said_and_boot_chat_names_place():
 
 
 def test_pending_draft_pick_does_not_survive_programmatic_sync():
-    helper = (_JS / "shared/inline_editor_back.js").read_text()
+    helper = (_JS / "shared/inline_editor_back.js").read_text(encoding="utf-8")
     sync = helper[helper.index("export function syncFormDraft"):]
     sync = sync[:sync.index("\n}")]
     assert "pending.clear()" in sync

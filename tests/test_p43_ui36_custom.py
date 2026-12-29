@@ -3,6 +3,8 @@ presets honesty) + analytics default-range customization + mobile.
 Static pins in rounds 17-35 style; behaviour probe-verified."""
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 
@@ -69,4 +71,4 @@ def test_analytics_default_range_customization():
 
 
 def test_mobile_analytics_controls_44px():
-    assert ".analytics-controls select,.analytics-controls button{min-height:44px;}" in CSS
+    assert ".analytics-controls select,.analytics-controls button{min-height:44px;}" in SURFACES

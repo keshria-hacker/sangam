@@ -41,7 +41,7 @@ def test_no_raw_accent_focus_outline():
 def test_keyboard_outline_not_suppressed_on_fields():
     for sel in (".auth-card input:focus:not(:focus-visible){",
                 ".auth-alt-form input:focus:not(:focus-visible){",
-                ".auth-welcome-langrow select:focus:not(:focus-visible){",
+                ".auth-lang-btn:focus:not(:focus-visible){",
                 ".msg.user .msg-edit-textarea:focus:not(:focus-visible){",
                 ".teams-controls textarea:focus:not(:focus-visible){",
                 ".learn-answer textarea:focus:not(:focus-visible){",

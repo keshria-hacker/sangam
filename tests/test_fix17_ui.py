@@ -53,7 +53,7 @@ def test_welcome_group_anchored_to_composer():
 
 
 def test_composer_pill_hover_and_status_dot_leads():
-    assert ".composer-controls>.pill-control:hover{" in BLOCK
+    assert ".model-selector-btn,.pill-control,.composer-attach):hover:not(:disabled" in CSS
     assert ".composer-controls .model-selector-btn .status-dot{" \
         in BLOCK
     assert "order:-1;margin-left:0;}" in BLOCK

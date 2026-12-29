@@ -200,7 +200,7 @@ def test_plain_no_engine_states_and_html_lang(tmp_path,
     headers = _auth(client)
     image = client.post("/api/image/generate", headers=headers,
                         json={"prompt": "एक बिल्ली की तस्वीर"})
-    assert image.status_code == 503, image.text
+    assert image.status_code == 422, image.text
     assert "IMAGE_OPENAI_API_KEY" not in image.text
     assert "nothing was made" in image.text
     assert "Image settings" in image.text

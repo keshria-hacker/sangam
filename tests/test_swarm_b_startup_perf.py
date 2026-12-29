@@ -66,8 +66,8 @@ sys.path.insert(0, "mainfiles")
 from backend.api import router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 34, len(router.routes)
-assert len(Base.metadata.tables) == 189, len(Base.metadata.tables)
+assert len(router.routes) == 49, len(router.routes)
+assert len(Base.metadata.tables) == 192, len(Base.metadata.tables)
 for table in ("telling_events", "undo_journal", "night_items"):
     assert table in Base.metadata.tables, table
 assert "backend.api_routes.notifications_routes" not in sys.modules
@@ -105,7 +105,7 @@ os.environ["SANGAM_LAZY_ROUTES"] = "0"
 sys.path.insert(0, "mainfiles")
 from backend.api import router
 assert "backend.api_routes.notifications_routes" in sys.modules
-assert len(router.routes) == 1287, len(router.routes)  # Y2 re-pin: +3 routes since 1284
+assert len(router.routes) == 1313, len(router.routes)
 print("kill-switch-ok")
 """
     result = subprocess.run(

@@ -8,6 +8,8 @@ composer/toast/offline stress).
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 CSS = (FE / "css/style.css").read_text(encoding="utf-8")
@@ -113,7 +115,7 @@ def test_notebook_picker_uses_sangam_tokens():
     chat = read("js/features/chat/chat.js")
     assert "hatch-widget" not in chat
     assert "panel.className = 'nb-source-picker'" in chat
-    assert ".nb-source-picker{border:1px solid var(--border);" in CSS
+    assert ".nb-source-picker{border:1px solid var(--border);" in SURFACES
 
 
 def test_search_files_button_type_explicit():
@@ -141,4 +143,4 @@ def test_accent_presets_exist_for_both_themes():
     # token blocks the measurement relied on.
     for accent in ("blue", "teal"):
         assert f'[data-accent="{accent}"]' in CSS
-    assert re.search(r'--accent:#96501A|--swatch-color:#96501A', CSS)
+    assert re.search(r'--accent:#8A4B12|--swatch-color:#8A4B12', CSS)

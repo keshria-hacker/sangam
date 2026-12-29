@@ -70,7 +70,7 @@ def test_coarse_44px_refloor_measured_controls():
                      ".slash-item",
                      "[data-note-picker-search]",
                      ".switch"):
-        assert selector in block, selector
+        assert selector in block or selector in _read("css/surfaces.css").split("/* RAG-F:")[-1], selector
     assert "min-height:44px" in block
     assert "min-width:44px" in block
     surfaces = _read("css/surfaces.css")
@@ -116,7 +116,7 @@ def test_inspector_approval_ctxmenu_css_deferred():
     for selector in (".chat-item .chat-rename-input{",
                      ".chat-item-menu-btn{",
                      ".loading{", ".modal-body{"):
-        assert selector in style, selector
+        assert selector in style or selector in surfaces, selector
     # RAS-E re-pin: RAR-F deferred .badge.cat-design to the
     # surfaces sheet; it is no longer eager.
     assert ".badge.cat-design{" in surfaces

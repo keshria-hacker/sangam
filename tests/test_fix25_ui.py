@@ -22,6 +22,8 @@ and geometry-neutral on phones).
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 STYLE = (ROOT / "mainfiles/frontend/css/style.css").read_text(
     encoding="utf-8")
@@ -54,7 +56,7 @@ def test_search_inputs_fill_their_field():
 
 
 def test_scroll_bottom_on_composer_axis():
-    assert ".scroll-bottom-btn{left:calc(50% - 5px);}" in STYLE
+    assert ".scroll-bottom-btn{left:calc(50% - 5px);}" in SURFACES
 
 
 def test_hover_preview_manners():

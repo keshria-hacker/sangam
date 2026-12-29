@@ -72,7 +72,7 @@ def test_agent_run_writes_file_after_approval(tmp_path, monkeypatch):
     kinds = [s.kind for s in steps]
     assert "approval_needed" in kinds  # ask-tier floor intact
     assert "tool_result" in kinds
-    assert (tmp_path / "agent-made.txt").read_text() == "from agent"
+    assert (tmp_path / "agent-made.txt").read_text(encoding="utf-8") == "from agent"
 
 
 def test_agent_run_calls_enabled_mcp_tool_after_approval(monkeypatch):

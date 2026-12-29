@@ -55,7 +55,7 @@ def test_no_stray_comment_fragment_kills_disabled_rule():
         assert stripped.count("{") == stripped.count("}"), sheet
     css = _read("css/surfaces.css")
     assert ".tool-tab-body :is(input,select,textarea):disabled{" in css
-    assert "opacity:.75;cursor:not-allowed;background:var(--surface-sunken);}" in css
+    assert "opacity:.9;cursor:not-allowed;background:var(--surface-sunken);}" in css
 
 
 def test_forced_colors_primary_danger_keep_boundary():

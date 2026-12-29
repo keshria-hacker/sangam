@@ -277,18 +277,18 @@ def test_pat_automation_shape_guards():
     req = SimpleNamespace(
         headers={"authorization": "Bearer sg_pat_x"})
     with pytest.raises(HTTPException) as exc:
-        _pat_automation_guard(req, SimpleNamespace(enabled=True))
+        _pat_automation_guard(req, enabled=True)
     assert exc.value.status_code == 403
-    _pat_automation_guard(req, SimpleNamespace(enabled=False))
+    _pat_automation_guard(req, enabled=False)
     with pytest.raises(HTTPException) as exc:
         _pat_trigger_guard(
-            req, SimpleNamespace(enabled=False, kind="webhook"))
+            req, SimpleNamespace(enabled=False, kind="webhook"), enabled=False)
     assert exc.value.status_code == 403
     with pytest.raises(HTTPException):
         _pat_trigger_guard(
-            req, SimpleNamespace(enabled=True, kind="cron"))
+            req, SimpleNamespace(enabled=True, kind="cron"), enabled=True)
     _pat_trigger_guard(
-        req, SimpleNamespace(enabled=False, kind="cron"))
+        req, SimpleNamespace(enabled=False, kind="cron"), enabled=False)
     with pytest.raises(HTTPException):
         _pat_workflow_guard(req, {}, "cron", True)
     assert _pat_workflow_guard(req, {}, "manual", False) is True

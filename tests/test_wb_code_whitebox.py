@@ -227,7 +227,7 @@ async def test_owner_scoping_spot_checks(client):
         resp = await client.request(method, url)
         assert resp.status_code == 404, (method, url, resp.status_code)
     assert (await client.get("/api/chats")).json() == []
-    assert (await client.get("/api/projects")).json() == {"projects": []}
+    assert (await client.get("/api/projects")).json() == {"projects": [], "total": 0}
     assert (await client.get("/api/memory")).json() == []
     assert (await client.get("/api/files")).json()["files"] == []
 
@@ -283,4 +283,5 @@ def test_public_route_surface_is_exactly_the_recorded_set():
         ("POST", "/auth/forgot-password"),
         ("POST", "/auth/reset-password"),
         ("POST", "/auth/logout"),
+        ("POST", "/auth/delete-account"),
     }

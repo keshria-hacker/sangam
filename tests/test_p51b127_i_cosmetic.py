@@ -12,6 +12,8 @@ emoji icons.
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 HTML = (ROOT / "mainfiles/frontend/index.html").read_text(encoding="utf-8")
@@ -32,7 +34,7 @@ def test_one_row_rhythm_tabs_and_composer():
     tab = re.search(r"(?m)^\.tab\{([^}]*)\}", CSS).group(1)
     assert "align-items:center" in tab and "min-height:32px" in tab
     assert ".composer-controls{display:flex; align-items:center;" in CSS
-    assert ".sp-cat{min-height:40px;}" in CSS
+    assert ".sp-cat{min-height:40px;}" in SURFACES
 
 
 def test_no_emoji_icons_in_shell():

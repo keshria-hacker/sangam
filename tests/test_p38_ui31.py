@@ -25,7 +25,7 @@ def test_automations_forms_and_loads():
     # double-created on double submit, and wiped edits made during save.
     assert "Discard unsaved ${label} changes" in s
     assert "confirmDiscardForm(wrap, 'trigger')" in s
-    assert "confirmDiscardForm(wrap, 'integration')" in s
+    assert "confirmDiscardForm(wrap, 'connection')" in s
     assert "changed while saving" in s
     # A failed automations/triggers load rendered as empty: a trigger
     # could be saved with no target, an integration silently widened

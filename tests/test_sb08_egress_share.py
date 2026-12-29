@@ -83,7 +83,7 @@ def test_web_tool_handlers_honour_opt_out():
     assert "requires_confirmation=True" in builtin
     feature = _read("mainfiles/backend/tools/feature_tools.py")
     extract = feature[feature.index("async def extract_web_page_handler"):]
-    assert "account_allows_web_search" in extract[:1200]
+    assert "account_allows_web_search" in extract.split("\nasync def ", 1)[0]
     for route in ("polish_routes.py", "providers_routes.py",
                   "knowledge_routes.py"):
         assert "account_allows_web_search" in _read(

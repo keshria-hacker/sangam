@@ -53,8 +53,7 @@ def test_file_rows_truncate_long_names():
     files = _read("js/features/knowledge/files.js")
     assert "file-row-name" in files
     assert "name.title = file.filename" in files
-    css = _read("css/style.css")
-    block = css.split(".file-row-name{", 1)[1].split("}", 1)[0]
+    block = _read("css/surfaces.css").split(".file-row-name{", 1)[1].split("}", 1)[0]
     assert "text-overflow:ellipsis" in block.replace(" ", "")
 
 

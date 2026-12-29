@@ -28,6 +28,7 @@
 """
 from __future__ import annotations
 
+from tests.route_request import empty_request
 import asyncio
 import json
 import os
@@ -94,9 +95,9 @@ def test_pat_fetch_heavy_doors_session_only():
     for path in blocked:
         for scopes in (["admin-lite"], ["chat"], ["read"], ["notify"]):
             assert not pat_allows(scopes, "POST", path), (scopes, path)
-    # Reads and ordinary writes unchanged.
+    # Backup reads are session-only. Ordinary reads and chat writes remain available.
     assert pat_allows(["read"], "GET", "/api/models")
-    assert pat_allows(["read"], "GET", "/api/backups")
+    assert not pat_allows(["read"], "GET", "/api/backups")
     assert pat_allows(["read"], "GET", "/api/agents/registry-freshness")
     assert pat_allows(["admin-lite"], "POST", "/api/chats/c1/messages")
 
@@ -242,7 +243,7 @@ def test_agent_automation_workflow_light_lists():
             assert detail["system_prompt"] == "s" * 5000
 
             runs = (await list_automation_runs(
-                "a1", db=db, user=user))["runs"]
+                "a1", request=empty_request(), db=db, user=user))["runs"]
             by_id = {r["id"]: r for r in runs}
             assert by_id["ar1"]["state_before"] == {
                 "hash": "h1", "excerpt": "price 10\n",

@@ -122,7 +122,7 @@ def test_backend_cleaning_and_plain_errors(tmp_path, monkeypatch):
                         tmp_path / "SangamInstall")
     shared = tmp_path / "my project"
     shared.mkdir()
-    (shared / "notes.txt").write_text("x")
+    (shared / "notes.txt").write_text("x", encoding="utf-8")
     assert clean_folder_path_input(f'  "{shared}/" ') == str(shared)
     assert validate_grant_path(f'"{shared}"') == shared.resolve()
     assert validate_grant_path(f"'{shared}/'") == shared.resolve()

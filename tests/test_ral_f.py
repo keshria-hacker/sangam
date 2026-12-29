@@ -123,7 +123,7 @@ def test_popover_and_canvas_css_deferred():
     for selector in (".home-view",
                      ".settings-label{", ".modal-body{",
                      ".badge.cat-design{", ".loading{"):
-        assert selector in style, selector
+        assert selector in style or selector in surfaces, selector
     index = _read("index.html")
     assert "sangam:colour-vision" in index
     # Popovers still start hidden in the markup.
@@ -266,7 +266,7 @@ def test_disabled_opacity_keeps_text_at_least_aa():
           ("#B4AA97", "#1C1A17", "#1C1A17")], 3.0),
     ]
     for css, selector, grounds, floor in cases:
-        opacity = _opacity(css, selector)
+        opacity = _opacity(css if selector in css else surfaces, selector)
         for text, elem_bg, page in grounds:
             assert _effective(_hex(text), _hex(elem_bg),
                               _hex(page), opacity) >= floor, \

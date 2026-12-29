@@ -39,7 +39,7 @@ def test_sheets_brace_balanced_and_fix13_blocks_at_top_level():
 def test_profile_popup_one_rhythm():
     # UITABS column width + menu rows win over UIWELCOME 248/40;
     # coarse pointers keep the 44px floor.
-    assert ".profile-popup,.profile-popup-card{width:min(260px" in BLOCK
+    assert ".profile-popup,.profile-popup-card{width:min(260px" in SURF
     assert ".profile-popup-item{min-height:36px;}" in BLOCK
     assert "@media (pointer:coarse){.profile-popup-item{min-height:44px;}}" in BLOCK
 
@@ -49,9 +49,9 @@ def test_composer_control_type():
 
 
 def test_slash_menu_and_attachment_chips():
-    assert ".slash-menu,.trigger-menu{border-radius:var(--radius-md);" in BLOCK
-    assert "max-height:min(320px,calc(100dvh - 180px))" in BLOCK
-    assert ".slash-item{font-size:var(--text-sm)" in BLOCK
+    assert ".slash-menu,.trigger-menu{border-radius:var(--radius-md);" in SURF
+    assert "max-height:min(320px,calc(100dvh - 180px))" in SURF
+    assert ".slash-item{font-size:var(--text-sm)" in SURF
     assert ".file-chips{padding-inline:0;}" in BLOCK
     assert ".file-chip{border-radius:var(--radius-12);font-size:var(--text-sm);}" in BLOCK
     assert ".file-chip-remove{min-width:36px;min-height:36px;}" in BLOCK

@@ -40,11 +40,11 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 _JS = _ROOT / "mainfiles/frontend/js"
-SETUP = (_JS / "features/setup/setup.js").read_text()
-AUTH = (_JS / "features/auth/auth.js").read_text()
-CHAT = (_JS / "features/chat/chat.js").read_text()
-PREFS = (_JS / "features/settings/preferences_section.js").read_text()
-CSS = (_ROOT / "mainfiles/frontend/css/style.css").read_text()
+SETUP = (_JS / "features/setup/setup.js").read_text(encoding="utf-8")
+AUTH = (_JS / "features/auth/auth.js").read_text(encoding="utf-8")
+CHAT = (_JS / "features/chat/chat.js").read_text(encoding="utf-8")
+PREFS = (_JS / "features/settings/preferences_section.js").read_text(encoding="utf-8")
+CSS = (_ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 
 
 def test_setup_step2_back_returns_to_step1():
@@ -85,8 +85,10 @@ def test_password_show_hide_toggles():
     for field in ("authPassword", "authConfirmPassword",
                   "authResetPassword", "authResetConfirm"):
         assert f"'{field}'" in AUTH
-    assert "'Show password'" in AUTH and "'Hide password'" in AUTH
-    assert "aria-pressed" in AUTH
+    toggle = (_JS / "shared/password_toggle.js").read_text(encoding="utf-8")
+    assert "addPasswordShowHide(" in AUTH
+    assert "`Hide ${noun}` : `Show ${noun}`" in toggle
+    assert "aria-pressed" in toggle
     # Plain-word toggle, at least 44px tall for phone fingers.
     assert ".auth-pw-toggle{" in CSS
     assert "min-height:44px" in CSS.split(".auth-pw-toggle{")[1][:300]

@@ -18,26 +18,28 @@ real backend + Chromium); see docs/planning/fix48/FIX48-A.md.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parent.parent
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 BLOCK = CSS.split("/* FIX48-A:", 1)[1]
 
 
 def test_design_controls_share_one_lane_desktop():
-    assert ".design-group{display:grid;grid-template-columns:9.5em minmax(0,1fr);" in BLOCK
-    assert ".design-control{grid-column:2;display:grid;" in BLOCK
-    assert "grid-template-columns:9em minmax(0,auto) auto" in BLOCK
-    assert ".design-control .sg-segmented{justify-self:start;}" in BLOCK
+    assert ".design-group{display:grid;grid-template-columns:9.5em minmax(0,1fr);" in SURFACES
+    assert ".design-control{grid-column:2;display:grid;" in SURFACES
+    assert "grid-template-columns:9em minmax(0,auto) auto" in SURFACES
+    assert ".design-control .sg-segmented{justify-self:start;}" in SURFACES
 
 
 def test_design_slider_widens_and_fills_phone_row():
-    assert ".design-control .studio-range{width:16em;max-width:100%;}" in BLOCK
-    assert ".design-control .studio-range{flex:1 1 auto;width:auto;min-width:0;}" in BLOCK
+    assert ".design-control .studio-range{width:16em;max-width:100%;}" in SURFACES
+    assert ".design-control .studio-range{flex:1 1 auto;width:auto;min-width:0;}" in SURFACES
 
 
 def test_narrow_phone_model_name_gets_the_space():
     assert "@media (max-width:380px)" in BLOCK
-    assert "width:40px;min-width:40px;height:40px;min-height:40px;" in BLOCK
+    assert "width:44px;min-width:44px;height:44px;min-height:44px;" in BLOCK
     # Composer height held: the row itself stays 44px.
     assert ".composer-controls:has(>[data-format-toggle]){gap:0;min-height:44px;}" in BLOCK
 

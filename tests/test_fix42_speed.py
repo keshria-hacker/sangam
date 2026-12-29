@@ -28,6 +28,7 @@
 """
 from __future__ import annotations
 
+from tests.route_request import empty_request
 import asyncio
 import json
 import os
@@ -134,7 +135,7 @@ def test_light_lists_and_detail_whole():
             assert len(whole["body"]) == 55_000
             assert whole["variables"][0]["name"] == "name"
 
-            out = await list_email_drafts(db=db, user=u)
+            out = await list_email_drafts(request=empty_request(), db=db, user=u)
             assert len(json.dumps(out).encode()) < 100_000
             assert out["total"] == 50
             row = out["drafts"][0]
@@ -147,12 +148,12 @@ def test_light_lists_and_detail_whole():
             assert row["attachment_names"] == ["f.txt"]
             assert "attachments" not in row
             assert row["subject"] and row["to"] == ["a@b.c"]
-            whole = await get_email_draft(row["id"], db=db, user=u)
+            whole = await get_email_draft(row["id"], request=empty_request(), db=db, user=u)
             assert len(whole["body"]) == 20_000
             assert whole["cc"] == ["c@d.e"]
             assert whole["attachments"][0]["filename"] == "f.txt"
             with pytest.raises(HTTPException) as exc:
-                await get_email_draft(row["id"], db=db, user=other)
+                await get_email_draft(row["id"], request=empty_request(), db=db, user=other)
             assert exc.value.status_code == 404
 
             out = await list_transcript_rows(db=db, user=u)

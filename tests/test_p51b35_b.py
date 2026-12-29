@@ -16,8 +16,9 @@ def test_plain_hunt_words():
     assert "tick resume to carry on" in SRC
     assert "The places to check need to be a list" in SRC
     assert "That preview could not be found" in SRC
+    literals = [node.value for node in ast.walk(ast.parse(SRC))
+                if isinstance(node, ast.Constant) and isinstance(node.value, str)]
     for bad in ("payload.code", "advance payload is too large",
                 "pass resume=true", "payload.endpoints",
-                '"dry-run plan not found"'):
-        assert bad not in SRC, bad
-    ast.parse(SRC)
+                "dry-run plan not found"):
+        assert all(bad not in text for text in literals), bad

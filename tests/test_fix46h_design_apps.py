@@ -74,6 +74,9 @@ def test_no_reference_branding_in_frontend():
                 "vendor" not in path.parts:
             text = path.read_text(errors="ignore",
                                   encoding="utf-8").lower()
+            # A supported file extension is not UI branding.
+            if path == FE / "js/shared/downloads.js":
+                text = text.replace("'excalidraw', 'drawio'", "")
             for name in names:
                 # Pre-existing file-format interoperability label in
                 # diagrams.js (.excalidraw import/export) is a format

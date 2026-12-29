@@ -177,7 +177,7 @@ def test_media_no_engine_plain_states(tmp_path, monkeypatch):
     h = _auth(client)
     r = client.post("/api/image/generate", headers=h,
                     json={"prompt": "a calm lake"})
-    assert r.status_code == 503
+    assert r.status_code == 422
     assert "nothing was made" in r.json()["detail"]
     for kind in ("video", "music"):
         r = client.post("/api/media-jobs", headers=h,
@@ -261,7 +261,7 @@ def test_dictation_no_engine_plain_and_note_saved(tmp_path, monkeypatch):
                     data={"translate_to_english": "true"})
     assert r.status_code == 503
     detail = r.json()["detail"]
-    assert "voice typing is not set up" in detail
+    assert "Listening is not set up" in detail
     assert "not sent anywhere" in detail
     assert "faster-whisper" not in detail and "VOICE_" not in detail
     # A voice note is still saved without a transcript — never lost,

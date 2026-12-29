@@ -139,7 +139,7 @@ def test_secret_file_path_predicate():
 
     for path in (".env", ".env.local", "app/.envrc", ".npmrc",
                  ".netrc", ".pypirc", ".git-credentials",
-                 ".ssh/id_rsa", "id_ecdsa", "id_dsa", "cert.pem",
+                 ".ssh/id_rsa", "id_ecdsa", "id_dsa", ".cloudflared/cert.pem",
                  "keystore.jks", "vault.kdbx", ".aws/credentials",
                  ".kube/config", ".docker/config.json",
                  ".gnupg/private-keys-v1.d/abc.key",
@@ -147,7 +147,7 @@ def test_secret_file_path_predicate():
                  "my-credentials.json"):
         assert is_secret_file_path(path), path
     for path in ("notes.txt", "src/main.py", ".env.example",
-                 ".env.sample", "id_rsa.pub", "README.md",
+                 ".env.sample", "id_rsa.pub", "cert.pem", "README.md",
                  "config/settings.json", ".gitignore"):
         assert not is_secret_file_path(path), path
 
@@ -162,10 +162,10 @@ def test_read_file_refuses_secret_twins(tmp_path):
     try:
         for name in (".envrc", ".npmrc", ".git-credentials",
                      "id_ecdsa"):
-            result = builtin._read_file_sync(name)
+            result = builtin._read_file_sync(tmp_path / name, name)
             assert "error" in result, (name, result)
             assert "abc123" not in str(result), name
-        assert builtin._read_file_sync("notes.txt")["content"] == "hello\n"
+        assert builtin._read_file_sync(tmp_path / "notes.txt", "notes.txt")["content"] == "hello\n"
     finally:
         builtin.tool_root_override.reset(token)
 

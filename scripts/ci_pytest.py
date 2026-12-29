@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -34,7 +35,14 @@ class TestSlice:
         })
         if failures:
             # Only test names belong in the check summary, never captured data.
-            print("::error::Failing tests: " + ", ".join(failures).replace("%", "%25"))
+            batch = []
+            for name in failures:
+                safe_name = re.sub(r"[^a-zA-Z0-9_./:-]", "_", name)
+                if len(", ".join([*batch, safe_name])) > 3400 and batch:
+                    print("::notice::Failing tests: " + ", ".join(batch))
+                    batch.clear()
+                batch.append(safe_name)
+            print("::notice::Failing tests: " + ", ".join(batch))
 
 
 if __name__ == "__main__":

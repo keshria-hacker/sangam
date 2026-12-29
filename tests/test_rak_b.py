@@ -40,7 +40,7 @@ _JS = _ROOT / "mainfiles/frontend/js"
 
 
 def _read(rel: str) -> str:
-    return (_JS / rel).read_text()
+    return (_JS / rel).read_text(encoding="utf-8")
 
 
 SETTINGS_PAGE = _read("features/settings/settings_page.js")

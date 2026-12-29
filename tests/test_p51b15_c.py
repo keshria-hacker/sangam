@@ -17,6 +17,8 @@ import struct
 import subprocess
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parent.parent
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(
     encoding="utf-8")
@@ -29,7 +31,7 @@ def test_tab_picker_list_scrolls_inside_capped_menu():
     assert ".tab-picker-search{flex:none}" in block
     # The cap it scrolls inside is still there.
     assert "max-height:70vh" in CSS
-    assert ".tab-picker-list{overflow-y:auto;" in CSS
+    assert ".tab-picker-list{overflow-y:auto;" in SURFACES
 
 
 def test_fold_model_filter_chips_wrap_onscreen():
@@ -38,7 +40,7 @@ def test_fold_model_filter_chips_wrap_onscreen():
     assert ".model-provider-filters{flex-wrap:wrap;overflow-x:visible}" \
         in block
     # >=312px keeps the one-row scroll strip (320/390 unchanged).
-    assert ".model-provider-filters{display:flex;" in CSS
+    assert ".model-provider-filters{display:flex;" in SURFACES
     assert "overflow-x:auto" in CSS
 
 

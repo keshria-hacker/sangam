@@ -53,7 +53,7 @@ _JS = _ROOT / "mainfiles/frontend/js"
 
 
 def _read(rel: str) -> str:
-    return (_JS / rel).read_text()
+    return (_JS / rel).read_text(encoding="utf-8")
 
 
 AUTH_JS = _read("features/auth/auth.js")
@@ -211,7 +211,7 @@ SECRET_BOXES = {
 def test_every_secret_box_show_hide():
     helper = _JS / "shared/password_toggle.js"
     assert helper.exists(), "shared password toggle helper missing"
-    source = helper.read_text()
+    source = helper.read_text(encoding="utf-8")
     assert "auth-pw-wrap" in source and "auth-pw-toggle" in source
     assert "aria-pressed" in source
     assert "Show " in source and "Hide " in source

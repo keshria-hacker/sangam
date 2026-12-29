@@ -55,7 +55,7 @@ _JS = _ROOT / "mainfiles/frontend/js"
 
 
 def _read(rel: str) -> str:
-    return (_JS / rel).read_text()
+    return (_JS / rel).read_text(encoding="utf-8")
 
 
 AUTH_JS = _read("features/auth/auth.js")

@@ -173,7 +173,7 @@ def test_driver_host_canonical_and_artefact_names(tmp_path):
         r"const usedArtefactNames.*?^  \};", src, re.S | re.M)
     assert match, "artefactFile helper not found"
     existing = tmp_path / "page.pdf"
-    existing.write_text("old")
+    existing.write_text("old", encoding="utf-8")
     script = (
         "const path = require('path');\n"
         "const fs = require('fs');\n"

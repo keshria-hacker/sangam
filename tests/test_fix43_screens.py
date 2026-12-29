@@ -58,6 +58,8 @@ composer/tab 36px desktop rows, palette mode buttons 36px.
 
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 
@@ -82,7 +84,7 @@ def test_code_data_fields_no_spellcheck():
     assert 'aria-label="Test input (JSON)"' in wf
     devqa = _read("js/features/work/devqa.js")
     assert 'id="dqSecCode" class="provider-key-input w-full" rows="6" spellcheck="false"' in devqa
-    assert 'id="daCsv" class="provider-key-input" rows="6" spellcheck="false"' in _read(
+    assert 'id="daCsv" name="csv" class="provider-key-input" rows="6" spellcheck="false"' in _read(
         "js/features/create/data_analysis.js")
     assert 'data-diag-editor rows="10" spellcheck="false"' in _read(
         "js/features/create/diagrams.js")
@@ -131,9 +133,9 @@ def test_plain_words():
 def test_transparent_output_and_suggestion_floor():
     css = _read("css/style.css")
     # RO-E: ca preview/map rules + this override live in deferred
-    # surfaces.css now; lib-skill-md stays eager. Same look.
+    # surfaces.css along with lib-skill-md. Same look.
     surfaces = _read("css/surfaces.css")
-    assert ".lib-skill-md{background:transparent;" in css
+    assert ".lib-skill-md{background:transparent;" in SURFACES
     assert ".ca-file-preview,.ca-map-out{background:transparent;" in surfaces
     assert ".suggestion-card{min-height:44px;}" in css
 

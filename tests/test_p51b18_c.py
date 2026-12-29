@@ -16,8 +16,11 @@ and saved themes dropped the banner colour. After: probe green,
 avatar/gradient text >=4.5 at strength 1.
 """
 import json
+import re
 import subprocess
 from pathlib import Path
+
+from tests.ui_styles import SURFACES
 
 ROOT = Path(__file__).resolve().parent.parent
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
@@ -30,13 +33,16 @@ SAVED_URL = (ROOT / "mainfiles/frontend/js/shared/saved_themes.js").as_uri()
 
 def test_accent_soft_never_an_opaque_ground():
     # Text/border uses stay; opaque grounds behind primary text go.
-    # Sole survivor: auth-submit hover, whose text is --on-accent
+    # Auth and primary action hovers use --on-accent text
     # (measured >=4.5 on accent-soft in the probe token matrix).
-    for line in CSS.splitlines():
-        if 'background:var(--accent-soft)' in line:
-            assert '.auth-submit:hover' in line, line
+    selectors = re.findall(r"([^{}]+)\{[^{}]*background:var\(--accent-soft\)", CSS)
+    assert len(selectors) == 2
+    for selector in selectors:
+        assert selector.strip().startswith((
+            ".auth-submit:hover", ":is(.btn-primary,.new-chat-btn,.send-btn):hover"
+        )), selector
     assert ('.hub-avatar[data-avatar-color="indigo"]'
-            '{background:rgba(var(--accent-rgb),.16);}') in CSS
+            '{background:rgba(var(--accent-rgb),.16);}') in SURFACES
     # Gradient wash is an 18% accent tint in both scopes (P51B21-C:
     # 22% put dark/teal secondary at 4.47): clears 4.5 at strength 1.
     assert CSS.count(

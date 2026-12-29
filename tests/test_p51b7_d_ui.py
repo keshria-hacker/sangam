@@ -13,6 +13,8 @@ h3 16.38px/700 (Code) vs 15px/600 (Documents), suggestion border
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
@@ -46,12 +48,12 @@ def test_suggestion_boundary_visible_and_group_label_floor():
 
 
 def test_design_name_column_and_phone_model_room():
-    assert ".design-control-name{flex:0 0 11em;}" in BLOCK
+    assert ".design-control-name{flex:0 0 11em;}" in SURFACES
     phone = BLOCK[BLOCK.index("@media (max-width:640px)"):]
     assert ".composer-controls .model-selector{flex:1 1 0" in phone
     assert ".provider-dot{display:none;}" in phone
     # 44px touch floor is not the squeeze source.
-    assert "min-height:4" not in phone
+    assert "min-height:44px" in phone
     assert "height:40px" not in phone
 
 

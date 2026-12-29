@@ -11,6 +11,8 @@ say when new reply text arrived below. Static pins in rounds
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 
@@ -78,7 +80,7 @@ def test_jump_button_says_new_reply_below():
     assert "noteNewContent" in AUTOSCROLL
     assert "New reply below" in AUTOSCROLL
     assert "noteNewContent" in CHAT
-    assert "data-new-below" in CSS
+    assert "data-new-below" in SURFACES
 
 
 def test_design_records_ui42():

@@ -11,6 +11,8 @@ Chromium re-probe in the batch record.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 
@@ -29,9 +31,8 @@ def test_approval_card_wraps_and_buttons_stay_whole():
 
 
 def test_approval_strip_clears_sidebar_toggle_and_wraps():
-    css = _read("css/style.css")
-    assert ".app-shell.sidebar-closed .approval-strip{padding-left:calc(var(--space-24) + var(--space-4));}" in css  # 56px lane, token form (slop gate)
-    assert ".approval-strip-main .settings-hint{overflow-wrap:anywhere;" in css
+    assert ".app-shell.sidebar-closed .approval-strip{padding-left:calc(var(--space-24) + var(--space-4));}" in SURFACES  # 56px lane, token form (slop gate)
+    assert ".approval-strip-main .settings-hint{overflow-wrap:anywhere;" in SURFACES
 
 
 def test_approvals_speak_plain_words():

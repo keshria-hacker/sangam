@@ -19,6 +19,7 @@ composer/chat-path or CSS change.
 """
 from __future__ import annotations
 
+from tests.route_request import empty_request
 import asyncio
 import gzip
 import json
@@ -326,6 +327,7 @@ def test_life_summary_light_notes_patched(tmp_path, monkeypatch):
     async def _run():
         async with _session() as db:
             summary = await life_summary(
+                request=empty_request(),
                 db=db, user=SimpleNamespace(id="u1"))
             from sqlalchemy import select
 

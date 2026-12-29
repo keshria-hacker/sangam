@@ -165,7 +165,8 @@ def test_kept_approval_row_models_still_exist():
 def test_reduced_motion_is_one_merged_block():
     css = _STYLE_CSS.read_text(encoding="utf-8")
     blocks = re.findall(r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)", css)
-    assert len(blocks) == 1, f"expected exactly 1 reduced-motion block, found {len(blocks)}"
+    assert len(blocks) == 2  # Global motion policy and the toast countdown.
+    assert "@media (prefers-reduced-motion:reduce){.toast-progress{display:none}}" in css
     block = css[css.index("@media (prefers-reduced-motion: reduce)"):]
     block = block[: block.index("/* High contrast mode support */")]
     assert "animation-duration: .001ms" in block

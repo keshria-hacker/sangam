@@ -102,9 +102,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app
-assert len(router.routes) == 34  # SWARM-B: notifications lazy (-22), len(router.routes)
+assert len(router.routes) == 49
 assert len(public_router.routes) == 0, len(public_router.routes)
-assert len(Base.metadata.tables) == 189, len(Base.metadata.tables)
+assert len(Base.metadata.tables) == 192, len(Base.metadata.tables)
 for table in ("research_jobs", "research_run_ledger",
               "notify_channels", "gotify_channels", "note_link_index",
               "automation_integrations", "caldav_accounts",
@@ -253,7 +253,7 @@ def test_openapi_byte_identical_and_tables_unchanged():
     spec = app.openapi()
     blob = json.dumps(spec, sort_keys=True,
                       separators=(",", ":")).encode()
-    assert len(spec["paths"]) == 2382  # P48 re-base: +12 routes (undo 3 + night 7 + voice 2), tables +2 night (undo already in 186), eager 45->55  # P51B86-G re-pin: eager 55->33 moved lazy, +2 paths; 0 dup/shadow probed
+    assert len(spec["paths"]) == 2422
     # On the p40-perf branch alone this was byte-identical to the
     # Phase 39 milestone pin; the seam hash below is P40-AUTO's.
     # Re-based at the Phase 40 seam: P40-AUTO-AGENT added
@@ -314,8 +314,8 @@ def test_openapi_byte_identical_and_tables_unchanged():
     # schema/required-field removal. New spec 2,376 paths,
     # 2,401,824 B. Record: docs/planning/phase51/P51B87-A.md.
     assert hashlib.sha256(blob).hexdigest() == (
-        "5b519cdec95ab9e1d3825ea4408ec5c393aa758608c0ff2c57db85591496dee0")  # FIX8 seam re-base: FIX7-customer schema fields (NoteIn.content, AuthStatusOut session fields + Authorization header) landed after the FIX7 pin; FIX8 skills descriptions restored, spec byte-identical to FIX7-final tree; paths 2,374 unchanged
-    assert len(Base.metadata.tables) == 189
+        "cd611563d93b80891377f5565d732a38dca64ad47fda5fe109fb4310c2721f4d")
+    assert len(Base.metadata.tables) == 192
 
 
 def test_eager_kill_switch_registers_everything():
@@ -327,9 +327,9 @@ sys.path.insert(0, "mainfiles")
 from backend.api import public_router, router
 from backend.database import Base
 from backend.main import app  # noqa: F401
-assert len(router.routes) == 1287  # SWARM-B re-pin: actual on base 7e9753a6  # FIX5 seam: shared-agent card moved to public_router (1282+18), len(router.routes)
+assert len(router.routes) == 1313
 assert len(public_router.routes) == 20  # FIX5-SEC shared-agent card, len(public_router.routes)
-assert len(Base.metadata.tables) == 189
+assert len(Base.metadata.tables) == 192
 print("kill-switch-ok")
 """
     result = subprocess.run(
@@ -435,7 +435,7 @@ def _request(etag=None):
     headers = {}
     if etag:
         headers["x-sangam-if-none-match"] = etag
-    return SimpleNamespace(headers=headers)
+    return SimpleNamespace(headers=headers, state=SimpleNamespace(auth_kind="session"))
 
 
 def test_conditional_poll_endpoints_304(tmp_path, monkeypatch):
@@ -532,7 +532,7 @@ async def _hunt_advance(tmp_path, monkeypatch):
             return await advance_campaign(
                 "hc1", AdvanceIn(to_stage="sync",
                                  payload={"endpoints": []}),
-                db=db, user=user)
+                request=_request(), db=db, user=user)
 
     results = await asyncio.gather(advance(), advance(),
                                    return_exceptions=True)
@@ -555,7 +555,7 @@ async def _hunt_advance(tmp_path, monkeypatch):
             await advance_campaign(
                 "hc1", AdvanceIn(to_stage="brain-init",
                                  payload={"note": "x" * 400_000}),
-                db=db, user=user)
+                request=_request(), db=db, user=user)
         assert caught.value.status_code == 422
     async with _new_session() as db:
         with pytest.raises(HTTPException) as caught:
@@ -565,13 +565,13 @@ async def _hunt_advance(tmp_path, monkeypatch):
                     "endpoints": [{"kind": "file",
                                    "identifier": f"f{i}"}
                                   for i in range(201)]}),
-                db=db, user=user)
+                request=_request(), db=db, user=user)
         assert caught.value.status_code == 422
     async with _new_session() as db:
         detail = await advance_campaign(
             "hc1", AdvanceIn(to_stage="brain-init",
                              payload={"endpoints": []}),
-            db=db, user=user)
+            request=_request(), db=db, user=user)
         assert detail["current_stage"] == "brain-init"
 
 

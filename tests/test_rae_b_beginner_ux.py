@@ -37,11 +37,11 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 _JS = _ROOT / "mainfiles/frontend/js"
-CHAT = (_JS / "features/chat/chat.js").read_text()
-SIDEBAR = (_JS / "features/sidebar/sidebar.js").read_text()
-SETUP = (_JS / "features/setup/setup.js").read_text()
-SECTIONS = (_JS / "features/settings/sections.js").read_text()
-AUTH_PY = (_ROOT / "mainfiles/backend/auth.py").read_text()
+CHAT = (_JS / "features/chat/chat.js").read_text(encoding="utf-8")
+SIDEBAR = (_JS / "features/sidebar/sidebar.js").read_text(encoding="utf-8")
+SETUP = (_JS / "features/setup/setup.js").read_text(encoding="utf-8")
+SECTIONS = (_JS / "features/settings/sections.js").read_text(encoding="utf-8")
+AUTH_PY = (_ROOT / "mainfiles/backend/auth.py").read_text(encoding="utf-8")
 
 
 def test_first_send_chat_names_its_place():

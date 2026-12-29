@@ -68,7 +68,7 @@ def test_disclosure_and_form_placement():
     assert ".sg-prose-toggle{display:block" in BLOCK
     # Hub form centred in its column; time/date stack like the rest.
     assert ".tool-tab-body .hub-form{margin-inline:auto;}" in BLOCK
-    assert '.hub-form input[type="time"]' in BLOCK
+    assert '.hub-form input[type="time"]' in SURF
     # Automation checkbox helpers were 11px; legend read as a heading.
     assert ".tool-tab-body .popover-check small{font-size:var(--text-meta);}" in BLOCK
     assert ".tool-tab-body .hub-tools-field legend{font-size:var(--text-sm);" in BLOCK

@@ -2,6 +2,8 @@
 
 import argparse
 import hashlib
+import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -74,6 +76,8 @@ def verify_fixtures(directory: Path, *, download: bool) -> None:
 def run_suite(script: Path) -> int:
     print(f"Running {script.name}", flush=True)
     skipped = []
+    frame = None
+    location = re.compile(r'File ".*[/\\]' + re.escape(script.name) + r'", line (\d+), in (\w+)')
     with subprocess.Popen(
         [sys.executable, "-X", "utf8", "-u", str(script)],
         cwd=ROOT,
@@ -85,9 +89,15 @@ def run_suite(script: Path) -> int:
     ) as process:
         for line in process.stdout:
             print(line.rstrip(), flush=True)
+            if match := location.search(line):
+                frame = match.groups()
             if line.startswith("SKIP:"):
                 skipped.append(line.strip())
         status = process.wait()
+    if status and os.getenv("GITHUB_ACTIONS"):
+        number, function = frame or ("1", "startup")
+        print(f"::error file=tests/e2e/{script.name},line={number}::"
+              f"Browser release failed in {function} (exit {status})")
     if status:
         return status
     if skipped:

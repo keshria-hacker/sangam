@@ -187,7 +187,7 @@ def test_diff_scrubs_secret_values_in_ordinary_files(tmp_path,
     assert fake_key not in _unified_diff(before, after, "config.py")
     # Approval preview diff: same scrub (paired card included).
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
-    (tmp_path / "config.py").write_text(before)
+    (tmp_path / "config.py").write_text(before, encoding="utf-8")
     change = asyncio.run(file_change_preview(
         "edit_file",
         {"path": "config.py", "old_text": "x = 1",

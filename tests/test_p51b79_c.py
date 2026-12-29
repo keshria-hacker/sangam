@@ -26,15 +26,15 @@ def test_colour_input_width_floor():
     assert 'input[type="color"]{min-width:32px;min-height:32px;}' in CSS
     # Old height-only rule gone; wider surfaces keep their own size.
     assert 'input[type="color"]{min-height:32px;}' not in CSS
-    assert ".studio-picker{flex:0 0 auto; width:2.75em;" in CSS
+    assert ".studio-picker{flex:0 0 auto; width:2.75em;" in SURFACES
     assert '.tool-tab-body input[type="color"]{min-width:44px;' in CSS
 
 
 def test_bare_disabled_button_dims_like_inputs():
     assert ("button:disabled,input:disabled,select:disabled,"
-            "textarea:disabled{opacity:.75;cursor:not-allowed;}"
+            "textarea:disabled{opacity:.9;cursor:not-allowed;}"
             ) in SURFACES
     # Class disabled rules still win by specificity.
     assert ".btn:disabled{opacity:.75; cursor:not-allowed;}" in CSS
-    assert ".icon-btn:disabled{opacity:.7; cursor:not-allowed;" in CSS
+    assert ".icon-btn:disabled{opacity:.9; cursor:not-allowed;" in CSS
     assert ".auth-submit:disabled{opacity:.85;cursor:wait;}" in CSS

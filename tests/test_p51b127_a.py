@@ -19,6 +19,7 @@ Authored plain sentences must be preserved exactly.
 """
 from __future__ import annotations
 
+from tests.route_request import empty_request
 import asyncio
 import os
 import sys
@@ -225,13 +226,13 @@ def test_route_fragments_are_plain_sentences():
 
     with pytest.raises(HTTPException) as caught:
         asyncio.run(read_notification(
-            MARKER, db=FakeDb(), user=SimpleNamespace(id="u1")))
+            empty_request(), MARKER, db=FakeDb(), user=SimpleNamespace(id="u1")))
     _plain(caught.value.detail)
     assert MARKER not in caught.value.detail
 
     with pytest.raises(HTTPException) as caught:
         asyncio.run(telling_ack_all(
-            _TellingAckAllIn(importance=MARKER), db=FakeDb(),
+            empty_request(), _TellingAckAllIn(importance=MARKER), db=FakeDb(),
             user=SimpleNamespace(id="u1")))
     _plain(caught.value.detail)
 

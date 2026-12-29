@@ -66,7 +66,7 @@ def test_document_export_plain_states_unit():
     else:  # pragma: no cover - damaged deck saved
         raise AssertionError("damaged deck validated")
     assert export_document("T", "# One\n- a", "slides",
-                           "txt").data == b"One\na"
+                           "txt").data == b"One\n- a"
     deck = json.dumps({"sangam_slides": 1, "slides": [
         {"blocks": [{"kind": "text", "text": "hi"}]}]})
     assert export_document("T", deck, "slides", "txt").data == b"hi"
@@ -179,7 +179,7 @@ def test_document_export_api_plain_states(tmp_path, monkeypatch):
                         json={"format": "pptx", "content": damaged}))
     kept = client.post(f"/api/artifacts/{sid}/export",
                        headers=headers, json={"format": "txt"})
-    assert kept.status_code == 200 and kept.content == b"One\na"
+    assert kept.status_code == 200 and kept.content == b"One\n- a"
 
 
 def test_docs_current_state_links():

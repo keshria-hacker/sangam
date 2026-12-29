@@ -25,6 +25,8 @@ Phone composer 374x134 before and after.
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 STYLE = (ROOT / "mainfiles/frontend/css/style.css").read_text(
     encoding="utf-8")
@@ -77,7 +79,7 @@ def test_edit_in_bubble_lane_actions_hidden():
     assert 'node.classList.remove("msg-editing");' in MSG
     assert ".msg.msg-editing .msg-actions{display:none;}" in STYLE
     assert ".msg.user .msg-edit-textarea{width:min(75%,40rem);}" \
-        in STYLE
+        in SURFACES
 
 
 def test_density_moves_whole_row():

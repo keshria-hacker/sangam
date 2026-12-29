@@ -36,9 +36,9 @@ from pathlib import Path
 os.environ["TEST_MODE"] = "1"
 _ROOT = Path(__file__).resolve().parents[1]
 _JS = _ROOT / "mainfiles/frontend/js"
-SIDEBAR = (_JS / "features/sidebar/sidebar.js").read_text()
-TABS = (_JS / "features/tabs/tabs.js").read_text()
-SMOKE = (_ROOT / "tests/e2e/verify_app_smoke.py").read_text()
+SIDEBAR = (_JS / "features/sidebar/sidebar.js").read_text(encoding="utf-8")
+TABS = (_JS / "features/tabs/tabs.js").read_text(encoding="utf-8")
+SMOKE = (_ROOT / "tests/e2e/verify_app_smoke.py").read_text(encoding="utf-8")
 
 
 def test_drawer_escape_consumes_the_event():

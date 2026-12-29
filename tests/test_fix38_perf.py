@@ -27,6 +27,7 @@
 """
 from __future__ import annotations
 
+from tests.route_request import empty_request
 import asyncio
 import json
 import os
@@ -131,7 +132,7 @@ def test_light_lists():
             assert detail["stages"][0]["artifact"] == "a" * 5000
 
             briefings = (await list_briefings(
-                "au1", db=db, user=user))["briefings"]
+                "au1", request=empty_request(), db=db, user=user))["briefings"]
             assert briefings[0]["content"] == "c" * 201
             assert briefings[0]["chat_id"] == "ch1"
             assert "c" * 202 not in json.dumps(briefings)

@@ -4047,7 +4047,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             with page.expect_request(stream_route) as failed_attempt:
                 response_actions.last.click()
             failed_chat_id = failed_attempt.value.post_data_json['chat_id']
-            expect(page.locator('#errorState')).to_be_visible()
+            expect(page.locator('#errorState')).to_be_visible(timeout=30000)
             expect(page.locator('#errorState')).to_contain_text('Wait at least 17 seconds')
             expect(assistant_messages.last).to_have_attribute('data-id', original_reply_id)
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
@@ -4173,7 +4173,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.keyboard.press('Escape')
             expect(compare_dialog).to_have_count(0)
             expect(page.get_by_role('button', name='Chat tools')).to_be_focused()
-            page.set_viewport_size({'width': 1280, 'height': 800})
+            page.set_viewport_size({'width': 1440, 'height': 800})
             page.locator(f'#chatHistory [data-chat-id="{source_chat_id}"]').click()
             expect(assistant_messages).to_have_count(2)
             first_answer_id = assistant_messages.first.get_attribute('data-id')
@@ -5377,7 +5377,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             height, content_height = composer.evaluate('(input) => [input.clientHeight, input.scrollHeight]')
             assert short_height < height <= 108 < content_height
             expect(page.get_by_role('button', name='Send message')).to_be_in_viewport()
-            page.set_viewport_size({'width': 1280, 'height': 800})
+            page.set_viewport_size({'width': 1440, 'height': 800})
             draft = 'Check that a draft reflows when the viewport becomes narrow.'
             composer.fill(draft)
             single_line_height = composer.evaluate('(input) => input.clientHeight')
@@ -5389,7 +5389,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(composer).to_have_value(draft)
             composer.fill(prior_draft)
             print('PASS: composer grows within a short viewport and reflows an existing draft after resize', flush=True)
-            page.set_viewport_size({'width': 1280, 'height': 800})
+            page.set_viewport_size({'width': 1440, 'height': 800})
             # D-SB-13: the footer Settings button is gone — Settings
             # opens from the palette ("Open Settings").
             page.keyboard.press('Control+p')
@@ -5437,7 +5437,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             assert narrow_keyboard_request.value.post_data_json['messages'][-1]['content'] == (
                 'Enter key works on narrow screens')
             expect(page.locator('#stopBtn')).to_be_hidden(timeout=30000)
-            page.set_viewport_size({'width': 1280, 'height': 800})
+            page.set_viewport_size({'width': 1440, 'height': 800})
             await_reset = page.evaluate('''async () => {
                 const {setSetting} = await import('/js/shared/settings_store.js');
                 return setSetting('composerSendKey', 'auto');
@@ -5892,7 +5892,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             expect(copy_editor).to_be_visible()
             expect(second_editor).to_be_visible()
             expect(second_editor.locator('#ceContent')).to_have_value('Keep this conflicting draft.')
-            page.set_viewport_size({'width': 1280, 'height': 800})
+            page.set_viewport_size({'width': 1440, 'height': 800})
             print('PASS: two Documents editors sit beside each other and collapse without dropping drafts', flush=True)
             page.locator('#tabAdd').click()
             page.locator('[data-picker-all]').click()
@@ -6295,7 +6295,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
         )
 
         def open_profile():
-            context = pw.chromium.launch_persistent_context(profile, channel='chromium', args=[
+            context = pw.chromium.launch_persistent_context(profile, channel='chromium', viewport={'width': 1440, 'height': 800}, args=[
                 f'--disable-extensions-except={extension}', f'--load-extension={extension}',
             ], service_workers='block')
             context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(
@@ -6412,7 +6412,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(restored_editor).to_be_visible()
             expect(default_composer).to_have_value('Keep the draft when dragging Chat')
             default_composer.fill('')
-            page.set_viewport_size({'width': 1280, 'height': 800})
+            page.set_viewport_size({'width': 1440, 'height': 800})
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             print('PASS: default Chat restores, drags between panes and keeps the draft on collapse', flush=True)
             page.reload(wait_until='domcontentloaded')

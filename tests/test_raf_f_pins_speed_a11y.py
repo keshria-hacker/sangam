@@ -75,7 +75,7 @@ def test_table_pin_is_the_real_192():
 def test_design_token_literals_gone():
     style = _read("css/style.css")
     assert "padding-right:76px" not in style
-    assert "padding-right:calc(var(--space-24) + var(--space-14))" in style
+    assert "--password-clearance:max(calc(var(--space-24) + var(--space-14)),72px)" in style
     cc = _read("js/features/settings/computer_control.js")
     assert "gap:0.5rem" not in cc and "0.6rem" not in cc
     assert "gap:var(--space-4)" in cc

@@ -25,6 +25,7 @@
 """
 from __future__ import annotations
 
+from tests.route_request import empty_request
 import asyncio
 import json
 import os
@@ -125,18 +126,18 @@ def test_light_lists():
             await db.commit()
             u = SimpleNamespace(id="u1")
 
-            tasks = await list_tasks(q="dddd", limit=200, db=db, user=u)
+            tasks = await list_tasks(empty_request(), q="dddd", limit=200, db=db, user=u)
             assert tasks["total"] == 1  # search still matches body
             row = tasks["tasks"][0]
             assert "description" not in row
             assert row["title"] == "T1" and row["status"] == "backlog"
             goal_tasks = await list_goal_tasks(
-                "goal1", db=db, user=u)
+                empty_request(), "goal1", db=db, user=u)
             assert "description" not in goal_tasks["tasks"][0]
             proj_tasks = await list_project_tasks(
                 "proj00000001", db=db, user=u)
             assert "description" not in proj_tasks["tasks"][0]
-            detail = await get_task("t1", db=db, user=u)
+            detail = await get_task(empty_request(), "t1", db=db, user=u)
             assert detail["description"] == "d" * 10000
 
             notebooks = await list_notebooks(db=db, user=u)
@@ -145,7 +146,7 @@ def test_light_lists():
             assert nb_detail["description"] == "n" * 20000
 
             projects = json.loads(
-                (await list_projects(q="", db=db, user=u)).body)
+                (await list_projects(empty_request(), q="", db=db, user=u)).body)
             by_name = {p["name"]: p for p in projects["projects"]}
             assert by_name["P"]["instructions"] == "First line here"
             # First line empty -> screen's "No instructions yet".
@@ -155,7 +156,7 @@ def test_light_lists():
                 assert "settings_revision" not in p
             # Search still matches full instructions in SQL.
             found = json.loads(
-                (await list_projects(q="iiii", db=db, user=u)).body)
+                (await list_projects(empty_request(), q="iiii", db=db, user=u)).body)
             assert [p["name"] for p in found["projects"]] == ["P"]
             proj_detail = json.loads(
                 (await get_project("proj00000001", db=db, user=u)).body)

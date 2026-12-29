@@ -74,7 +74,7 @@ def test_dimmed_text_not_below_contrast():
 def test_graph_node_hit_area_and_focus_stroke():
     js = _js("features/knowledge/knowledge.js")
     assert "kn-node-hit" in js
-    assert "setAttribute('r', 22)" in js  # RT-E: 44px phone touch target
+    assert "setAttribute('r', Math.min(34, 22 / scale))" in js  # RT-E: 44px phone touch target
     assert "var(--focus-ring)" in _rule(".kn-node:focus-visible")  # tokenised focus stroke (P51B87-G)
 
 

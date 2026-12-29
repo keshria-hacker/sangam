@@ -175,7 +175,7 @@ def test_js_instant_candidate_parity():
     stubs = """
 globalThis.localStorage = { getItem: () => null,
   setItem: () => {}, removeItem: () => {} };
-globalThis.window = { location: { hostname: 'localhost',
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost',
   port: '8001' } };
 globalThis.document = { dispatchEvent: () => {},
   addEventListener: () => {},

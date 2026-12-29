@@ -299,7 +299,7 @@ def test_frontend_instant_and_settings_wiring():
     assert "data-voice-wakeword disabled" in voice
     assert "Not available yet" in voice
     assert "not always listening" in voice
-    assert "push-to-talk" in voice
+    assert "push-to-talk" in _read("js/features/voice/controller.js")
     # Spoken by default: plain label over the existing setting.
     assert "Speak replies aloud by default" in voice
     assert "data-voice-autospeak" in voice

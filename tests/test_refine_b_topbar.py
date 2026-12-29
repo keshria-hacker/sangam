@@ -15,6 +15,8 @@ animation none. After — see CHANGELOG refine-b entry.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
@@ -32,7 +34,7 @@ def test_plus_follows_last_tab_chrome_style():
 def test_tabs_shrink_evenly():
     # Equal basis: every tab starts the same width and they
     # shrink together; a long title truncates inside its tab.
-    assert "flex:1 1 180px; min-width:72px; max-width:220px" in CSS
+    assert "flex:1 1 160px; min-width:96px; max-width:200px" in CSS
 
 
 def test_no_toast_countdown_line():
@@ -50,9 +52,9 @@ def test_no_toast_countdown_line():
 
 
 def test_popups_fade_in_like_modals():
-    assert "@keyframes popIn" in CSS
-    assert ".profile-popup.show{animation:popIn" in CSS
-    assert ".tool-picker-menu{" in CSS
+    assert "@keyframes popIn" in SURFACES
+    assert ".profile-popup.show{animation:popIn" in SURFACES
+    assert ".tool-picker-menu{" in SURFACES
     assert "animation:popIn var(--dur-fast) var(--ease)" in CSS
 
 

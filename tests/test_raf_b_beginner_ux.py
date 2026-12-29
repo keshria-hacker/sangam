@@ -39,8 +39,8 @@ _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
 _JS = _ROOT / "mainfiles/frontend/js"
-AUTH_JS = (_JS / "features/auth/auth.js").read_text()
-FOLDER_JS = (_JS / "features/settings/folder_grants.js").read_text()
+AUTH_JS = (_JS / "features/auth/auth.js").read_text(encoding="utf-8")
+FOLDER_JS = (_JS / "features/settings/folder_grants.js").read_text(encoding="utf-8")
 
 KEY = "sk-proj-RAFb1234567890abcdWXYZ"
 
@@ -186,7 +186,7 @@ def test_signin_caps_lock_hint():
     # password box (sign-in, confirm, reset) and clears itself.
     # RAU-B re-pin: the hint lives in the shared Show/Hide
     # helper now; sign-in wires every password box through it.
-    toggle_js = (_JS / "shared/password_toggle.js").read_text()
+    toggle_js = (_JS / "shared/password_toggle.js").read_text(encoding="utf-8")
     assert "getModifierState" in toggle_js
     assert "Caps Lock is on" in toggle_js
     assert "addPasswordShowHide" in AUTH_JS

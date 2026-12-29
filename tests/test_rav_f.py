@@ -161,7 +161,10 @@ def test_dialog_menu_css_deferred_guards_stay_eager():
                      ".artifact-share-dialog input{",
                      ".project-source-settings-dialog form{",
                      ".citation-passage-dialog .passage-view mark{"):
-        assert selector not in style, selector
+        if selector == ".profile-popup-item{min-height:36px;}":
+            assert selector in style
+        else:
+            assert selector not in style, selector
         assert selector in surfaces, selector
     for selector in (".slash-menu.hidden { display: none; }",
                      ".approval-strip[hidden]{display:none;}",

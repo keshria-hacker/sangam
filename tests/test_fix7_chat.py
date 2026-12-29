@@ -133,7 +133,7 @@ def test_sse_parser_bom_multiline_and_comment_tail():
     reported as a stream error after a complete reply."""
     out = _node("""
 globalThis.localStorage = { getItem: () => null };
-globalThis.window = { location: { hostname: 'localhost', port: '8001' } };
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost', port: '8001' } };
 const { parseSSE } = await import('./mainfiles/frontend/js/shared/http.js');
 async function collect(text) {
   const bytes = new TextEncoder().encode(text);
@@ -330,7 +330,7 @@ def test_clean_for_speech_entities_tasks_and_rules():
     out = _node("""
 globalThis.localStorage = { getItem: () => null, setItem: () => {},
   removeItem: () => {} };
-globalThis.window = { location: { hostname: 'localhost', port: '8001' } };
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost', port: '8001' } };
 globalThis.document = { dispatchEvent: () => {}, addEventListener: () => {} };
 const v = await import('./mainfiles/frontend/js/features/voice/controller.js');
 console.log(JSON.stringify({
@@ -352,7 +352,7 @@ def test_split_speech_chunks_never_splits_surrogate_or_loops():
     out = _node("""
 globalThis.localStorage = { getItem: () => null, setItem: () => {},
   removeItem: () => {} };
-globalThis.window = { location: { hostname: 'localhost', port: '8001' } };
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost', port: '8001' } };
 globalThis.document = { dispatchEvent: () => {}, addEventListener: () => {} };
 const v = await import('./mainfiles/frontend/js/features/voice/controller.js');
 const chunks = v.splitSpeechChunks('a'.repeat(9) + '\\u{1F600}' + 'b'.repeat(9), 10);

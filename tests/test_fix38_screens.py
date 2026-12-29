@@ -50,6 +50,8 @@ sit in >=32px clickable label rows (44px coarse).
 
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 
@@ -65,9 +67,9 @@ def test_template_preview_not_scroll_trap():
 
 def test_switch_track_meets_24px_floor():
     css = _read("css/style.css")
-    assert "width:40px; height:24px;" in css
+    assert "width:40px; height:24px;" in SURFACES
     assert "width:18px; height:18px;" in css
-    assert ".switch input:checked + .switch-track .switch-thumb{transform:translateX(16px);}" in css
+    assert ".switch input:checked + .switch-track .switch-thumb{transform:translateX(16px);}" in SURFACES
 
 
 def test_generic_aria_labels_have_roles():

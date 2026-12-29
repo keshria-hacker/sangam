@@ -160,7 +160,7 @@ def test_draft_copy_is_named_and_never_sent(tmp_path, monkeypatch):
 
 
 def test_frontend_timezone_and_plain_words_pins():
-    ui = (FE / "automations/ui.js").read_text()
+    ui = (FE / "automations/ui.js").read_text(encoding="utf-8")
     # New trigger/automation forms fill in the person's own zone;
     # editing keeps the stored one (never silently re-zones).
     assert "localTimezone()" in ui
@@ -169,8 +169,8 @@ def test_frontend_timezone_and_plain_words_pins():
     assert "zoneLabel(t.timezone)" in ui
     assert "in the timezone below" in ui
     assert "Asia/Calcutta" in ui  # Chromium's name for the same zone
-    calendar = (FE / "calendar/calendar.js").read_text()
+    calendar = (FE / "calendar/calendar.js").read_text(encoding="utf-8")
     assert "There is no undo" in calendar
     assert "paste the link again" in calendar
-    life = (FE / "calendar/life.js").read_text()
+    life = (FE / "calendar/life.js").read_text(encoding="utf-8")
     assert "shopping item${" in life

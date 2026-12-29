@@ -32,7 +32,8 @@ def test_checker_scans_both_shipped_sheets():
 def test_reduced_motion_thinking_is_solid_in_merged_block():
     blocks = re.findall(
         r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)", STYLE)
-    assert len(blocks) == 1
+    assert len(blocks) == 2  # Global motion policy and the toast countdown.
+    assert "@media (prefers-reduced-motion:reduce){.toast-progress{display:none}}" in STYLE
     block = STYLE[STYLE.index("@media (prefers-reduced-motion: reduce)"):]
     block = block[:block.index("/* High contrast mode support */")]
     assert ".thinking-label" in block

@@ -6,6 +6,8 @@ per-screen request counts). These pins keep the mechanisms in place.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
@@ -60,8 +62,8 @@ def test_activity_quality_panel_loads_when_seen():
 def test_code_max_steps_label_not_squeezed():
     # At 360px the select (global 7rem min-width) overflowed its
     # label into the next control. Label reserves the real width.
-    assert ".ca-iter select{flex:none; width:7rem;}" in CSS
-    assert ".ca-iter{display:flex; align-items:baseline; gap:var(--space-4); font-size:var(--text-meta); color:var(--text-secondary); flex:none;}" in CSS
+    assert ".ca-iter select{flex:none; width:7rem;}" in SURFACES
+    assert ".ca-iter{display:flex; align-items:baseline; gap:var(--space-4); font-size:var(--text-meta); color:var(--text-secondary); flex:none;}" in SURFACES
 
 
 def test_create_forms_guard_double_submit():

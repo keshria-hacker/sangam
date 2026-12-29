@@ -105,13 +105,11 @@ def test_text_tokens_meet_wcag_aa_in_both_themes():
             )
 
 
-def test_disabled_text_is_recorded_exempt_not_passing():
-    # Disabled controls are excluded from WCAG contrast; the exemption is
-    # deliberate and must stay visible here rather than silently passing.
+def test_disabled_text_meets_aa_despite_exemption():
+    # Both palettes now meet the regular text threshold even for disabled controls.
     for theme, tokens in _themes().items():
         ratio = _ratio(tokens["--text-disabled"], tokens["--bg-base"])
-        assert ratio < 4.5, f"{theme}: disabled text unexpectedly passes AA ({ratio:.2f}:1)"
-        assert ratio >= 3.0, f"{theme}: disabled text is below even the 3:1 floor ({ratio:.2f}:1)"
+        assert ratio >= 4.5, f"{theme}: disabled text contrast is {ratio:.2f}:1"
 
 
 def test_light_accent_values_are_the_aa_fixed_ones():
@@ -148,6 +146,7 @@ def test_citation_hover_and_clarify_hover_are_readable():
     assert hover is not None
     assert "background:transparent" in hover.group(1)  # P51B89-C: flat citation list, transparent-output law
     assert "accent-soft" not in hover.group(1)
+    css = CSS.with_name("surfaces.css").read_text(encoding="utf-8")
     clarify = re.search(
         r"\.clarification-card \.clarify-btn:hover:not\(:disabled\)\s*\{([^}]*)\}", css
     )
@@ -170,7 +169,7 @@ def test_accent_text_on_accent_tints_uses_the_darker_step():
     assert "--accent-text:color-mix(in srgb,var(--accent) 30%,var(--text-primary))" in css
     for pattern in (
         r"\.msg-agent-badge\{[^}]*color:var\(--accent-text\)",
-        r"\.model-selector-btn \.reasoning-effort\{[^}]*color:var\(--accent-text\)",
+        r"\.welcome-tools \.suggestion-card i\{[^}]*color:var\(--accent-text\)",
         r"\.toggle-pill\.active\{[^}]*color:var\(--accent-text\)",
     ):
         assert re.search(pattern, css, re.S), pattern

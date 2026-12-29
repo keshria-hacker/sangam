@@ -28,17 +28,19 @@ docs/planning/fix49/FIX49-A.md.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parent.parent
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
 BLOCK = CSS.split("/* FIX49-A:", 1)[1].split("/* FIX50-A:", 1)[0]  # own section only (P51B90-C)
 
 
 def test_design_lanes_stack_at_intermediate_widths():
-    assert "@media (min-width:641px) and (max-width:1200px)" in BLOCK
-    assert ".design-group{grid-template-columns:minmax(0,1fr);}" in BLOCK
-    assert ".design-control{grid-column:1;width:100%;" in BLOCK
-    assert "grid-template-columns:9em minmax(0,1fr) auto;" in BLOCK
-    assert ".design-control .studio-range{width:100%;}" in BLOCK
+    assert "@media (min-width:641px) and (max-width:1200px)" in SURFACES
+    assert ".design-group{grid-template-columns:minmax(0,1fr);}" in SURFACES
+    assert ".design-control{grid-column:1;width:100%;" in SURFACES
+    assert "grid-template-columns:9em minmax(0,1fr) auto;" in SURFACES
+    assert ".design-control .studio-range{width:100%;}" in SURFACES
 
 
 def test_short_height_welcome_fits_above_composer():
@@ -73,10 +75,10 @@ def test_preset_cards_reserve_description_and_badge_lanes():
 
 
 def test_accent_and_tabbar_choices_equal_grids_on_phones():
-    assert ".studio-accent-swatches{display:grid;width:100%;" in BLOCK
-    assert "grid-template-columns:repeat(3,1fr);" in BLOCK
-    assert '.studio-tabbar .studio-row[role="group"]{display:grid;' in BLOCK
-    assert "grid-template-columns:1fr 1fr;" in BLOCK
+    assert ".studio-accent-swatches{display:grid;width:100%;" in SURFACES
+    assert "grid-template-columns:repeat(3,1fr);" in SURFACES
+    assert '.studio-tabbar .studio-row[role="group"]{display:grid;' in SURFACES
+    assert "grid-template-columns:1fr 1fr;" in SURFACES
 
 
 def test_transparent_output_and_resting_composer_untouched():

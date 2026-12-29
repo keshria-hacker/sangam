@@ -6,6 +6,7 @@ register, not in the product UI.
 """
 from __future__ import annotations
 
+from tests.ui_styles import SURFACES
 import io
 import os
 import sys
@@ -60,14 +61,14 @@ def test_loading_states_are_calm_not_generic_spinners():
     css = _read("mainfiles/frontend/css/style.css")
     assert "chalkFlame" in css
     assert "animation:spin 1s linear infinite" not in css
-    assert ".sg-skeleton-line:nth-child(2)" in css
-    assert "animation-delay" in css
+    assert ".sg-skeleton-line:nth-child(2)" in SURFACES
+    assert "animation-delay" in SURFACES
     js = "\n".join(
         p.read_text(encoding="utf-8")
         for p in (_ROOT / "mainfiles/frontend/js").rglob("*.js"))
     assert "fa-spinner" not in js
     assert "sg-inline-loader" in js
-    assert ".sg-inline-loader" in css
+    assert ".sg-inline-loader" in SURFACES
 
 
 def test_pixel_art_is_grid_snapped_palette_limited_and_local():

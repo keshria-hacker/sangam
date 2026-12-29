@@ -23,6 +23,8 @@ behaviour is width-independent and geometry-neutral).
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 STYLE = (ROOT / "mainfiles/frontend/css/style.css").read_text(
     encoding="utf-8")
@@ -76,13 +78,13 @@ def test_model_menu_holds_height_while_searching():
 
 
 def test_budget_dialog_chosen_type_one_edge():
-    assert ".chat-budget-dialog h3{font-size:var(--text-body);" in STYLE
+    assert ".chat-budget-dialog h3{font-size:var(--text-body);" in SURFACES
     assert ".chat-budget-dialog ul{margin:0;" \
-        "padding-inline-start:var(--space-9);}" in STYLE
+        "padding-inline-start:var(--space-9);}" in SURFACES
 
 
 def test_panels_share_composer_edge_and_tune_rhythm():
-    assert ".nb-source-picker{left:-1px;right:-1px;" in STYLE
-    assert ".slash-menu,.trigger-menu{left:-1px;}" in STYLE
+    assert ".nb-source-picker{left:-1px;right:-1px;" in SURFACES
+    assert ".slash-menu,.trigger-menu{left:-1px;}" in SURFACES
     assert ".composer-more .composer-popover select{" \
         "min-height:36px;}" in STYLE

@@ -59,7 +59,7 @@ def test_overlay_history_helper_contract():
     # Tabs own popstate and ask the helper first.
     assert "if (overlayHistoryBack()) {" in TABS
     # Choosing a destination replaces the overlay entry.
-    assert "history.replaceState({ sangamTab: tabId }, '');" in TABS
+    assert "history.replaceState(state, '');" in TABS
 
 
 def test_every_main_overlay_registers_for_back():
@@ -91,7 +91,7 @@ def test_every_main_overlay_registers_for_back():
 
 
 def test_composer_44px_wraps_at_340_for_everyone():
-    block = CSS.split("/* 2. <=380px:", 1)[1].split("/* 3.", 1)[0]
+    block = CSS.split("/* <=380px:", 1)[1].split("/* 3.", 1)[0]
     assert "@media (max-width:340px){" in block
     assert ".composer-controls:has(>[data-format-toggle])" \
         "{flex-wrap:wrap;}" in block

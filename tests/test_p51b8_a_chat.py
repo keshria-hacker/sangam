@@ -73,7 +73,7 @@ def test_browser_dictation_lane_cleans_like_server():
     # editable prompt; only its two deliveries clean, server text
     # (already cleaned, your-words applied) is never re-cleaned.
     assert "function cleanBrowserDictation" in CTRL
-    assert CTRL.count("deliverTranscript(cleanBrowserDictation(finalText))") == 2
+    assert CTRL.count("const heard = cleanBrowserDictation(finalText); noteBrowserWordsAsHeard(heard); deliverTranscript(heard);") == 2
     assert "deliverTranscript(text);" in CTRL  # server lane as-is
     # Mic insert: currency/markdown/closing marks hug, both lanes.
     assert CTRL.count("$₹£€*`~^=+<>|") >= 2

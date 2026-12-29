@@ -42,7 +42,7 @@ def _node(script):
 STUBS = """
 globalThis.localStorage = { getItem: () => null, setItem: () => {},
   removeItem: () => {} };
-globalThis.window = { location: { hostname: 'localhost', port: '8001' } };
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost', port: '8001' } };
 globalThis.document = { dispatchEvent: () => {}, addEventListener: () => {},
   createElement: () => ({ set innerHTML(v) { this.value = v; }, value: '' }),
   getElementById: () => null, querySelector: () => null };
@@ -229,7 +229,7 @@ globalThis.localStorage = { getItem: (k) => store.get(k) ?? null,
   removeItem: (k) => store.delete(k) };
 globalThis.sessionStorage = globalThis.localStorage;
 let storageHandler = null;
-globalThis.window = { location: { hostname: 'localhost', port: '8001' },
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost', port: '8001' },
   addEventListener: (name, fn) => { if (name === 'storage') storageHandler = fn; } };
 globalThis.document = { dispatchEvent: () => {}, addEventListener: () => {},
   createElement: () => ({}), getElementById: () => null,

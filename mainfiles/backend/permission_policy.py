@@ -2700,6 +2700,10 @@ CONFIG_DENYLIST_PATTERNS: list[tuple[str, re.Pattern]] = [
 DEFAULT_APPROVAL_TOOLS = frozenset(
     {"write_file", "edit_file", "run_bash", "execute_code", "git_commit",
      "web_search", "extract_web_page",  # SB-08 confirmed egress
+     # Keep agent approval in addition to the computer controller's own checks.
+     "computer_screen", "computer_screenshot", "computer_move", "computer_click",
+     "computer_scroll", "computer_drag", "computer_type", "computer_keys",
+     "computer_open_app", "computer_focus_window",
      "calendar_create_event", "calendar_update_event",
      "calendar_delete_event",  # P7-8: calendar writes ask
      "email_list_messages", "email_read_message",

@@ -226,4 +226,4 @@ def test_frontend_pins():
     assert "not always listening" in voice
     assert "proven in the lab" in voice
     assert "off by default" in voice
-    assert "push-to-talk" in voice
+    assert "push-to-talk" in (_ROOT / "mainfiles/frontend/js/features/voice/controller.js").read_text(encoding="utf-8")

@@ -22,13 +22,15 @@ FMT = (ROOT / "mainfiles/frontend/js/features/composer/format_toolbar.js").read_
 sys.path.insert(0, str(ROOT / "mainfiles"))
 from backend.api_routes.chat_stream_routes import plain_chat_title  # noqa: E402
 
+from tests.ui_styles import SURFACES
+
 
 def test_segmented_wrap_is_rounded_panel_not_oval_blob():
-    block = CSS.split(chr(10)+".sg-segmented{", 1)[1].split("}", 1)[0]
+    block = SURFACES.split(chr(10)+".sg-segmented{", 1)[1].split("}", 1)[0]
     assert "border-radius:var(--radius-lg)" in block
     assert "radius-pill" not in block
-    assert ".design-control .sg-segment{flex:1 1 28%}" in CSS
-    assert ".design-control{flex:1 1 100%}" in CSS
+    assert ".design-control .sg-segment{flex:1 1 28%}" in SURFACES
+    assert ".design-control{flex:1 1 100%}" in SURFACES
 
 
 def test_phone_composer_labels_hide_but_names_stay():

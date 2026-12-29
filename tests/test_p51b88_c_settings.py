@@ -49,8 +49,8 @@ def test_about_is_not_description_noise():
 
 def test_checkbox_rows_at_switch_height():
     assert ".settings-check{display:flex;gap:var(--space-3);align-items:center;" \
-        "min-height:var(--space-20)" in STYLE
-    assert ".privacy-overview-grid label{display:flex;" in STYLE
-    assert "min-height:var(--space-20); margin-block:var(--space-1)" in STYLE
+        "min-height:var(--space-20)" in SURFACES
+    assert ".privacy-overview-grid label{display:flex;" in SURFACES
+    assert "min-height:var(--space-20); margin-block:var(--space-1)" in SURFACES
     assert ".sp-check{display:flex; align-items:center; min-height:var(--space-20);" in SURFACES
     assert ".settings-check,.sp-check,.privacy-overview-grid label{min-height:44px;}" in STYLE

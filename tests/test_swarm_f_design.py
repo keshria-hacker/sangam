@@ -96,7 +96,7 @@ def test_prefers_contrast_strengthens_fields_not_wireframe():
 
 
 def test_welcome_language_select_cannot_overflow():
-    assert ".auth-welcome-langrow select{flex:1;min-width:0;" in CSS
+    assert ".auth-lang-picker{flex:1;min-width:0;" in CSS
 
 
 def test_text_size_adjust_pinned():

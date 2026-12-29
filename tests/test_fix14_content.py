@@ -32,6 +32,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 CSS = ((FE / "css/style.css").read_text(encoding="utf-8")
@@ -44,25 +46,25 @@ def read(rel):
 
 def test_desktop_targets_at_least_36():
     assert "color:var(--accent-text); min-height:36px;" in CSS  # Show details (P51B122-I)
-    assert ".poster-swatch{width:2.25rem; height:2.25rem;" in CSS
-    assert ".poster-layer-btn{width:36px; height:36px; min-width:36px;" in CSS
-    assert ".calendar-daynum{min-width:36px; min-height:36px;" in CSS
-    assert ".slide-thumb-move button{min-width:36px; min-height:36px;" in CSS
+    assert ".poster-swatch{width:2.25rem; height:2.25rem;" in SURFACES
+    assert ".poster-layer-btn{width:36px; height:36px; min-width:36px;" in SURFACES
+    assert ".calendar-daynum{min-width:40px;min-height:40px;" in SURFACES
+    assert ".slide-thumb-move button{min-width:36px; min-height:36px;" in SURFACES
     # coarse-pointer 44px floors untouched
     assert ".tool-tab-body .sg-prose-toggle{min-height:44px;}" in CSS
 
 
 def test_content_text_at_least_12px():
-    assert ".calendar-panel h5{margin:var(--space-4) 0 0; font-size:var(--text-sm);}" in CSS
-    assert ".hub-tools code{font-size:var(--text-meta);" in CSS
-    assert ".lib-exact-name{font-family:var(--font-mono); font-size:var(--text-meta);" in CSS
-    assert ".lib-kind,.sp-quick-label,.auth-kicker{\n  font-size:var(--text-meta);" in CSS
+    assert ".calendar-panel h5{margin:var(--space-4) 0 0; font-size:var(--text-sm);}" in SURFACES
+    assert ".hub-tools code{font-size:var(--text-meta);" in SURFACES
+    assert ".lib-exact-name{font-family:var(--font-mono); font-size:var(--text-meta);" in SURFACES
+    assert ".auth-kicker{\n  font-size:var(--text-meta);" in CSS
     # surfaces.css must not re-impose 11px uppercase over the readable rule
-    assert ".sp-quick-label{font-size:var(--text-meta);" in CSS
-    assert ".lib-kind{font-size:var(--text-meta);" in CSS
-    assert ".kn-graph-controls .icon-btn{width:auto;" in CSS
-    assert "font-size:var(--text-meta); font-weight:600;}" in CSS
-    assert ".calendar-cell-dim{opacity:.85;}" in CSS
+    assert ".sp-quick-label{font-size:var(--text-meta);" in SURFACES
+    assert ".lib-kind{font-size:var(--text-meta);" in SURFACES
+    assert ".kn-graph-controls .icon-btn{width:auto;" in SURFACES
+    assert "font-size:var(--text-meta); font-weight:600;}" in SURFACES
+    assert ".calendar-cell-dim{opacity:.85;}" in SURFACES
 
 
 def test_vague_buttons_named_for_their_job():

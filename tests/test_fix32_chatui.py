@@ -17,6 +17,8 @@ empty, Escape closes the bar, chips ~50px tall.
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 STYLE = (FE / "css/style.css").read_text(encoding="utf-8")
@@ -64,9 +66,9 @@ def test_edit_save_disabled_while_empty():
     assert "ta.addEventListener('input', syncSave);" in MSGVIEW
     # Re-enabling after a save attempt respects the empty state.
     assert "syncSave();" in MSGVIEW[MSGVIEW.index("saving = false;"):]
-    assert ".msg.user .msg-edit-save:disabled{" in BLOCK
+    assert ".msg.user .msg-edit-save:disabled{" in SURFACES
     # Edit box matches the bubble it replaces at every font setting.
-    assert ".msg.user .msg-edit-textarea{font-size:calc(var(--text-body) * var(--font-scale));}" in BLOCK
+    assert ".msg.user .msg-edit-textarea{font-size:calc(var(--text-body) * var(--font-scale));}" in SURFACES
 
 
 def test_format_bar_escape_from_message_box():

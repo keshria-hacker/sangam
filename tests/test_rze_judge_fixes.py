@@ -146,8 +146,8 @@ def test_a4_list_files_glob_cannot_escape_symlinked_dir(
     outside = tmp_path / "outside"
     ws.mkdir()
     outside.mkdir()
-    (outside / "secret-name.txt").write_text("hidden")
-    (ws / "mine.txt").write_text("mine")
+    (outside / "secret-name.txt").write_text("hidden", encoding="utf-8")
+    (ws / "mine.txt").write_text("mine", encoding="utf-8")
     (ws / "link").symlink_to(outside, target_is_directory=True)
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", ws)
 
@@ -169,7 +169,7 @@ def test_a5_secret_write_edit_leak_no_diff_and_say_no_undo(
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / ".env").write_text("OLDSECRETVALUE=1\n")
+    (ws / ".env").write_text("OLDSECRETVALUE=1\n", encoding="utf-8")
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", ws)
 
     out = asyncio.run(builtin.write_file_handler(
@@ -196,7 +196,7 @@ def test_a3_file_change_preview_real_before_after(tmp_path, monkeypatch):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "note.txt").write_text("old line\nkeep\n")
+    (ws / "note.txt").write_text("old line\nkeep\n", encoding="utf-8")
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", ws)
 
     change = asyncio.run(builtin.file_change_preview(
@@ -226,7 +226,7 @@ def test_a3_file_change_preview_real_before_after(tmp_path, monkeypatch):
     assert "+edited line" in change["diff"]
 
     # Secret target: no contents in the preview, plain undo words.
-    (ws / ".env").write_text("OLDSECRETVALUE=1\n")
+    (ws / ".env").write_text("OLDSECRETVALUE=1\n", encoding="utf-8")
     change = asyncio.run(builtin.file_change_preview(
         "write_file", {"path": ".env", "content": "NEWSECRET=2\n"},
         owner_id=None))
@@ -246,7 +246,7 @@ def test_a3_file_change_preview_real_before_after(tmp_path, monkeypatch):
 
     # Bounded diff.
     big = "\n".join(f"line {i}" for i in range(5000)) + "\n"
-    (ws / "big.txt").write_text(big)
+    (ws / "big.txt").write_text(big, encoding="utf-8")
     change = asyncio.run(builtin.file_change_preview(
         "write_file", {"path": "big.txt", "content": "tiny\n"},
         owner_id=None))
@@ -397,7 +397,7 @@ def test_undo_after_revoke_refuses_plainly(tmp_path):
     shared = tmp_path / "shared"
     shared.mkdir()
     target = shared / "f.txt"
-    target.write_text("new text")
+    target.write_text("new text", encoding="utf-8")
     import hashlib
 
     payload = {
@@ -426,4 +426,4 @@ def test_undo_after_revoke_refuses_plainly(tmp_path):
         assert "no longer shared" in str(exc)
     else:
         raise AssertionError("undo wrote into a revoked folder")
-    assert target.read_text() == "new text"
+    assert target.read_text(encoding="utf-8") == "new text"

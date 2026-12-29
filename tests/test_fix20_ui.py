@@ -13,6 +13,8 @@ Phone composer 374x134 unchanged (all CSS rules >=641px).
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
@@ -70,9 +72,9 @@ def test_composer_menus_float_above_whole_box():
 
 
 def test_sources_popover_not_composer_growth():
-    assert ".nb-source-picker{position:absolute;left:0;right:0;" in BLOCK
-    assert "bottom:calc(100% + 8px);" in BLOCK
-    assert "box-shadow:var(--shadow-3);}" in BLOCK
+    assert ".nb-source-picker{position:absolute;left:0;right:0;" in SURFACES
+    assert "bottom:calc(100% + 8px);" in SURFACES
+    assert "box-shadow:var(--shadow-3);}" in SURFACES
 
 
 def test_sidebar_search_and_palette_rhythm():

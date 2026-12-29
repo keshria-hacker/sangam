@@ -62,6 +62,8 @@ mix in the sibling row, Format pill 55x28 on phone.
 
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 
@@ -82,9 +84,8 @@ def test_section_strip_no_snap_fighting_reveal():
 
 
 def test_switch_row_real_row_plain_labels():
-    css = _read("css/style.css")
-    assert ".switch-row{display:flex; align-items:center; justify-content:space-between;" in css
-    assert "min-height:44px" in css.split(".switch-row{")[1].split("}")[0]
+    assert ".switch-row{display:flex; align-items:center; justify-content:space-between;" in SURFACES
+    assert "min-height:44px" in SURFACES.split(".switch-row{")[1].split("}")[0]
     routes = _read("js/features/routing/routes.js")
     assert "'Shrink long tool output without losing anything'" in routes
     assert "'Reuse an identical reply instead of asking again'" in routes
@@ -107,9 +108,8 @@ def test_empty_preview_log_strips_hidden():
 
 
 def test_placement_polish():
-    css = _read("css/style.css") + _read("css/surfaces.css")
-    assert "border:none; border-radius:var(--radius-xs); color:var(--text-primary); font-size:var(--text-sm);" in css
-    assert ".budget-actions{display:flex; flex-wrap:wrap; gap:var(--space-4);}" in css
+    assert "border:none; border-radius:var(--radius-xs); color:var(--text-primary); font-size:var(--text-sm);" in SURFACES
+    assert ".budget-actions{display:flex; flex-wrap:wrap; gap:var(--space-4);}" in SURFACES
     assert ".studio-preview .studio-preview-btn{display:inline-flex; align-items:center; cursor:default;}" in _read("css/surfaces.css")  # RAM-F deferred
     budgets = _read("js/features/settings/budgets.js")
     assert '<p class="budget-actions">' in budgets

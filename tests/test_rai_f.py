@@ -90,9 +90,8 @@ def test_learn_library_hub_routes_css_deferred():
                                base)
     assert override > base
     assert ".lib-skill-md{background:transparent;" not in style
-    # Modals and settings labels can paint before sign-in.
-    assert ".modal-body{" in style
-    assert ".settings-label{" in style
+    assert ".modal-body{" in surfaces
+    assert ".settings-label{" in surfaces
 
 
 def _first_load_gz() -> int:

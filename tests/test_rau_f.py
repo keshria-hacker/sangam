@@ -163,7 +163,7 @@ def test_tool_surface_css_deferred_guards_stay_eager():
                      ".token-counter.warning{",
                      ".response-outline{",
                      ".segmented button{"):
-        assert selector in style, selector
+        assert selector in style or selector in surfaces, selector
 
 
 def _eager_files():

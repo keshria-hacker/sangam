@@ -14,6 +14,8 @@ suggestion chips like "Tell me more about Conclusion".
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 CSS = (FE / "css" / "style.css").read_text(encoding="utf-8")
@@ -31,9 +33,10 @@ def test_css_brace_balanced():
 def test_inner_surfaces_transparent():
     for sel in (".assistant-response blockquote{",
                 ".tool-call{", ".citation-item{",
-                ".clarification-card{", ".msg-truncated-notice{"):
+                ".msg-truncated-notice{"):
         rule = BLOCK[BLOCK.index(sel):].split("}")[0]
         assert "background:transparent" in rule, sel
+    assert ".clarification-card{background:transparent;" in SURFACES
     assert ".assistant-response .table-scroll{border:none" in BLOCK
     assert "text-transform:none" in BLOCK  # table header, not shouting
     assert ".tool-call-args code,.tool-call-result code{" in BLOCK
@@ -42,7 +45,7 @@ def test_inner_surfaces_transparent():
     assert ':not([href*="127.0.0.1"]):after{content:none;}' in BLOCK
     assert "text-decoration:underline" in BLOCK
     # Citation hover tooltip box gone (preview disclosure remains).
-    assert ".citation-item::after,.citation-item::before{display:none;}" in BLOCK
+    assert ".citation-item::after,.citation-item::before{display:none;}" in SURFACES
 
 
 def test_code_block_names_its_language():
@@ -86,7 +89,8 @@ def test_meta_and_actions_one_deliberate_row():
         assert title in VIEW
     # Code-incomplete warning is its own line, not in the actions row.
     assert "msg-code-incomplete-notice" in VIEW
-    assert "${truncatedHtml}\n      <div class=\"msg-actions" in VIEW
+    notice = VIEW.index("${truncatedHtml}")
+    assert VIEW.index('<div class="msg-actions', notice) > notice
 
 
 def test_suggestion_chips_plain_or_hidden():

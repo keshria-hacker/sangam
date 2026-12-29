@@ -41,12 +41,12 @@ def _read(rel: str) -> str:
 def test_tab_switch_is_a_history_entry_so_back_stays_in_sangam():
     tabs = _read("js/features/tabs/tabs.js")
     # Root entry seeded; each real tab change pushes one entry.
-    assert "history.replaceState({ sangamTab: activeTabId }, '');" in tabs
+    assert "{ sangamTab: activeTabId, sangamChat: getActiveChatId() }, '');" in tabs
     # RL-E/RM-E: a destination chosen from an overlay replaces the
     # overlay entry; any other real tab change pushes one entry.
     assert "if (changed && !historyNav) {" in tabs
-    assert "history.replaceState({ sangamTab: tabId }, '');" in tabs
-    assert "history.pushState({ sangamTab: tabId }, '');" in tabs
+    assert "history.replaceState(state, '');" in tabs
+    assert "history.pushState(state, '');" in tabs
     # Back/Forward switch tabs without pushing a fresh entry, and a
     # since-closed tab lands on Chat instead of a dead entry.
     assert "addEventListener('popstate'" in tabs

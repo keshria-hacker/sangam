@@ -42,7 +42,7 @@ def _node(script):
 STUBS = """
 globalThis.localStorage = { getItem: () => null, setItem: () => {},
   removeItem: () => {} };
-globalThis.window = { location: { hostname: 'localhost', port: '8001' } };
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost', port: '8001' } };
 globalThis.document = { dispatchEvent: () => {}, addEventListener: () => {},
   createElement: () => ({ set innerHTML(v) { this.value = v; }, value: '' }),
   getElementById: () => null, querySelector: () => null };
@@ -160,7 +160,8 @@ def test_ollama_terminal_chunk_and_malformed_tool_calls():
 
     async def run():
         provider = ollama.OllamaProvider.__new__(ollama.OllamaProvider)
-        with patch.object(ollama, "_try_start_ollama",
+        with patch.object(ollama, "probe_ollama", AsyncMock(return_value=True)), \
+                patch.object(ollama, "_try_start_ollama",
                           AsyncMock(return_value=False)), \
                 patch.object(ollama, "async_client",
                              lambda **_kwargs: _ClientCtx()):

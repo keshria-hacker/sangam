@@ -145,7 +145,7 @@ def test_agent_loop_bounds_tool_calls_per_response(tmp_path, monkeypatch):
     from backend.config import settings
 
     for i in range(51):
-        (tmp_path / f"f{i}.txt").write_text(f"content {i}")
+        (tmp_path / f"f{i}.txt").write_text(f"content {i}", encoding="utf-8")
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
     calls = [{"id": f"c{i}", "type": "function",
               "function": {"name": "read_file",
@@ -376,7 +376,7 @@ def test_write_file_undo_and_diff_honesty(tmp_path, monkeypatch):
     try:
         # Previous text past the 1M-char snapshot cap: no undo,
         # and the result must say so (not silently omit it).
-        (tmp_path / "big.txt").write_text("x" * 1_000_001)
+        (tmp_path / "big.txt").write_text("x" * 1_000_001, encoding="utf-8")
         result = asyncio.run(write_file_handler("big.txt", "y"))
         assert result["ok"] is True
         assert "undo_journal_id" not in result

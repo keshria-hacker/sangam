@@ -313,7 +313,9 @@ def test_destructive_bash_more_variants():
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")
         assert decision.decision == "ask", cmd
-    for cmd in ("chmod -R 755 ./build", "tee build.log < x"):
+    assert policy.evaluate("run_bash", {"command": "chmod -R 755 ./build"},
+                           approval_policy="automatic").decision == "ask"
+    for cmd in ("tee build.log < x",):
         decision = policy.evaluate(
             "run_bash", {"command": cmd}, approval_policy="automatic")
         assert decision.decision == "allow", cmd

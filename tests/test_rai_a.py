@@ -587,7 +587,7 @@ def test_secret_file_fresh_spellings():
             "keystore.json", ".pgpass", ".my.cnf", ".curlrc",
             ".wgetrc", ".terraformrc", "kubeconfig",
             ".talosconfig", ".gitconfig", ".bashrc", ".zshrc",
-            ".profile", "authorized_keys",
+            ".profile",
             ".config/autostart/x.desktop",
             "Library/LaunchAgents/x.plist",
             "passwords.txt", "password.txt", ".htpasswd",

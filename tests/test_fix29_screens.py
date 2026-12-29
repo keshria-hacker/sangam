@@ -69,13 +69,13 @@ def test_narrow_settings_scroll_as_one_page_no_overlap():
 
 
 def test_poster_artwork_labels_two_lines():
-    assert ".poster-artwork span{display:-webkit-box; -webkit-line-clamp:2;" in CSS
-    assert "white-space:nowrap; max-width:100%;}" not in CSS.split(
+    assert ".poster-artwork span{display:-webkit-box; -webkit-line-clamp:2;" in SURF
+    assert "white-space:nowrap; max-width:100%;}" not in SURF.split(
         ".poster-artwork span")[1][:200]
 
 
 def test_status_pills_sentence_case_readable():
-    assert ".doc-pill { font-size: var(--text-xs);" in CSS
+    assert ".doc-pill { font-size: var(--text-xs);" in SURF
     assert ".provider-health{font-size:var(--text-xs);" in SURF  # moved style.css -> surfaces.css, same size
     models = _read("js/features/models/models.js")
     for plain in ("Checking connection", "Status unavailable", "Sangam picks for you"):  # P51B89-C: health pill retired, statusLabel plain
@@ -96,7 +96,7 @@ def test_plain_words_schedule_local_webhook():
     assert "cron expression, or pick another kind" not in auto
     assert "secret webhook code" in auto
     catalog = _read("js/features/models/catalog.js")
-    assert "local: 'On this computer'" in catalog
+    assert "local: 'On this computer — no key needed'" in catalog
     assert "Local runtime" not in catalog
     workflows = _read("js/features/workflows/workflows.js")
     # FIX42-D: plainer still — "web address" first, webhook named after.
@@ -104,7 +104,8 @@ def test_plain_words_schedule_local_webhook():
 
 
 def test_card_wall_intrinsic_size_measured():
-    assert ("contain-intrinsic-size:auto 15rem" in CSS)
+    assert "contain-intrinsic-size:auto 15rem" in CSS
+    assert ".lib-card{contain-intrinsic-size:auto 20rem;}" in SURF
     assert ("@media (max-width:760px){\n"
-            "  .lib-card,.sg-card{contain-intrinsic-size:auto 20rem;}"
+            "  .sg-card{contain-intrinsic-size:auto 20rem;}"
             in CSS)

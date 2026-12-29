@@ -24,6 +24,8 @@ only un-clips; the upload queue is geometry-neutral).
 import re
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 STYLE = (ROOT / "mainfiles/frontend/css/style.css").read_text(
     encoding="utf-8")
@@ -54,7 +56,7 @@ def test_budget_dialog_one_footer_row():
     assert "footer.prepend(compactBtn);" in CHAT
     assert "btn-secondary chat-budget-compact" in CHAT
     assert ".chat-budget-dialog .chat-budget-compact{" \
-        "margin-right:auto;}" in STYLE
+        "margin-right:auto;}" in SURFACES
 
 
 def test_edit_row_hint_left_cancel_save_corner():

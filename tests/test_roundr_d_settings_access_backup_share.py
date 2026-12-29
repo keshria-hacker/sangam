@@ -52,7 +52,7 @@ def test_screen_reader_lands_on_honest_guidance_not_a_fake_switch():
     assert "['Screen reader & accessibility'" in page
     assert "'[data-screen-reader-guide]'" in page
     assert ("'screen reader screenreader nvda jaws voiceover talkback "
-            "blind accessibility'") in page
+            "blind hearing motor vision accessibility'") in page
     # The landing itself carries the guidance, beside the real
     # comfort controls, and invents no setting.
     assert "data-screen-reader-guide" in design
@@ -63,7 +63,7 @@ def test_screen_reader_lands_on_honest_guidance_not_a_fake_switch():
     # The larger-touch editor is searchable by its own name now.
     assert "['Larger touch areas'" in page
     assert "'[data-design-key=\"accessibilityMode\"]'" in page
-    assert "'larger touch areas accessibility mode hit areas'" in page
+    assert "'larger touch areas accessibility mode hit areas tap target targets big buttons'" in page
 
 
 def test_accessibility_phrases_land_one_place():
@@ -71,10 +71,10 @@ def test_accessibility_phrases_land_one_place():
     # Low vision -> Text size; dyslexia -> Font family (spacing
     # beside it); animations off -> Reduce motion; keyboard
     # only -> Shortcuts.
-    assert "small easy read reading low vision" in page
+    assert "small large print tiny easy read reading low vision" in page
     assert "fontfamily dyslexia dyslexic" in page
     assert "letter and line spacing beside it" in page
-    assert "animation animations motion reduce calm accessibility off stop disable" in page
+    assert "animation animations motion reduce less flashing seizure epilepsy calm accessibility off stop disable" in page
     assert "shortcuts keyboard keys rebind hotkeys only navigate" in page
     # Erase everything -> Delete account.
     assert "clear data wipe everything" in page
@@ -133,7 +133,7 @@ check('nvda', m.matchesSettingsQuery('nvda',
   ['Screen reader & accessibility', '', 'screen reader nvda']));
 check('larger touch areas', m.matchesSettingsQuery('larger touch areas',
   ['Larger touch areas', 'Bigger hit areas',
-   'larger touch areas accessibility mode hit areas']));
+   'larger touch areas accessibility mode hit areas tap target targets big buttons']));
 check('bring back backup', m.matchesSettingsQuery('bring back backup',
   ['Restore a backup by hand', '',
    'restore backup recover bring back data undo manual hand']));

@@ -140,11 +140,11 @@ async def test_corrupt_run_result_degrades_on_read_but_422s_on_content(auth_clie
     # artifact is a POST (it creates the artifact); report/csv are GETs.
     resp = await auth_client.post(f"/api/data-analysis/runs/{run_id}/artifact")
     assert resp.status_code == 422, resp.text
-    assert run_id in resp.text and "corrupt" in resp.text
+    assert run_id not in resp.text and "could not be read" in resp.text
     for path in ("report", "dataset.csv"):
         resp = await auth_client.get(f"/api/data-analysis/runs/{run_id}/{path}")
         assert resp.status_code == 422, (path, resp.status_code, resp.text)
-        assert run_id in resp.text and "corrupt" in resp.text
+        assert run_id not in resp.text and "could not be read" in resp.text
 
 
 @pytest.mark.asyncio
@@ -168,7 +168,7 @@ async def test_corrupt_run_spec_fails_the_run_instead_of_hanging(auth_client):
     async with AsyncSessionLocal() as db:
         run = await db.get(DataAnalysisRun, run_id)
         assert run.status == "failed"
-        assert "corrupt" in (run.error or "")
+        assert "could not be read" in (run.error or "")
 
 
 # ---------------------------------------------------------------- chats last-failure

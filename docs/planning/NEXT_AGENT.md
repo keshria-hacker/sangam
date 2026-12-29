@@ -1,5 +1,8 @@
 # Sangam — next agent handover
 
+The Python jobs annotate failed test names in batches. Browser failures
+include the last matching verifier frame. Check both on the latest run.
+
 Check PR #26 on the current development SHA. For the history and resize
 tests use a 1440px desktop, as the sidebar becomes a drawer below 1380px.
 Keep the combined Python coverage gate at 66%.

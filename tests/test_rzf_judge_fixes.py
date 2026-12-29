@@ -171,7 +171,7 @@ def _undo_with_grants(tmp_path, grants):
 
     target = tmp_path / "outer" / "inner" / "f.txt"
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text("new text")
+    target.write_text("new text", encoding="utf-8")
     payload = {
         "path": str(target), "root": str(tmp_path / "outer"),
         "existed": True, "previous_content": "old text",
@@ -192,8 +192,8 @@ def _undo_with_grants(tmp_path, grants):
     try:
         asyncio.run(_restore_file(FakeDb(), "u1", payload))
     except UndoError:
-        return False, target.read_text()
-    return True, target.read_text()
+        return False, target.read_text(encoding="utf-8")
+    return True, target.read_text(encoding="utf-8")
 
 
 def _grant(tmp_path, rel, permission="write", revoked=False):
@@ -229,7 +229,7 @@ def test_preview_executor_accepted_wrapper_shapes(tmp_path, monkeypatch):
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "note.txt").write_text("old line\n")
+    (ws / "note.txt").write_text("old line\n", encoding="utf-8")
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", ws)
 
     wrappers = [
@@ -263,7 +263,7 @@ def test_preview_missing_or_nonstring_content_is_honest(
 
     ws = tmp_path / "ws"
     ws.mkdir()
-    (ws / "note.txt").write_text("old line\nkeep\n")
+    (ws / "note.txt").write_text("old line\nkeep\n", encoding="utf-8")
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", ws)
 
     # Missing / unreadable content: no fake delete-everything diff.

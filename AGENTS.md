@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+Use tests.ui_styles for deferred CSS checks and tests.route_request
+for direct route tests that need an empty HTTP body.
+
 CI runs the tests directory in eight file-based slices via scripts/ci_pytest.py.
 The verify job combines all eight coverage files before applying the 66% gate.
 

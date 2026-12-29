@@ -92,7 +92,8 @@ def test_fix34_key_name_parity_across_scrubbers():
         "cookie_header", "private_key_pem",
     ]
     for label in labels:
-        assert _is_secret_key(label), label
+        # RAS-C distinguishes postal pin_code from a bare security PIN.
+        assert _is_secret_key(label) == (label != "pin_code"), label
         assert _SECRET_KEY_RE.search(label), label
         assert scrub_payload({label: SECRET})[label] != SECRET, label
         assert _redact_for_history({label: SECRET})[label] != SECRET, label

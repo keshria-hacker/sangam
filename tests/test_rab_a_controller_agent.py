@@ -79,7 +79,7 @@ def test_agent_history_carries_assistant_tool_calls(tmp_path, monkeypatch):
     from backend.code_agent import resolve_approval, run_agent
     from backend.config import settings
 
-    (tmp_path / "a.txt").write_text("hello")
+    (tmp_path / "a.txt").write_text("hello", encoding="utf-8")
     monkeypatch.setattr(settings, "WORKSPACE_ROOT", tmp_path)
     seen = []
     seq = [_resp([("read_file", {"path": "a.txt"})], text="Reading."),

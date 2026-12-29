@@ -138,7 +138,7 @@ def test_validate_grant_path_refusals(tmp_path, monkeypatch):
         else:
             raise AssertionError(f"accepted {bad!r}")
 
-    (shared / "file.txt").write_text("x")
+    (shared / "file.txt").write_text("x", encoding="utf-8")
     try:
         validate_grant_path(str(shared / "file.txt"))
     except FolderGrantError as exc:
@@ -302,10 +302,10 @@ def test_file_tools_respect_grants(tmp_path, monkeypatch):
     owner = _user_id("rza_tools")
     shared = tmp_path / "shared"
     (shared / "sub").mkdir(parents=True)
-    (shared / "note.txt").write_text("shared hello")
+    (shared / "note.txt").write_text("shared hello", encoding="utf-8")
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "secret.txt").write_text("not shared")
+    (outside / "secret.txt").write_text("not shared", encoding="utf-8")
 
     token = tool_owner_id.set(owner)
     try:
@@ -345,13 +345,13 @@ def test_file_tools_respect_grants(tmp_path, monkeypatch):
         out = asyncio.run(builtin.write_file_handler(
             str(shared / "made.txt"), "made by sangam"))
         assert out["ok"] and out["undo_journal_id"]
-        assert (shared / "made.txt").read_text() == "made by sangam"
+        assert (shared / "made.txt").read_text(encoding="utf-8") == "made by sangam"
         out = asyncio.run(builtin.edit_file_handler(
             str(shared / "note.txt"), "hello", "bye"))
         assert out["ok"] and out["undo_journal_id"]
-        assert (shared / "note.txt").read_text() == "shared bye"
+        assert (shared / "note.txt").read_text(encoding="utf-8") == "shared bye"
         # Secret-shaped files stay unread even inside a grant.
-        (shared / ".env").write_text("KEY=1")
+        (shared / ".env").write_text("KEY=1", encoding="utf-8")
         out = asyncio.run(builtin.read_file_handler(
             str(shared / ".env")))
         assert "error" in out and "secret" in out["error"]

@@ -104,13 +104,13 @@ def test_hardlink_alias_closed_in_grant_and_workspace(
     outside = tmp_path / "outside"
     outside.mkdir()
     secret = outside / "id_rsa"
-    secret.write_text("PRIVATE-KEY-MATERIAL")
+    secret.write_text("PRIVATE-KEY-MATERIAL", encoding="utf-8")
     # Innocent name inside the grant, same inode as the secret.
     os.link(secret, shared / "notes.txt")
     plain = outside / "plain.txt"
-    plain.write_text("outside plain")
+    plain.write_text("outside plain", encoding="utf-8")
     os.link(plain, shared / "plain.txt")
-    (shared / "normal.txt").write_text("normal shared")
+    (shared / "normal.txt").write_text("normal shared", encoding="utf-8")
     _grant(client, headers, shared, "write")
 
     token = tool_owner_id.set(owner)
@@ -127,8 +127,8 @@ def test_hardlink_alias_closed_in_grant_and_workspace(
             out = asyncio.run(builtin.write_file_handler(
                 str(shared / name), "overwritten"))
             assert "error" in out, (name, out)
-        assert secret.read_text() == "PRIVATE-KEY-MATERIAL"
-        assert plain.read_text() == "outside plain"
+        assert secret.read_text(encoding="utf-8") == "PRIVATE-KEY-MATERIAL"
+        assert plain.read_text(encoding="utf-8") == "outside plain"
         # Approval preview must not diff the aliased contents.
         preview = asyncio.run(builtin.file_change_preview(
             "write_file",
@@ -168,10 +168,10 @@ def test_grant_root_swapped_for_symlink_no_longer_grants(
     owner = _user_id("raeg_rootswap")
     shared = tmp_path / "shared"
     shared.mkdir()
-    (shared / "note.txt").write_text("shared")
+    (shared / "note.txt").write_text("shared", encoding="utf-8")
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "note.txt").write_text("outside secret-ish")
+    (outside / "note.txt").write_text("outside secret-ish", encoding="utf-8")
     _grant(client, headers, shared, "write")
 
     token = tool_owner_id.set(owner)
@@ -191,7 +191,7 @@ def test_grant_root_swapped_for_symlink_no_longer_grants(
             out = asyncio.run(builtin.write_file_handler(
                 spelling, "pwned"))
             assert "error" in out, (spelling, out)
-        assert (outside / "note.txt").read_text() == \
+        assert (outside / "note.txt").read_text(encoding="utf-8") == \
             "outside secret-ish"
     finally:
         tool_owner_id.reset(token)
@@ -211,10 +211,10 @@ def test_symlink_swap_between_check_and_use_refused(
     owner = _user_id("raeg_toctou")
     shared = tmp_path / "shared"
     (shared / "sub").mkdir(parents=True)
-    (shared / "sub" / "note.txt").write_text("inside")
+    (shared / "sub" / "note.txt").write_text("inside", encoding="utf-8")
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "note.txt").write_text("outside")
+    (outside / "note.txt").write_text("outside", encoding="utf-8")
     _grant(client, headers, shared, "write")
 
     real_resolve = builtin._resolve_tool_target
@@ -248,13 +248,13 @@ def test_symlink_swap_between_check_and_use_refused(
         out = asyncio.run(builtin.write_file_handler(
             str(shared / "sub" / "note.txt"), "pwned"))
         assert "error" in out, out
-        assert (outside / "note.txt").read_text() == "outside"
+        assert (outside / "note.txt").read_text(encoding="utf-8") == "outside"
 
         # Final-component swap: file becomes a link outside after
         # the check; a write must not write through it.
         (shared / "sub").unlink()
         (shared / "sub").mkdir()
-        (shared / "sub" / "note.txt").write_text("inside again")
+        (shared / "sub" / "note.txt").write_text("inside again", encoding="utf-8")
 
         def swap_file():
             (shared / "sub" / "note.txt").unlink()
@@ -264,10 +264,10 @@ def test_symlink_swap_between_check_and_use_refused(
         state["swap"] = swap_file
         out = asyncio.run(builtin.write_file_handler(
             str(shared / "sub" / "note.txt"), "pwned"))
-        assert (outside / "note.txt").read_text() == "outside", out
+        assert (outside / "note.txt").read_text(encoding="utf-8") == "outside", out
 
         (shared / "sub" / "note.txt").unlink()
-        (shared / "sub" / "note.txt").write_text("inside thrice")
+        (shared / "sub" / "note.txt").write_text("inside thrice", encoding="utf-8")
         state["swap"] = swap_file
         out = asyncio.run(builtin.read_file_handler(
             str(shared / "sub" / "note.txt")))
@@ -275,14 +275,14 @@ def test_symlink_swap_between_check_and_use_refused(
         assert out.get("content") != "outside"
         # Ordinary path still works after the races.
         (shared / "sub" / "note.txt").unlink()
-        (shared / "sub" / "note.txt").write_text("calm")
+        (shared / "sub" / "note.txt").write_text("calm", encoding="utf-8")
         out = asyncio.run(builtin.read_file_handler(
             str(shared / "sub" / "note.txt")))
         assert out["content"] == "calm"
         out = asyncio.run(builtin.write_file_handler(
             str(shared / "sub" / "new.txt"), "made"))
         assert out["ok"], out
-        assert (shared / "sub" / "new.txt").read_text() == "made"
+        assert (shared / "sub" / "new.txt").read_text(encoding="utf-8") == "made"
         # Creating in a not-yet-existing subfolder still previews
         # as a new file and writes (no false "changed" refusal).
         preview = asyncio.run(builtin.file_change_preview(
@@ -294,7 +294,7 @@ def test_symlink_swap_between_check_and_use_refused(
         out = asyncio.run(builtin.write_file_handler(
             str(shared / "fresh" / "deep" / "x.txt"), "hello"))
         assert out["ok"], out
-        assert (shared / "fresh" / "deep" / "x.txt").read_text() \
+        assert (shared / "fresh" / "deep" / "x.txt").read_text(encoding="utf-8") \
             == "hello"
     finally:
         tool_owner_id.reset(token)
@@ -313,10 +313,10 @@ def test_undo_refuses_after_grant_root_symlink_swap(
     owner = _user_id("raeg_undo")
     shared = tmp_path / "shared"
     shared.mkdir()
-    (shared / "note.txt").write_text("before")
+    (shared / "note.txt").write_text("before", encoding="utf-8")
     outside = tmp_path / "outside"
     outside.mkdir()
-    (outside / "note.txt").write_text("after")  # matches after-hash
+    (outside / "note.txt").write_text("after", encoding="utf-8")  # matches after-hash
     _grant(client, headers, shared, "write")
 
     token = tool_owner_id.set(owner)
@@ -343,7 +343,7 @@ def test_undo_refuses_after_grant_root_symlink_swap(
                 return str(exc)
 
     message = asyncio.run(undo())
-    assert (outside / "note.txt").read_text() == "after", message
+    assert (outside / "note.txt").read_text(encoding="utf-8") == "after", message
 
 
 def test_shell_and_code_wrapper_forms_hit_floor():

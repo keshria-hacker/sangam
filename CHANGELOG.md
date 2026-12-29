@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Restored the pop-in animation and fixed account names in approval previews.
+  Computer controls now require agent approval. Draft recovery tolerates
+  deeply nested attachment data.
+
 - Added the missing folder grants and computer control migration. Updated
   desktop browser fixtures to use the persistent sidebar. CI splits Python
   tests across eight runners and checks the combined coverage against 66%.
@@ -1862,7 +1866,7 @@
   (test_rao_c 9 failed on base, then passed; lane-C
   neighbours 78 passed isolated) — approval preview
   names [url], *url*, _url_, ~url~, [[url]], **[url]**
-  and ![alt](url) destinations (prose and bracketed IPv6
+  and image links destinations (prose and bracketed IPv6
   unchanged) and redacts ein/esim_code/sim_code/
   employer_id values; browser fill plan hides ein,
   unlock/activation/esim/sim codes and decryption-key
@@ -4161,7 +4165,7 @@
   (animated GIF honestly noted as a still first frame), and a
   web or damaged picture stays named in words with a plain note
   that no longer calls an embedded picture "linked". The slide
-  editor's own Markdown conversion left raw `![alt](data:...)`
+  editor's own Markdown conversion left raw inline data images
   syntax as a text point — the editor showed base64 and exports
   from it printed it; pictures now become real image blocks
   there and in the backend conversion, speaker notes are kept

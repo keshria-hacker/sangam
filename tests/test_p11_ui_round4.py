@@ -102,6 +102,7 @@ def test_template_preview_never_shows_raw_json():
 def test_comfortable_pickers_and_labels():
     css = _read("css/style.css")
     assert "--text-label:calc(11px*var(--u))" in css  # P51B89-C: ui-scale aware
+    css = _read("css/surfaces.css")
     picker = re.search(r"(?m)^\.studio-picker\{([^}]*)\}", css).group(1)  # P51B89-C: not the sp- override
     assert "flex:0 0 auto" in picker and "min-width:2.75em" in picker
 

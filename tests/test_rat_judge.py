@@ -474,8 +474,9 @@ def test_settings_guides_and_first_load_reclaimed():
         assert selector in surfaces, selector
     assert ".model-selector:not(.open) .model-dropdown" in style
     for selector in (".home-view", ".composer{", ".auth-submit",
-                     ".model-selector-btn{", ".switch-track{"):
+                     ".model-selector-btn{"):
         assert selector in style, selector
+    assert ".switch-track{" in surfaces
     total = _first_load_gz()
     assert total <= 421_262, total  # RAS cap reclaimed
     assert total <= 455_000  # budget unchanged, never raised

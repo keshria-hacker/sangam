@@ -59,7 +59,8 @@ def test_menu_fade_only_when_more_below():
         assert "syncScrollFade(menu)" in src
     assert ".menu-more-above.menu-more-below{mask-image" in STYLE
     # The unconditional fades are gone from these three menus.
-    slash_block = STYLE[STYLE.index(".slash-menu,.trigger-menu{border-radius"):]
+    surfaces = STYLE + (Path(__file__).resolve().parents[1] / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")
+    slash_block = surfaces[surfaces.index(".slash-menu,.trigger-menu{border-radius"):]
     slash_block = slash_block[:slash_block.index(".slash-item{")]
     assert "mask-image" not in slash_block
 

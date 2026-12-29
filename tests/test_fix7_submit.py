@@ -129,8 +129,8 @@ def test_readme_quick_start_is_evaluator_honest():
     # .venv-linux is a path an evaluator does not have: it must not
     # appear in the run-from-code steps (a later git-ignored-runtime
     # mention in "How it is built" is not an instruction to use it).
-    run_section = readme[readme.index("## Run it"):
-                         readme.index("## Desktop app")]
+    run_section = readme[readme.index("## How to start"):
+                         readme.index("## Your first five minutes")]
     assert ".venv-linux" not in run_section
 
 

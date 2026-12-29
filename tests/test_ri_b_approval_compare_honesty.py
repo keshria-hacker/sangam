@@ -153,28 +153,28 @@ def test_tray_always_works_once_and_floor_still_refused(client):
 
 
 def test_plain_words_and_cost_honesty_in_frontend():
-    strip = (_FRONT / "features/approvals/strip.js").read_text()
+    strip = (_FRONT / "features/approvals/strip.js").read_text(encoding="utf-8")
     assert "item.subject || plainToolSubject(item.args_preview)" in strip
     assert "Allow covers this one call only" in strip
     assert "except recognised delete, publish, spend or send calls, which always ask" in strip
 
-    hub = (_FRONT / "features/agents/hub.js").read_text()
+    hub = (_FRONT / "features/agents/hub.js").read_text(encoding="utf-8")
     assert "waiting in the strip at the top of Sangam" in hub
     assert "Allow Sangam to ${escapeHtml(plainToolName(t.tool))}" in hub
     assert "escapeHtml(t.args_preview" not in hub
     assert "Always allowed — runs without asking" in hub
 
-    runlog = (_FRONT / "shared/runlog.js").read_text()
+    runlog = (_FRONT / "shared/runlog.js").read_text(encoding="utf-8")
     assert "Nothing runs until you approve it" in runlog
 
-    popovers = (_FRONT / "features/composer/popovers.js").read_text()
-    slash = (_FRONT / "features/composer/slash.js").read_text()
+    popovers = (_FRONT / "features/composer/popovers.js").read_text(encoding="utf-8")
+    slash = (_FRONT / "features/composer/slash.js").read_text(encoding="utf-8")
     for text in (popovers, slash):
         assert "Council (one model, three views)" in text
         assert "about 9 calls" in text
         assert "not multi-model" in text or "not a team" in text
 
-    compare = (_FRONT / "features/compare/compare.js").read_text()
+    compare = (_FRONT / "features/compare/compare.js").read_text(encoding="utf-8")
     assert "a paid provider charges for each reply" in compare
     assert "Synthesis and review add one call each" in compare
     assert "This is one extra model call" in compare

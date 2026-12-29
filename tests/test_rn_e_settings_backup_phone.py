@@ -19,6 +19,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 
@@ -77,7 +79,7 @@ def test_public_link_revoke_place_is_searchable_and_opens():
 
 def test_colour_vision_hint_wraps_on_phone():
     css = _read("css/style.css")
-    assert ".design-control .settings-hint{flex:0 1 auto;min-width:0;margin:0;}" in css
+    assert ".design-control .settings-hint{flex:0 1 auto;min-width:0;margin:0;}" in SURFACES
     assert ".design-control .settings-hint{flex:none" not in css
 
 

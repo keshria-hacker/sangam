@@ -260,7 +260,7 @@ def test_every_password_box_uses_shared_show_hide():
         text = path.read_text(encoding="utf-8")
         if 'type="password"' in text or "type: 'password'" in text:
             if "addPasswordShowHide" not in text:
-                offenders.append(str(path.relative_to(_JS)))
+                offenders.append(path.relative_to(_JS).as_posix())
     assert offenders == [], offenders
     toggle = _read("shared/password_toggle.js")
     assert "Caps Lock is on" in toggle

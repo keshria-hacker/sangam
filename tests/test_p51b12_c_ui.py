@@ -63,13 +63,13 @@ def test_seam_corrupted_css_rules_restored():
                  ".toast-close{width:44px;height:44px;",
                  ".chat-item-menu-btn{width:44px;height:44px;}",
                  ".msg-actions button{min-width:44px;min-height:44px;}"):
-        assert rule in CSS, rule
+        assert rule in CSS + (Path(__file__).resolve().parents[1] / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8"), rule
     # CLS reserves (FIX2-SCREENS).
     for rule in ("#homeStarts{min-height:15.5rem;}",
                  "#libDiscovery{min-height:21rem;}",
                  "[data-cal-body]{min-height:40rem;}",
                  "#homeStarts{min-height:45rem;}"):
-        assert rule in CSS, rule
+        assert rule in CSS + (Path(__file__).resolve().parents[1] / "mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8"), rule
     # Desktop composer axis (FIX15-CHATBOX).
     assert "@media (min-width:641px){\n  body:not(" \
         "[data-pref-composer-density=\"compact\"])" in CSS

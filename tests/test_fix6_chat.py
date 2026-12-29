@@ -74,7 +74,7 @@ globalThis.localStorage = {
   removeItem: (k) => store.delete(k),
 };
 globalThis.sessionStorage = globalThis.localStorage;
-globalThis.window = { location: { hostname: 'localhost', port: '8001' },
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost', port: '8001' },
   addEventListener: (type, fn) => listeners.push([type, fn]) };
 const events = [];
 globalThis.document = { dispatchEvent: (e) => events.push(e) };
@@ -379,7 +379,7 @@ def test_clean_for_speech_unclosed_fence_html_and_markers():
     out = _node("""
 globalThis.localStorage = { getItem: () => null, setItem: () => {},
   removeItem: () => {} };
-globalThis.window = { location: { hostname: 'localhost', port: '8001' } };
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost', port: '8001' } };
 globalThis.document = { dispatchEvent: () => {}, addEventListener: () => {} };
 const v = await import('./mainfiles/frontend/js/features/voice/controller.js');
 console.log(JSON.stringify({

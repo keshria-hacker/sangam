@@ -49,4 +49,4 @@ def test_code_scroller_is_the_labelled_pre():
     assert ".code-block pre code{display:block; width:max-content; min-width:100%;" in CSS
     # Wrapped mode (toggle or setting) returns to the block width.
     assert '.code-block.code-wrapped pre code,\nbody[data-pref-code-lines-wrap="true"] .code-block pre code{width:auto;}' in CSS
-    assert ".code-block pre{margin:0; overflow-x:auto;}" in CSS
+    assert ".code-block pre{margin:0; overflow:auto; scrollbar-gutter:stable;}" in CSS

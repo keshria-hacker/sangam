@@ -11,6 +11,8 @@ in the batch record; these pins stop regression.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 
@@ -68,11 +70,11 @@ def test_create_menus_and_slide_resize_fit_touch_and_mobile():
     # Menus never wider than the screen, and clamped on-screen
     # wherever their button wrapped to (360px probe caught both
     # directions of overflow).
-    assert ".create-new-menu{max-width:calc(100vw - 2rem)}" in css
+    assert ".create-new-menu{max-width:calc(100vw - 2rem)}" in SURFACES
     hub = _read("js/features/create/hub.js")
     assert "clampMenuToScreen(menu)" in hub
     assert "clampMenuToScreen(exportMenu)" in hub
     # Resize handle is a real touch target on coarse pointers.
     assert "@media(pointer:coarse){.slide-resize{width:24px;height:24px}}" in css
     # Keyboard-focused block shows the same ring as selected.
-    assert ".slide-block:focus-visible" in css
+    assert ".slide-block:focus-visible" in SURFACES

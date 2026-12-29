@@ -66,6 +66,8 @@ def mount(page):
         document.querySelector('#authOverlay').hidden = true;
         document.querySelector('#authOverlay').style.display = 'none';
         document.querySelector('.app-shell').inert = false;
+        document.querySelector('#surfaceStyles').media = 'all';
+        (await import('/js/features/sidebar/sidebar.js')).initSidebar();
         const state = await import('/js/core/state.js');
         const model = {id: 'fixture', name: 'Fixture', provider: 'local'};
         state.setModels([model]);

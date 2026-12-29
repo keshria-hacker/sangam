@@ -109,7 +109,7 @@ def test_frontend_palette_behaviour_pins():
 
 def test_palette_css_calm_and_comfortable():
     start = SURFACES.index("P11-PALETTE")
-    block = SURFACES[start:]
+    block = SURFACES[start:SURFACES.index("/* RAG-F:", start)]
     assert "min-height: 44px" in block          # comfortable hit areas
     assert "linear-gradient" not in block       # no gradients/glass
     assert "backdrop-filter" not in block

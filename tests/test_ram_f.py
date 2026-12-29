@@ -145,7 +145,7 @@ def test_settings_search_beginner_plain_words():
                  "storage full free space",
                  "kids parental control safe search",
                  "antivirus malware hacked",
-                 "headphones noise cancellation background noise",
+                 "headphones earphone earphones noise cancellation background noise",
                  "mobile data airplane",
                  "left handed one hand",
                  "distraction free",

@@ -19,6 +19,8 @@ these pins stop regression.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 
@@ -39,8 +41,8 @@ def test_focus_ring_and_forced_colours():
     assert ".gallery-item:focus-within .gallery-item-actions" in surfaces
     assert "@media (hover:none){.gallery-item-actions{opacity:1;}}" in surfaces
     # Narrow everyday/life forms: controls shrink, textareas fill.
-    assert ".calendar-io :is(input,select){min-width:0; max-width:100%;}" in css
-    assert ".calendar-panel textarea{width:100%;" in css
+    assert ".calendar-io :is(input,select){min-width:0; max-width:100%;}" in SURFACES
+    assert ".calendar-panel textarea{width:100%;" in SURFACES
 
 
 def test_gallery_keyboard_and_named_actions():
@@ -156,8 +158,9 @@ def test_caps_and_plan_and_quiz_words():
     runs = _read("js/features/runs/runs.js")
     assert "Showing the first 100 of ${steps.length} steps." in runs
     prefs = _read("js/features/settings/preferences_section.js")
-    assert "i < 40 || pinned.includes(m.id)" in prefs
-    assert "Showing the first 40 of ${models.length} models" in prefs
+    assert "models.filter((m) => pinned.includes(m.id)" in prefs
+    assert "Showing ${shown.length} of ${matches.length} matching models" in prefs
+    assert "matches.slice(0, 40)" in prefs
     plan = _read("js/features/code-agent/code-agent.js")
     assert "Every step is skipped" in plan
     assert "approveBtn.disabled = allSkipped || emptyStep" in plan

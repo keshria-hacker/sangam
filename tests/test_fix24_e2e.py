@@ -86,7 +86,7 @@ def test_clicked_deletes_are_journaled():
         text = (ROOT / "mainfiles/backend/api_routes" / name).read_text(
             encoding="utf-8")
         assert marker in text, name
-        assert "FIX24-E2E" in text, name
+        assert "journal_add(" in text, name
 
 
 def test_frontend_candidate_matches_backend_shapes():

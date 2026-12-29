@@ -14,6 +14,8 @@ LOOK_KEYS re-measured unchanged.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(
     encoding="utf-8")
@@ -30,7 +32,7 @@ def test_one_heading_voice_h1_to_h6():
     assert "h5{font-size:var(--text-sm);font-weight:600" in CSS
     assert "h6{font-size:var(--text-meta);font-weight:600" in CSS
     assert ".assistant-response h5{font-size:var(--text-chat-h5);}" in CSS
-    assert ".insp-evidence h5" in CSS  # uppercase label surface kept
+    assert ".insp-evidence h5" in SURFACES  # uppercase label surface kept
 
 
 def test_bare_button_padding_tokenised_not_removed():
@@ -41,7 +43,7 @@ def test_bare_button_padding_tokenised_not_removed():
     assert "--space-3:calc(6px*var(--u));" in CSS
     # Parent-styled buttons that set no padding keep their inset;
     # class padding rules still win by specificity.
-    assert ".chat-find-dialog li button{width:100%; min-height:40px;" in CSS
+    assert ".chat-find-dialog li button{width:100%; min-height:40px;" in SURFACES
     assert ".tool-picker-menu button{" in CSS
     assert "padding:var(--space-5) var(--space-5)" in CSS
     assert "button{font:inherit; color:inherit; cursor:pointer;}" in CSS

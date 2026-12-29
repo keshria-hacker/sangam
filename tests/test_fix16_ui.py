@@ -79,8 +79,8 @@ def test_more_menu_anchors_to_its_trigger_on_desktop():
 
 
 def test_palette_and_message_chrome_quiet():
-    assert ".palette-list:empty{display:none;}" in BLOCK
-    assert ".palette-hint{font-size:var(--text-meta);}" in BLOCK
+    assert ".palette-list:empty{display:none;}" in SURF
+    assert ".palette-hint{font-size:var(--text-meta);}" in SURF
     assert ".msg-response-time{margin-left:0;}" in BLOCK
     assert ".chat-compare-bar .chat-tool-btn{min-height:36px;" in BLOCK
 

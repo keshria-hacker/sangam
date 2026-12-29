@@ -69,7 +69,7 @@ def _read(rel):
 def test_disabled_form_controls_look_disabled():
     css = _read("css/surfaces.css")
     assert ".tool-tab-body :is(input,select,textarea):disabled{" in css
-    assert "opacity:.75;cursor:not-allowed;background:var(--surface-sunken);}" in css
+    assert "opacity:.9;cursor:not-allowed;background:var(--surface-sunken);}" in css
     assert ".tool-tab-body label:has(> input:disabled){" in css
 
 

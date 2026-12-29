@@ -126,9 +126,9 @@ def test_fix_verify_same_file_other_spelling():
 
 
 def test_signout_warns_about_saved_drafts_too():
-    auth = (_JS / "features/auth/auth.js").read_text()
-    prefs = (_JS / "features/settings/preferences_section.js").read_text()
-    recovery = (_JS / "features/chat/draft_recovery.js").read_text()
+    auth = (_JS / "features/auth/auth.js").read_text(encoding="utf-8")
+    prefs = (_JS / "features/settings/preferences_section.js").read_text(encoding="utf-8")
+    recovery = (_JS / "features/chat/draft_recovery.js").read_text(encoding="utf-8")
     assert "export function hasSavedDraftsForLogout" in recovery
     assert "hasSavedDraftsForLogout()" in auth
     assert "hasSavedDraftsForLogout()" in prefs

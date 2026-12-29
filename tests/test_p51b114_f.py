@@ -347,9 +347,9 @@ def test_docs_current_to_batch113():
     arch = read("ARCHITECTURE.md")
     assert "current-state document" in arch
     assert "not a history" in arch
-    assert "`development` branch" in arch
+    assert "for `development`" in arch
     assert "CURRENT_STATE.md wins" in arch
-    assert "Not perfect, not gate-passed" in arch
+    assert "not claimed perfect" in arch
     assert "31bcd7742" not in arch
     assert "d0802e031" not in arch
     state = read("docs/planning/CURRENT_STATE.md")
@@ -368,7 +368,7 @@ def test_docs_current_to_batch113():
     assert pin_used == int(pin.group(2).replace(",", ""))
     assert pin_used + int(pin.group(3).replace(",", "")) == 455_000
     assert pin_used <= 455_000
-    assert "1,623 tracked" in state
+    assert "Known failures fixed" in state
     assert "Lane Z2" in state and "085ad2cf5" in state
     assert "test_p51b114_f" in state
     links = read("docs/planning/ALL_GIVEN_LINKS.md")

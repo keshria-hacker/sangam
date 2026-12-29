@@ -331,7 +331,7 @@ def test_list_files_scan_is_bounded(tmp_path, monkeypatch):
     from backend.tools import builtin
 
     for i in range(40):
-        (tmp_path / f"f{i:02d}.txt").write_text("x")
+        (tmp_path / f"f{i:02d}.txt").write_text("x", encoding="utf-8")
     monkeypatch.setattr(builtin, "_LIST_SCAN_CAP", 10)
     result = builtin._list_files_sync(
         tmp_path, ".", "*", tmp_path)

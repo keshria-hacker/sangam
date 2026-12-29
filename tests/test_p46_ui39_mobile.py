@@ -3,6 +3,8 @@ design preview-width customization + mobile floors.
 Static pins in rounds 17-38 style; behaviour probe-verified."""
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 
@@ -93,7 +95,7 @@ def test_design_preview_width_customization():
 
 def test_mobile_design_poster_data_targets_44px():
     assert ".design-studio :is(select,input:not([type=\"checkbox\"]):not([type=\"file\"]),textarea){min-height:44px" in CSS
-    assert ".poster-studio :is(select,input:not([type=\"checkbox\"]):not([type=\"color\"]):not([type=\"file\"])){min-height:44px" in CSS
+    assert ".poster-studio :is(select,input:not([type=\"checkbox\"]):not([type=\"color\"]):not([type=\"file\"])){min-height:44px" in SURFACES
     assert ".data-analysis :is(select,input:not([type=\"checkbox\"]),textarea){min-height:44px" in CSS
     assert ".data-analysis label:has(> input[type=\"checkbox\"]){min-height:44px" in CSS
-    assert ".poster-studio summary{min-height:44px" in CSS
+    assert ".poster-studio summary{min-height:44px" in SURFACES

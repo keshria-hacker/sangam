@@ -12,6 +12,8 @@ buttons were 36px on desktop against the 40px control law.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text(encoding="utf-8")
 CSS = (ROOT / "mainfiles/frontend/css/style.css").read_text(encoding="utf-8")
@@ -64,8 +66,8 @@ def test_studio_rerender_keeps_focus():
 
 
 def test_design_controls_meet_desktop_control_height():
-    assert ".design-control .sg-segment{min-height:40px}" in CSS
-    assert ".sp-custom-section .btn-sm{min-height:40px}" in CSS
+    assert ".design-control .sg-segment{min-height:40px}" in SURFACES
+    assert ".sp-custom-section .btn-sm{min-height:40px}" in SURFACES
 
 
 def test_export_current_tabbar_opacity_defaults_like_save():

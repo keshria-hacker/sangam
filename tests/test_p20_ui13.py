@@ -20,6 +20,8 @@ Chromium probe in the batch record; these pins stop regression.
 """
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"
 
@@ -91,14 +93,13 @@ def test_present_mode_traps_and_restores_focus():
     assert "overlay.setAttribute('aria-modal', 'true')" in slides
     assert "e.key === 'Tab'" in slides
     assert "restoreFocus" in slides
-    css = _read("css/style.css")
-    assert ".slide-present-bar{flex-wrap:wrap;justify-content:center;}" in css
+    assert ".slide-present-bar{flex-wrap:wrap;justify-content:center;}" in SURFACES
 
 
 def test_mobile_dvh_and_coarse_targets():
     css = _read("css/style.css")
-    assert ".app-shell{display:flex; height:100vh; height:100dvh; overflow:hidden; position:relative;}" in css  # P23 toggle anchor
+    assert ".app-shell{display:flex; height:100vh; height:100dvh; overflow:hidden; overflow:clip; position:relative;}" in css  # P23 toggle anchor
     assert ".app-shell{height:calc(100vh - 52px);height:calc(100dvh - 52px);}" in css
     assert ".modal{max-width:100%;max-height:100vh;max-height:100dvh;" in css
     assert "@media (pointer:coarse){.toast-close,.tab .tab-close,.poster-layer-btn,.chat-group-export-btn{width:40px;height:40px;min-width:40px;min-height:40px;}}" in css
-    assert "@media (pointer:coarse){.tab{min-height:44px;}.tab-add{width:44px;height:44px;}}" in css  # P51B89-C: tabs grew to 44
+    assert "@media (pointer:coarse){.tab{min-height:44px;}.td-tight .tab{min-width:44px;}.tab-add{width:44px;height:44px;}}" in css  # P51B89-C: tabs grew to 44
