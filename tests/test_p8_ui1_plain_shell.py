@@ -88,7 +88,8 @@ def test_picker_current_workspace_all_features_search():
     assert "currentDest" in tabs and "In ${GROUP_LABELS[current.dest]" in tabs
     assert "data-picker-others" in tabs
     # Search matches label + desc + old-term keywords across all groups.
-    assert "f.keywords" in tabs and "pickerSearch.includes(q)" in tabs
+    assert "f.keywords" in tabs and "text: button.dataset.pickerSearch" in tabs
+    assert "words.every((word) => text.includes(word))" in tabs
     # No destination removed: Pages + every feature group still rendered.
     assert "data-tab-page" in tabs and "data-tab-tool" in tabs
     assert "featuresByGroup()" in tabs

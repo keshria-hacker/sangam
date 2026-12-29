@@ -1,9 +1,13 @@
 # Sangam — next agent handover
 
-Check the development push for workflow controls, the media browser test
-and routing performance. Check the routing confirmation in the browser run.
-The verify job reports combined coverage in its annotations.
-The local network cannot download the Chroma archive.
+For the web interface, start with [the refinement prompt](../SANGAM_UI_BRIEF.md).
+Run verify_centered_chat, verify_web_search_palette and
+verify_composer_menu_ownership after changing tool navigation. Wait for
+the destination tab to become active before checking its selected section.
+Hidden tabs retain their selections.
+
+Hosted checks passed for 05f744419. The latest navigation changes are
+local. The local network cannot download the Chroma archive.
 
 The graph keyboard fixture now resolves node metadata after opening a
 connection. Preserve this order to catch stale responses.

@@ -66,8 +66,7 @@ def test_toast_on_grid():
 def test_tabs_and_column_grid_narrow_desktop():
     assert "@media (min-width:641px) and (max-width:760px)" in BLOCK
     assert ".tab{min-height:32px;font-size:var(--text-sm);}" in BLOCK
-    assert "padding-inline-start:var(--space-8);" in BLOCK
-    assert "padding-inline-end:var(--space-7);" in BLOCK
+    assert ".chat-view .composer-wrap,.chat-view .chat-column{padding-inline:var(--space-8);}" in BLOCK
 
 
 def test_settings_control_type():

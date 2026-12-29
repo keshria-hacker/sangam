@@ -336,11 +336,13 @@ export function registerTabRenderer(tool, fn) {
 
 function $(sel) { return document.querySelector(sel); }
 
+let pickerViewport;
 const closePickerForBack = () => closeTabPicker(true);
 function closeTabPicker(restoreFocus = false) {
   const picker = $('#tabPicker');
   const addButton = $('#tabAdd');
   if (!picker) return;
+  pickerViewport?.abort();
   popOverlayHistory(closePickerForBack);
   picker.remove();
   addButton?.setAttribute('aria-expanded', 'false');
@@ -446,6 +448,7 @@ async function openTabPicker(fromEnd = false) {
       <button type="button" data-tab-tool="${f.id}" title="${esc(f.desc || '')}"
         data-picker-search="${esc(`${f.title} ${f.desc || ''} ${f.keywords || ''} ${GROUP_LABELS[f.dest] || ''}`.toLowerCase())}">
         <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${esc(f.title)}</span>
+        <small class="picker-context" aria-hidden="true">${esc(GROUP_LABELS[f.dest] || f.dest)}</small>
       </button>`;
   const groupHtml = ({ dest, feats }, heading) => `
     <div class="tab-picker-group" role="presentation" data-picker-group="${dest}">${esc(heading)}</div>
@@ -453,8 +456,7 @@ async function openTabPicker(fromEnd = false) {
   // Start-here shortcuts reuse the feature rows but a distinct attribute,
   // so the grouped map keeps exactly one [data-tab-tool] per feature.
   const startBtn = (f) => `
-      <button type="button" data-picker-start="${f.id}" title="${esc(f.desc || '')}"
-        data-picker-search="${esc(`${f.title} ${f.desc || ''} ${f.keywords || ''} ${GROUP_LABELS[f.dest] || ''}`.toLowerCase())}">
+      <button type="button" data-picker-start="${f.id}" title="${esc(f.desc || '')}">
         <i class="fa-solid ${f.icon}" aria-hidden="true"></i><span>${esc(f.title)}</span>
       </button>`;
   const pageNames = (tool) => {
@@ -470,123 +472,159 @@ async function openTabPicker(fromEnd = false) {
       <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
       <input type="search" data-picker-search-input enterkeyhint="search" autocapitalize="none" spellcheck="false" placeholder="Search all features…"
         aria-label="Search all features" autocomplete="off">
+      <button type="button" data-picker-clear hidden>Clear</button>
+      <button type="button" data-picker-close aria-label="Close tab picker"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <div class="tab-picker-list" data-picker-list>
-      <div class="tab-picker-group" role="presentation">Chat</div>
-      <button type="button" data-new-chat-workspace data-picker-search="new chat tab conversation">
-        <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
-      </button>
-      ${START_HERE.length ? `<div data-picker-start-group>
-        <div class="tab-picker-group" role="presentation">Start here</div>
-        ${START_HERE.map(startBtn).join('')}
-      </div>` : ''}
-      <div class="tab-picker-group" role="presentation">Pages</div>
-      ${Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
-        <button type="button" data-tab-page="${tool}" title="${esc(def.desc)}"
-          data-picker-search="${esc(`${def.title} ${def.desc} ${pageNames(tool)}`.toLowerCase())}">
-          <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span class="tab-picker-page-text"><span>${esc(def.i18nKey ? tr(def.i18nKey) : def.title)}</span>${pageNames(tool) ? `<small>${esc(pageNames(tool))}</small>` : ''}</span>
-        </button>`).join('')}
-      ${current ? groupHtml(current, `In ${GROUP_LABELS[current.dest] || current.dest}`) : ''}
-      <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false" aria-controls="tabPickerOthers">
-        <i class="fa-solid fa-chevron-down" aria-hidden="true"></i><span>All features</span>
-      </button>
-      <div data-picker-others id="tabPickerOthers" hidden>
-        ${others.map((g) => groupHtml(g, GROUP_LABELS[g.dest] || g.dest)).join('')}
+      <div data-picker-browse>
+        <button type="button" data-new-chat-workspace data-picker-search="new chat tab conversation">
+          <i class="fa-solid fa-message" aria-hidden="true"></i><span>New Chat tab</span>
+        </button>
+        ${START_HERE.length ? `<div data-picker-start-group>
+          <div class="tab-picker-group" role="presentation">Start here</div>
+          ${START_HERE.map(startBtn).join('')}
+        </div>` : ''}
+        <div class="tab-picker-group" role="presentation">Pages</div>
+        ${Object.entries(TOOL_DEFS).filter(([, def]) => !def.hidden).map(([tool, def]) => `
+          <button type="button" data-tab-page="${tool}" title="${esc(def.desc)}"
+            data-picker-search="${esc(`${def.title} ${def.desc} ${pageNames(tool)}`.toLowerCase())}">
+            <i class="fa-solid ${def.icon}" aria-hidden="true"></i><span class="tab-picker-page-text"><span>${esc(def.i18nKey ? tr(def.i18nKey) : def.title)}</span>${pageNames(tool) ? `<small>${esc(pageNames(tool))}</small>` : ''}</span>
+            <small class="picker-context" aria-hidden="true">Page</small>
+          </button>`).join('')}
+        ${current ? groupHtml(current, `In ${GROUP_LABELS[current.dest] || current.dest}`) : ''}
+        <button type="button" class="tab-picker-all" data-picker-all aria-expanded="false" aria-controls="tabPickerOthers">
+          <i class="fa-solid fa-chevron-down" aria-hidden="true"></i><span>All features</span>
+        </button>
+        <div data-picker-others id="tabPickerOthers" hidden>
+          ${others.map((g) => groupHtml(g, GROUP_LABELS[g.dest] || g.dest)).join('')}
+        </div>
+        <button type="button" class="tab-picker-all" data-picker-customise
+          title="Choose Start here and hide features you do not use">
+          <i class="fa-solid fa-gear" aria-hidden="true"></i><span>Customise this menu</span>
+        </button>
       </div>
-      <p class="tab-picker-empty" data-picker-empty role="status" hidden>No feature matches. Try another word, or press Ctrl+P.</p>
-      <button type="button" class="tab-picker-all" data-picker-customise
-        title="Choose Start here and hide features you do not use">
-        <i class="fa-solid fa-gear" aria-hidden="true"></i><span>Customise this menu</span>
-      </button>
+      <div class="tab-picker-group" role="status" data-picker-status hidden></div>
+      <div data-picker-results hidden></div>
+      <p class="tab-picker-empty" data-picker-empty hidden>Try a shorter name or another keyword.</p>
     </div>`;
 
   document.body.appendChild(picker);
   pushOverlayHistory(closePickerForBack); // RL-E: Back closes it
-  const buttonRect = addButton.getBoundingClientRect();
-  picker.style.maxHeight = `${Math.max(0, Math.min(innerHeight * 0.7, innerHeight - buttonRect.bottom - 12))}px`;
-  picker.style.top = `${buttonRect.bottom + 6}px`;
-  // FIX19-UI: anchor the picker's left edge to the "+" trigger
-  // (right-aligning put it at x89 over the sidebar at 1440px while
-  // the trigger sat at x373 — a menu detached from its button).
-  // Clamp only when the trigger is near the right edge.
-  picker.style.left = `${Math.max(8, Math.min(buttonRect.left, innerWidth - picker.offsetWidth - 8))}px`;
+  // The on-screen keyboard can resize or pan just the visual viewport.
+  const position = () => {
+    const buttonRect = addButton.getBoundingClientRect();
+    const view = window.visualViewport;
+    const height = view?.height ?? innerHeight;
+    const top = Math.max((view?.offsetTop ?? 0) + 8, buttonRect.bottom + 6);
+    const available = height + (view?.offsetTop ?? 0) - top - 8;
+    picker.style.maxHeight = `${Math.max(0, Math.min(innerHeight * 0.75, available))}px`;
+    picker.style.top = `${top}px`;
+    picker.style.left = `${Math.max(8, Math.min(buttonRect.left, innerWidth - picker.offsetWidth - 8))}px`;
+  };
+  pickerViewport = new AbortController();
+  const { signal } = pickerViewport;
+  window.addEventListener('resize', position, { signal });
+  window.visualViewport?.addEventListener('resize', position, { signal });
+  window.visualViewport?.addEventListener('scroll', position, { signal });
+  position();
   addButton.setAttribute('aria-expanded', 'true');
   addButton.setAttribute('aria-controls', picker.id);
 
   const searchInput = picker.querySelector('[data-picker-search-input]');
   const othersEl = picker.querySelector('[data-picker-others]');
   const allBtn = picker.querySelector('[data-picker-all]');
-  const visibleButtons = () => [...picker.querySelectorAll(
-    '.tab-picker-list button:not(:disabled)')].filter((b) => b.checkVisibility?.() ?? true);
+  const list = picker.querySelector('[data-picker-list]');
+  const browse = picker.querySelector('[data-picker-browse]');
+  const results = picker.querySelector('[data-picker-results]');
+  const status = picker.querySelector('[data-picker-status]');
+  const empty = picker.querySelector('[data-picker-empty]');
+  const clear = picker.querySelector('[data-picker-clear]');
+  const close = picker.querySelector('[data-picker-close]');
+  const visibleButtons = () => [...list.querySelectorAll('button:not(:disabled)')]
+    .filter((button) => !button.closest('[hidden]'));
   allBtn.addEventListener('click', () => {
     const open = othersEl.hidden;
     othersEl.hidden = !open;
     allBtn.setAttribute('aria-expanded', String(open));
     allBtn.querySelector('span').textContent = open ? 'Hide other features' : 'All features';
   });
-  searchInput.addEventListener('input', () => {
-    const q = searchInput.value.trim().toLowerCase();
-    // Searching is the all-features path: reveal every group, then filter.
-    // The Start-here shortcuts step aside while searching so each feature
-    // name appears once, in its group.
-    const startGroup = picker.querySelector('[data-picker-start-group]');
-    if (startGroup) startGroup.hidden = Boolean(q);
-    const customiseBtn = picker.querySelector('[data-picker-customise]');
-    if (customiseBtn) customiseBtn.hidden = Boolean(q);
-    if (q && othersEl.hidden) allBtn.click();
-    let any = false;
-    for (const btn of picker.querySelectorAll('[data-picker-search]')) {
-      const match = !q || btn.dataset.pickerSearch.includes(q);
-      btn.hidden = !match;
-      any = any || match;
+  // Move the actual rows into ranked order, so keyboard, pointer and
+  // assistive technology all see the same matches. Keep the user's
+  // disclosure and scroll position when returning to browse.
+  const layout = [browse, othersEl].map((parent) => [parent, [...parent.children]]);
+  const entries = [...browse.querySelectorAll('[data-picker-search]')]
+    .map((button) => ({
+      button,
+      title: button.querySelector('span').firstChild.textContent.trim().toLowerCase(),
+      text: button.dataset.pickerSearch,
+    }));
+  let browseScroll = 0;
+  const filter = () => {
+    const q = searchInput.value.trim().toLowerCase().replace(/\s+/g, ' ');
+    clear.hidden = !searchInput.value;
+    if (!q) {
+      if (!browse.hidden) return;
+      results.hidden = status.hidden = empty.hidden = true;
+      for (const [parent, rows] of layout) parent.replaceChildren(...rows);
+      browse.hidden = false;
+      list.scrollTop = browseScroll;
+      return;
     }
-    for (const head of picker.querySelectorAll('.tab-picker-group')) {
-      let el = head.nextElementSibling;
-      let shown = false;
-      while (el && !el.classList.contains('tab-picker-group')
-          && !el.hasAttribute('data-picker-all')) {
-        if (el.matches('button') && !el.hidden) shown = true;
-        el = el.nextElementSibling;
-      }
-      head.hidden = !shown;
-    }
-    picker.querySelector('[data-picker-empty]').hidden = any;
+    if (!browse.hidden) browseScroll = list.scrollTop;
+    const words = q.split(' ');
+    const rank = ({ title, text, button }) => {
+      if (title === q) return 0;
+      if (title.startsWith(q)) return 1;
+      if (words.every((word) => title.includes(word))) return 2;
+      if (!words.every((word) => text.includes(word))) return Infinity;
+      if (button.hasAttribute('data-tab-page')) return 5;
+      return text.includes(q) ? 3 : 4;
+    };
+    const matches = entries.map((entry) => ({ button: entry.button, score: rank(entry) }))
+      .filter(({ score }) => Number.isFinite(score)).sort((a, b) => a.score - b.score);
+    browse.hidden = true;
+    results.replaceChildren(...matches.map(({ button }) => button));
+    results.hidden = status.hidden = false;
+    empty.hidden = matches.length > 0;
+    status.textContent = matches.length
+      ? `${matches.length} result${matches.length === 1 ? '' : 's'}` : 'No matches';
+    list.scrollTop = 0;
+  };
+  searchInput.addEventListener('input', filter);
+  clear.addEventListener('click', () => {
+    searchInput.value = '';
+    filter();
+    searchInput.focus();
   });
+  close.addEventListener('click', () => closeTabPicker(true));
   picker.addEventListener('keydown', (event) => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       closeTabPicker(true);
-    } else if (event.target === searchInput) {
-      if (event.key === 'ArrowDown') {
-        event.preventDefault();
-        // P51B100-C: land on the first match, not the All/Hide toggle
-        // that precedes later groups — Down+Enter after searching
-        // "Calendar" hid the results instead of opening Calendar.
-        // (Enter below already skipped the toggle.)
-        (visibleButtons().find((b) => b !== allBtn)
-          || visibleButtons()[0])?.focus();
-      } else if (event.key === 'Enter') {
-        event.preventDefault();
-        visibleButtons().find((b) => b !== allBtn)?.click();
-      }
     } else if (event.key === 'Tab') {
-      // Keep Tab inside the picker: search first, then the rows.
-      const focusable = [searchInput, ...visibleButtons()];
+      const focusable = [searchInput, ...(clear.hidden ? [] : [clear]), close, ...visibleButtons()];
       const idx = focusable.indexOf(document.activeElement);
       event.preventDefault();
-      const next = event.shiftKey
-        ? focusable[(idx - 1 + focusable.length) % focusable.length]
-        : focusable[(idx + 1) % focusable.length];
-      next?.focus();
-    } else if (event.key.length === 1 && !event.ctrlKey
+      focusable[(idx + (event.shiftKey ? -1 : 1) + focusable.length) % focusable.length].focus();
+    } else if (event.target === searchInput) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        visibleButtons().at(event.key === 'ArrowDown' ? 0 : -1)?.focus();
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        visibleButtons()[0]?.click();
+      }
+    } else if (event.key.length === 1 && event.key !== ' ' && !event.ctrlKey
         && !event.metaKey && !event.altKey) {
-      // RI-E: typing while a row is focused searches, instead of
-      // the letters vanishing (arrows move focus off the search box).
       event.preventDefault();
       searchInput.focus();
       searchInput.value += event.key;
       searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (event.key === 'ArrowUp' && event.target === visibleButtons()[0]) {
+      event.preventDefault();
+      searchInput.focus();
     } else {
       moveMenuFocus(event, visibleButtons(), closeTabPicker);
     }

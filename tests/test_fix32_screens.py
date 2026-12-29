@@ -79,7 +79,11 @@ def test_disabled_controls_name_their_reason():
 
 
 def test_search_inputs_meet_target_size():
-    assert "min-height:40px;}\n@media (pointer:coarse){.tab-picker-search input,.palette-input-wrap input{min-height:44px;}}" in SURF
+    picker = SURF.split(".tab-picker-search input{flex:1;", 1)[1].split("}", 1)[0]
+    assert "min-height:40px;" in picker
+    assert ("@media (pointer:coarse),(max-width:640px){\n"
+            "  .tab-picker-search input,.palette-input-wrap input{min-height:44px; "
+            "font-size:var(--text-input-mobile);}") in SURF
     assert ".palette-input-wrap input{\n  flex:1; min-width:0; background:transparent; border:none; outline:none; font-size:var(--text-base); color:var(--text-primary); min-height:40px;\n}" in SURF
     # P51B124-G: selector strengthened in P51B112-C to beat
     # .btn-sm 36px; phone width raises it to 44px.

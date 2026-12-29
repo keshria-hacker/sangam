@@ -1,5 +1,20 @@
 # Sangam — current state (single source of truth)
 
+Web navigation on development. Search in the new-tab menu ranks tool
+names ahead of page descriptions. Chat has direct commands for Design,
+Automations and Calendar. The tablet composer and welcome row share a
+center in both reading directions. Startup measures 420,917 compressed
+bytes against the 455,000-byte budget.
+
+All 1,309 selected tests passed across the isolated run and the rerun
+of the controls module with shared Chromium discovery. The workspace
+suite reported 409 passes and zero uncaught Chromium errors.
+The focused rerun verified the actual destination sections, keyboard and
+touch navigation, query clearing and draft recovery with local fixtures.
+In a local Chromium comparison against 05f744419, 80 synthetic arrow keys
+in the slash menu took 5.2 ms versus 250.4 ms median across seven batches
+after warmup. This measures synchronous menu handling only.
+
 Routing conflict, discard and stale-list checks passed five consecutive
 Chromium runs. The coverage notice preserved exit codes for both a passing
 fixture and a failing fixture.

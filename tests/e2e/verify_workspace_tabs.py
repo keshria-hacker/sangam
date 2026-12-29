@@ -1085,7 +1085,10 @@ def verify_web_search_palette(page, url):
         expect(page.locator('#paletteList img')).to_have_count(0)
         page.locator('[data-palette-mode=commands]').click()
         expect(search).to_have_value('plan')
-        search.fill('')
+        page.locator('#paletteClear').click()
+        expect(search).to_be_focused()
+        expect(search).to_have_value('')
+        expect(page.locator('#paletteClear')).to_be_hidden()
         expect(options.first).to_be_visible()
         first = options.first.element_handle()
         for key in ('End', 'Home', 'PageDown', 'PageUp', 'ArrowDown'):
@@ -1513,11 +1516,14 @@ def verify_centered_chat(page, url):
         chat.initChatEvents();
         window.tabs = await import('/js/features/tabs/tabs.js');
         tabs.initTabs();
+        tabs.registerTabRenderer('create', (await import('/js/features/create/hub.js')).renderCreateHub);
+        tabs.registerTabRenderer('work', (await import('/js/features/work/work.js')).renderWorkPage);
+        tabs.registerTabRenderer('library', (await import('/js/features/library/library.js')).renderLibrary);
         (await import('/js/features/sidebar/sidebar.js')).initSidebar();
         await document.fonts.ready;
     }""")
     sidebar = page.locator('#sidebar')
-    for width in (1440, 1280, 901, 390, 1024, 1600):
+    for width in (1440, 1280, 901, 768, 390, 1024, 1600):
         page.set_viewport_size({'width': width, 'height': 850})
         for direction in ('ltr', 'rtl'):
             page.evaluate('dir => document.documentElement.dir = dir', direction)
@@ -1596,10 +1602,85 @@ def verify_centered_chat(page, url):
     expect(page.locator('#messageInput')).to_have_value(draft)
     for tool in ('create.documents', 'create.image', 'work.code', 'create.design', 'work.automations'):
         page.locator(f'[data-welcome-tool="{tool}"]').click()
-        assert page.evaluate('tabs.getActiveTabId()') == 'tool-' + tool.split('.')[0]
+        destination, section = tool.split('.')
+        assert page.evaluate('tabs.getActiveTabId()') == 'tool-' + destination
+        attribute = 'data-createsub' if destination == 'create' else 'data-worksection'
+        expect(page.locator(f'[{attribute}="{section}"]')).to_have_attribute('aria-selected', 'true')
         page.evaluate("tabs.switchTab('main')")
         expect(page.locator('#messageInput')).to_have_value(draft)
+    _check_tool_navigation(page, draft)
     print('PASS: centred chats, drawer focus, tool navigation and drafts')
+
+
+def _check_tool_navigation(page, draft):
+    # Search reuses the real feature rows. Exact names must beat a
+    # containing page, even across repeated queries and viewport changes.
+    page.locator('#tabAdd').click()
+    picker = page.locator('#tabPicker')
+    search = picker.locator('[data-picker-search-input]')
+    results = picker.locator('[data-picker-results] button')
+    disclosure = picker.locator('[data-picker-all]')
+    disclosure.click()
+    start_scroll = picker.locator('[data-picker-list]').evaluate('el => el.scrollTop')
+    search.fill('image')
+    expect(results.first).to_have_attribute('data-tab-tool', 'create.image')
+    expect(picker.get_by_role('button', name='Image', exact=True)).to_have_count(1)
+    search.fill('templates   starter')
+    expect(results.first).to_have_attribute('data-tab-tool', 'library.templates')
+    search.fill('xyz-no-such-tool')
+    search.press('Enter')
+    expect(results).to_have_count(0)
+    expect(picker.locator('[data-picker-empty]')).to_be_visible()
+    picker.locator('[data-picker-clear]').click()
+    expect(search).to_be_focused()
+    expect(disclosure).to_have_attribute('aria-expanded', 'true')
+    assert picker.locator('[data-picker-list]').evaluate('el => el.scrollTop') == start_scroll
+    search.press('Shift+Tab')
+    expect(picker.locator('[data-picker-customise]')).to_be_focused()
+    page.keyboard.press('Tab')
+    expect(search).to_be_focused()
+    for width in (390, 320, 1440):
+        page.set_viewport_size({'width': width, 'height': 650})
+        page.wait_for_function("""() => {
+            const menu = document.querySelector('#tabPicker');
+            const r = menu.getBoundingClientRect();
+            return r.left >= 7 && r.right <= innerWidth - 7 && r.bottom <= innerHeight
+                && menu.scrollWidth <= menu.clientWidth;
+        }""")
+        search.fill('calendar')
+        expect(results.first).to_have_attribute('data-tab-tool', 'work.calendar')
+        search.press('ArrowDown')
+        expect(results.first).to_be_focused()
+        page.keyboard.press('ArrowUp')
+        expect(search).to_be_focused()
+    search.evaluate("""el => el.dispatchEvent(new KeyboardEvent('keydown',
+        {key:'Enter', isComposing:true, bubbles:true}))""")
+    expect(search).to_be_focused()
+    picker.locator('[data-picker-close]').click()
+    expect(page.locator('#tabAdd')).to_be_focused()
+    page.locator('#tabAdd').click()
+    expect(disclosure).to_have_attribute('aria-expanded', 'false')
+    search.fill('prompts')
+    expect(results.first).to_have_attribute('data-tab-tool', 'library.templates')
+    search.press('Enter')
+    expect(picker).to_have_count(0)
+    expect(page.get_by_role('tab', name='Library', exact=True)).to_be_focused()
+    expect(page.locator('[data-libtab="templates"]')).to_have_attribute('aria-selected', 'true')
+    page.evaluate("tabs.switchTab('main')")
+    expect(page.locator('#messageInput')).to_have_value(draft)
+    for command in ('design', 'automations', 'calendar'):
+        field = page.locator('#messageInput')
+        field.fill(f'{draft} /{command}')
+        field.press('Enter')
+        # A previously selected section can remain selected on a hidden
+        # tab. Wait for navigation before switching back to the draft.
+        page.wait_for_function("id => tabs.getActiveTabId() === id",
+                               arg='tool-create' if command == 'design' else 'tool-work')
+        attr = 'data-createsub' if command == 'design' else 'data-worksection'
+        expect(page.locator(f'[{attr}="{command}"]')).to_have_attribute('aria-selected', 'true')
+        page.evaluate("tabs.switchTab('main')")
+        expect(field).to_have_value(draft + ' ')
+    print('PASS: ranked tool search, mobile resizing, clear, IME and focus restoration')
 
 
 def verify_sidebar_layout(page, url):
@@ -6831,6 +6912,20 @@ def verify_composer_menu_ownership(page, url):
     second.fill('/')
     expect(page.locator('#other').get_by_role('listbox', name='Slash commands')).to_be_visible()
     expect(page.locator('#composer .slash-menu')).to_be_hidden()
+    rows = page.locator('#other .slash-item')
+    original = rows.first.element_handle()
+    for key in ('End', 'Home', 'ArrowDown', 'PageDown', 'ArrowUp'):
+        second.press(key)
+        active = page.locator('#other .slash-item[aria-selected=true]')
+        expect(active).to_have_count(1)
+        expect(second).to_have_attribute('aria-activedescendant', active.get_attribute('id'))
+    assert original.evaluate('row => row.isConnected')
+    for command in ('design', 'calendar', 'automations'):
+        second.fill('Keep this draft /' + command)
+        expect(rows).to_have_count(1)
+        expect(rows).to_have_attribute('data-cmd', command)
+        second.press('Escape')
+        expect(second).to_have_value('Keep this draft /' + command)
     page.evaluate('menuLifetime.abort()')
     expect(page.locator('#other .slash-menu')).to_have_count(0)
     second.fill('/web')

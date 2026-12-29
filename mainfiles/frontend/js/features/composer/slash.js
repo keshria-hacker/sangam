@@ -51,6 +51,9 @@ const NAVIGATION_COMMANDS = [
   { cmd: 'code', label: 'Open Code', desc: 'Open the Code workspace', run: () => openTool('work.code') },
   { cmd: 'write', label: 'Open Documents', desc: 'Draft and revise a document', run: () => openTool('create.documents') },
   { cmd: 'image', label: 'Open Image', desc: 'Generate and edit images', run: () => openTool('create.image') },
+  { cmd: 'design', label: 'Open Design', desc: 'Create or edit a design', run: () => openTool('create.design') },
+  { cmd: 'automations', label: 'Open Automations', desc: 'Schedule and manage recurring tasks', run: () => openTool('work.automations') },
+  { cmd: 'calendar', label: 'Open Calendar', desc: 'View and plan events', run: () => openTool('work.calendar') },
   // REF-10 (D-REF-16-B): the promoted Data tab is slash-reachable too.
   { cmd: 'data', label: 'Open Data', desc: 'Analyse CSVs and tables (Create → Data)', run: () => openTool('create.data') },
   { cmd: 'runs', label: 'Open Activity', desc: 'What is running and what finished (Work → Activity)', run: () => openTool('work.activity') },
@@ -140,7 +143,22 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     while (!selectable(items[next]));
     active = next;
   }
-  function render() {
+  // Only a new query needs new rows. Moving through the list should
+  // preserve the option nodes and avoid rechecking model capabilities.
+  function render(scroll = true) {
+    const previous = menu.querySelector('.slash-item.active');
+    const next = active >= 0 ? menu.children[active] : null;
+    if (previous !== next) {
+      previous?.classList.remove('active');
+      previous?.setAttribute('aria-selected', 'false');
+      next?.classList.add('active');
+      next?.setAttribute('aria-selected', 'true');
+    }
+    if (next) textarea.setAttribute('aria-activedescendant', next.id);
+    else textarea.removeAttribute('aria-activedescendant');
+    if (scroll) next?.scrollIntoView({ block: 'nearest' });
+  }
+  function renderItems() {
     if (!items.length) { close(); return; }
     if (active >= items.length) active = items.length - 1;
     if (active >= 0 && !selectable(items[active])) moveActive(1);
@@ -156,14 +174,9 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     pushOverlayHistory(close);
     menu.style.maxHeight = `${Math.max(120, Math.min(320,
       composer.getBoundingClientRect().top - 16))}px`;
-    menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });
-    syncFade();
-    // FIX11-UI: the textarea owns focus; name the highlighted option
-    // for screen readers (24 tabbable options, no announcement before).
     textarea.setAttribute('aria-controls', menu.id);
-    if (active >= 0) {
-      textarea.setAttribute('aria-activedescendant', `${menu.id}-option-${active}`);
-    } else textarea.removeAttribute('aria-activedescendant');
+    render();
+    syncFade();
     menu.querySelectorAll('.slash-item').forEach((btn, i) => {
       // FIX40-A: hover moves the one highlight (this menu had
       // no hover style at all — the row under the mouse stayed
@@ -173,12 +186,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
       btn.addEventListener('mouseenter', () => {
         if (!selectable(items[i]) || active === i) return;
         active = i;
-        menu.querySelectorAll('.slash-item').forEach((el, j) => {
-          el.classList.toggle('active', j === active);
-          el.setAttribute('aria-selected', String(j === active));
-        });
-        textarea.setAttribute('aria-activedescendant',
-          `${menu.id}-option-${active}`);
+        render(false);
       });
       btn.addEventListener('mousedown', (e) => {
         // mousedown, not click: the textarea would lose focus (and the
@@ -261,7 +269,7 @@ export function initSlashMenu(textarea, signal, { workspaceCommands } = {}) {
     active = items.findIndex((c) => selectable(c) && !c.unavailable?.());
     if (active < 0) active = items.findIndex(selectable);
     menu.scrollTop = 0;
-    render();
+    renderItems();
   }, { signal });
 
   // FIX37-A: moving the caret/selection away from the token end

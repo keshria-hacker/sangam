@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+For web interface work see [the refinement prompt](docs/SANGAM_UI_BRIEF.md).
+Check tool ranking and focus with verify_centered_chat. Use a short scratch
+path for Linux browser tests so Chromium can create its profile socket.
+
 Synchronize pause and cancel tests with the workflow node's get_capped call.
 A global HTTP client mock also intercepts unrelated background work.
 Check lexical and embedding ranking together when changing tool selection.
@@ -172,8 +176,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (420,289 B gz after web layout refinement,
-   34,711 B headroom; never
+   455,000 B gz (420,917 B gz after web navigation refinement,
+   34,083 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

@@ -1,5 +1,11 @@
 # Sangam changelog
 
+- Search the new-tab menu in any word order. Direct matches open the
+  tool first, and Clear restores the previous list and scroll position.
+  Welcome shortcuts line up with the composer on tablets and wider screens.
+- Added /design, /automations and /calendar to chat. Moving through slash
+  commands keeps the same rows in place and preserves the surrounding draft.
+
 - Verified the unsaved routing rule confirmation before testing stale actions.
   Added combined coverage to the GitHub check summary.
 

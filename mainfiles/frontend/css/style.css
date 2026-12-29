@@ -4536,10 +4536,14 @@ input[type="range"]{accent-color:var(--accent);}
   .tab{min-height:32px;font-size:var(--text-sm);}
   .tab-add{width:36px;height:36px;}
 }
-/* Message/composer edge alignment */
+/* Both scrollbar gutters are reserved. Match the standalone tablet
+   welcome row to the composer even with overlay scrollbars. */
 @media (min-width:641px) and (max-width:900px){
-  .chat-column{padding-inline-start:var(--space-8);
-    padding-inline-end:var(--space-7);}
+  .chat-view .composer-wrap,.chat-view .chat-column{padding-inline:var(--space-8);}
+  .workspace-views:not([data-main-split]) .chat-scroll:has(.welcome-screen:not(.hidden)) .chat-column{
+    padding-inline:0;
+    width:min(100%,calc(min(100vw,var(--chat-max-w)) - var(--space-8) * 2));
+  }
 }
 /* Settings sub-navigation chips kept 36px on coarse pointers
    beside 44px categories. One touch floor. */
@@ -5723,7 +5727,12 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 .welcome-screen .welcome-tools .suggestion-card[aria-expanded="true"]{
   color:var(--accent-text);background:rgba(var(--accent-rgb),.1);border-color:var(--accent);
 }
-.welcome-tools .suggestion-card i{color:var(--accent-text);}
+.welcome-tools .suggestion-card i{color:var(--accent-text);width:1.125em;text-align:center;}
+.welcome-tools [aria-controls="welcomePrompts"]::after{
+  content:"";width:.4em;height:.4em;border:solid currentColor;border-width:0 1px 1px 0;
+  transform:translateY(-.1em) rotate(45deg);margin-inline-start:var(--space-1);
+}
+.welcome-tools [aria-expanded="true"]::after{transform:translateY(.1em) rotate(225deg);}
 .welcome-prompts{width:100%;margin-top:var(--space-4);}
 .welcome-prompts .suggestion-card{background:var(--surface-panel);}
 @container (min-width:440px){
@@ -5731,7 +5740,10 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 }
 @container (min-width:700px){
   .welcome-screen .welcome-tools{display:flex;max-width:none;justify-content:center;flex-wrap:wrap;}
-  .welcome-screen .welcome-tools .suggestion-card{padding-inline:var(--space-4);}
+  .welcome-screen .welcome-tools .suggestion-card{
+    flex:1 0 auto;justify-content:center;padding-inline:var(--space-4);
+  }
+  .welcome-screen .welcome-prompts .suggestion-grid{grid-template-columns:repeat(4,minmax(0,1fr));}
 }
 @container (max-width:300px){
   .welcome-screen .suggestion-card{padding-inline:var(--space-4);gap:var(--space-3);}
@@ -5777,6 +5789,13 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
   }
   body .composer-controls:has(>[data-format-toggle]) .send-btn{margin-inline-start:0;}
   body .composer-controls:has(>[data-format-toggle]) #micBtn{margin-inline-start:auto;}
+}
+
+.tab-strip .tab-action-label{display:none;}
+@media (min-width:700px){
+  .main-panel > .tab-strip .tab-add{width:auto; gap:var(--space-4); padding-inline:var(--space-6); color:var(--text-secondary);}
+  .main-panel > .tab-strip .tab-action-label{display:block; max-width:12em; overflow:hidden; white-space:nowrap;
+    text-overflow:ellipsis; font-weight:500; font-size:var(--text-sm);}
 }
 
 /* Shared tab and navigation axes, including the collapsed rail. */

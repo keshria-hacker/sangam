@@ -108,5 +108,5 @@ def test_first_load_within_budget():
                 for p in files)
     # 452,694 + 421 Back registration (RP-E) + 113 shell title/clip
     # (RP-A) in eager chat/tabs/popovers; budget never raised.
-    assert total == 420_289, total  # Web layout, 455,000 B budget
+    assert total == 420_917, total  # Web layout, 455,000 B budget
     assert total <= 455_000

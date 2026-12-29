@@ -38,9 +38,9 @@ def test_brace_balanced():
 
 
 def test_slash_trigger_active_row_scrolls_into_view():
+    assert "menu.querySelector('.slash-item.active')?.scrollIntoView({ block: 'nearest' });" in TRIG
+    assert "if (scroll) next?.scrollIntoView({ block: 'nearest' });" in SLASH
     for src in (SLASH, TRIG):
-        assert "menu.querySelector('.slash-item.active')" \
-            "?.scrollIntoView({ block: 'nearest' });" in src
         # Alt+Enter is a newline, never a menu pick.
         # FIX39-A strengthened it: only plain keys drive menus.
         assert "if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;" in src

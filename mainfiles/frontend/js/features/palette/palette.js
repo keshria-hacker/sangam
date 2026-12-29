@@ -6,6 +6,7 @@
  * actions appear only when their backend flag is on.
  */
 
+import { t as tr } from '../../shared/i18n.js';
 import { apiFetch } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { downloadConversationExport } from '../../shared/downloads.js';
@@ -47,6 +48,10 @@ const commandIcons = new Map([
   ['new-chat', 'plus'], ['search-content', 'magnifying-glass'], ['skills', 'book'],
   ['settings', 'gear'], ['models', 'cube'], ['export', 'arrow-down'],
   ['import-chat', 'folder-open'], ['theme', 'moon'], ['notifications', 'bell'],
+  ['websearch', 'globe'], ['copy', 'copy'], ['regen', 'rotate-right'],
+  ['home', 'house'], ['work', 'briefcase'], ['create', 'palette'], ['knowledge', 'book-open'],
+  ['teams', 'users'], ['compare', 'scale-balanced'], ['runs', 'clock'],
+  ['learn', 'graduation-cap'], ['usage', 'chart-line'],
   ['shortcuts', 'keyboard'], ['inspector', 'sliders'],
 ]);
 
@@ -310,6 +315,7 @@ function ensurePalette() {
         <i class="fa-solid fa-terminal" aria-hidden="true"></i>
         <input id="paletteInput" type="search" enterkeyhint="search" autocapitalize="none" spellcheck="false" placeholder="Search features and commands…" autocomplete="off" aria-label="Search features and commands"
           role="combobox" aria-autocomplete="list" aria-controls="paletteList" aria-expanded="false">
+        <button type="button" id="paletteClear" class="btn-secondary btn-sm" hidden>Clear</button>
       </div>
       <div class="palette-scopes" role="group" aria-label="Filter results" hidden>
         ${Object.entries(scopes).map(([scope, name]) =>
@@ -352,7 +358,14 @@ function ensurePalette() {
     input.focus();
     loadContentSources(contentSources.filter((source) => source.state === 'failed'));
   });
+  const clear = paletteEl.querySelector('#paletteClear');
+  clear.addEventListener('click', () => {
+    input.value = '';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.focus();
+  });
   input.addEventListener('input', () => {
+    clear.hidden = !input.value;
     selectedIndex = 0;
     if (contentSearch) queueContentSearch(input.value);
     else renderList(input.value);
@@ -421,6 +434,16 @@ function labelRank(action, query) {
   return 3;
 }
 
+function optionHint(action) {
+  if (!action.hint) return '';
+  const hint = escapeHtml(action.hint);
+  if (contentSearch) return `<small dir="auto">${hint}</small>`;
+  if (action.id.startsWith('open-feature-') || action.id.startsWith('tab:')) {
+    return `<small class="palette-destination">${hint}</small>`;
+  }
+  return `<kbd>${hint}</kbd>`;
+}
+
 function renderList(query = '') {
   const list = paletteEl.querySelector('#paletteList');
   const input = paletteEl.querySelector('#paletteInput');
@@ -471,8 +494,7 @@ function renderList(query = '') {
             id="palette-option-${i}" data-idx="${i}" role="option" aria-selected="${i === selectedIndex}">
       <i class="fa-solid fa-${escapeHtml(optionIcon(a))}" aria-hidden="true"></i>
       <span dir="auto" title="${escapeHtml(a.label)}">${escapeHtml(a.label)}</span>
-      ${contentSearch && a.hint ? `<small dir="auto">${escapeHtml(a.hint)}</small>`
-        : a.hint ? `<kbd>${escapeHtml(a.hint)}</kbd>` : ''}
+      ${optionHint(a)}
     </button>`).join('');
   if (!selectedIndex) list.scrollTop = 0;
   syncPaletteScrollCue();
@@ -715,6 +737,7 @@ export async function openPalette({ searchContent = false, focusOnClose = docume
   // its own name is not searched.
   const keepQuery = preserveQuery ?? wasOpen;
   if (!keepQuery) input.value = '';
+  paletteEl.querySelector('#paletteClear').hidden = !input.value;
   input.maxLength = contentSearch ? 150 : 200;
   input.placeholder = contentSearch ? 'Search everything…' : 'Search features and commands…';
   input.setAttribute('aria-label', contentSearch ? 'Search everything' : 'Search features and commands');
@@ -794,7 +817,8 @@ export async function initPalette() {
     search.setAttribute('aria-label', search.title);
     search.setAttribute('aria-haspopup', 'dialog');
     search.style.marginInlineStart = 'auto';
-    search.innerHTML = '<i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>';
+    search.innerHTML = '<i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><span class="tab-action-label" data-i18n="search">Search</span>';
+    search.querySelector('[data-i18n]').textContent = tr('search');
     search.addEventListener('click', () => openPalette({ searchContent: true, focusOnClose: search }));
     addTab.after(search);
   }

@@ -34,6 +34,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.workspace_browser import _find_chromium
+
 _ROOT = Path(__file__).resolve().parents[1]
 if str(_ROOT / "mainfiles") not in sys.path:
     sys.path.insert(0, str(_ROOT / "mainfiles"))
@@ -145,18 +147,6 @@ def _wait_http(url, timeout=180):
         except (OSError, urllib.error.URLError):
             time.sleep(0.5)
     raise TimeoutError(f"never came up: {url}")
-
-
-def _find_chromium():
-    """Chromium binary for Playwright when HOME is redirected (isolated
-    runner): the browser cache lives under the real home, not the
-    fixture home. Returns None to use Playwright's default lookup."""
-    for suffix in ("*/.cache/ms-playwright/chromium-*/chrome-linux*/chrome",
-                   "*/.cache/ms-playwright/chromium-*/chrome-linux64/chrome"):
-        hits = sorted(Path("/home").glob(suffix))
-        if hits:
-            return str(hits[-1])
-    return None
 
 
 @pytest.fixture(scope="module")

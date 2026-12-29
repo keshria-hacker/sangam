@@ -32,7 +32,10 @@ def test_hover_moves_the_one_menu_highlight():
     for src in (SLASH, TRIGGERS):
         assert "btn.addEventListener('mouseenter'" in src
         assert "if (!selectable(items[i]) || active === i) return;" in src
-        assert "el.classList.toggle('active', j === active);" in src
+    assert "el.classList.toggle('active', j === active);" in TRIGGERS
+    assert "render(false);" in SLASH
+    assert "previous?.classList.remove('active')" in SLASH
+    assert "next?.classList.add('active')" in SLASH
 
 
 def test_disabled_hints_are_never_active_and_arrows_skip_them():

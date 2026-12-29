@@ -53,7 +53,8 @@ def test_picker_start_here_plain_names_visible():
     assert "pageNames(tool)" in tabs
     assert "tab-picker-page-text" in tabs
     # Searching steps the shortcuts aside so each name appears once.
-    assert "startGroup.hidden = Boolean(q)" in tabs
+    assert "browse.hidden = true" in tabs
+    assert "data-picker-search" not in tabs.split("const startBtn =")[1].split("const pageNames")[0]
     # Grouped IA + All features expander unchanged.
     assert "data-picker-all" in tabs and "All features" in tabs
     assert "featuresByGroup()" in tabs

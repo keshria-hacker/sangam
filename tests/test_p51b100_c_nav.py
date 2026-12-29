@@ -75,10 +75,12 @@ def test_scrim_tap_lands_focus_on_menu_button():
 
 
 def test_picker_arrowdown_lands_on_first_match_not_toggle():
-    picker = TABS.split("event.target === searchInput")[1] \
-        .split("event.key === 'Tab'")[0]
-    assert "visibleButtons().find((b) => b !== allBtn)" in picker
-    assert "visibleButtons()[0]?.focus();" not in picker
+    # The result list now excludes the entire browse section, including
+    # the disclosure. Keyboard and pointer order follow these same nodes.
+    assert "browse.hidden = true" in TABS
+    assert "results.replaceChildren(...matches.map(({ button }) => button))" in TABS
+    assert "visibleButtons().at(event.key === 'ArrowDown' ? 0 : -1)?.focus()" in TABS
+    assert "visibleButtons()[0]?.click()" in TABS
 
 
 def test_settings_navigation_moves_focus_like_other_pages():

@@ -139,5 +139,5 @@ def test_first_load_unchanged_within_budget():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 420289, total  # Web layout and buttons, budget 455000
+    assert total == 420917, total  # Web layout and buttons, budget 455000
     assert 455_000 - total >= 600  # 626 B headroom; budget unchanged
