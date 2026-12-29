@@ -104,7 +104,7 @@ class SecurityMiddlewareTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(resp.status_code, (204, 403))
         if resp.status_code == 403:
             detail = resp.json().get("detail", "")
-            self.assertIn("CSRF", detail)
+            self.assertEqual(detail, "Sangam could not confirm this request came from you. Reload the page and try again.")
 
     # ---- Request ID ----
 

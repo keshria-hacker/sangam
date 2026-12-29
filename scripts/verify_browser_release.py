@@ -2,13 +2,12 @@
 
 import argparse
 import hashlib
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 from tempfile import NamedTemporaryFile
 from urllib.error import URLError
 from urllib.request import urlopen
-
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = {
@@ -43,6 +42,17 @@ def verify_fixtures(directory: Path, *, download: bool) -> None:
             with path.open("rb") as fixture:
                 if hashlib.file_digest(fixture, "sha256").hexdigest() == expected_hash:
                     continue
+        # The production renderer bundles are the release fixtures. Check
+        # their pinned hashes before using them, even on an offline runner.
+        name = filename.split("-", 1)[0]
+        vendor = ROOT / "mainfiles/frontend/js/vendor"
+        bundle = (vendor / "katex" if name == "katex" else vendor) / f"{name}.min.js"
+        if bundle.is_file():
+            data = bundle.read_bytes()
+            if hashlib.sha256(data).hexdigest() != expected_hash:
+                raise SystemExit(f"Vendored browser fixture {filename} failed SHA-256 verification.")
+            path.write_bytes(data)
+            continue
         if not download:
             raise SystemExit(f"Missing or invalid browser fixture {filename}. Rerun with --download-fixtures.")
         try:

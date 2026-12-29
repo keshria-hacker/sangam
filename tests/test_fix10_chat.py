@@ -43,7 +43,7 @@ def _node(script):
 STUBS = """
 globalThis.localStorage = { getItem: () => null, setItem: () => {},
   removeItem: () => {} };
-globalThis.window = { location: { hostname: 'localhost', port: '8001' } };
+globalThis.window = { addEventListener() {}, location: { hostname: 'localhost', port: '8001' } };
 globalThis.document = { dispatchEvent: () => {}, addEventListener: () => {},
   createElement: () => ({ set innerHTML(v) { this.value = v; }, value: '' }),
   getElementById: () => null, querySelector: () => null };

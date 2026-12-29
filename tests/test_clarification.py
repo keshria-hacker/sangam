@@ -3571,7 +3571,7 @@ async def test_uploaded_file_catalog_and_inert_preview(client, auth_client):
     assert (await auth_client.get("/api/files", params={"offset": -1})).status_code == 422
     scope = {"project_id": project_id, "q": "quote"}
     membership = f"/api/projects/{project_id}/files/000000000090"
-    assert (await auth_client.get("/api/files", params=scope)).json() == {"files": [], "has_more": False}
+    assert (await auth_client.get("/api/files", params=scope)).json() == {"files": [], "has_more": False, "total": 0}
     link = await auth_client.put(membership, json={"include": True})
     assert link.status_code == 200
     assert [entry["id"] for entry in (await auth_client.get("/api/files", params=scope)).json()["files"]] == [

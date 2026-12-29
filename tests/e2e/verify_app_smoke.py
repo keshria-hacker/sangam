@@ -1639,7 +1639,7 @@ def verify_design_previews(page, browser, frontend_url, backend_url, db_path=Non
             if not page.locator('[data-tab-id="tool-create"]').count():
                 page.evaluate("async () => { const {openToolTab} = await import('/js/features/tabs/tabs.js'); openToolTab('create.design'); }")
             expect(broken.locator('#dsPreviewStatus')).to_contain_text(words, timeout=20000)
-            page.set_viewport_size({'width': 1280, 'height': 900})
+            page.set_viewport_size({'width': 1440, 'height': 900})
             _set_chat_draft_recovery(page, recovery_was_enabled)
         if page.locator('[data-tab-id="tool-create"]').count():
             page.locator('[data-tab-id="tool-create"]').press('Delete')
@@ -1700,7 +1700,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
         try:
             # Service-worker fetches bypass Playwright page routes.
             context = browser.new_context(
-                viewport={'width': 1280, 'height': 900}, service_workers='block',
+                viewport={'width': 1440, 'height': 900}, service_workers='block',
                 **({'locale': 'en-US', 'timezone_id': 'UTC', 'reduced_motion': 'reduce'} if visual else {}),
             )
             page = context.new_page()

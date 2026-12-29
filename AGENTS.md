@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+CI runs the tests directory in eight file-based slices via scripts/ci_pytest.py.
+The verify job combines all eight coverage files before applying the 66% gate.
+
 Workspace search loads after sign-in. Keep keyboard selection independent
 of list rendering. Verify with verify_web_search_palette in
 tests/e2e/verify_workspace_tabs.py.

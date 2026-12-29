@@ -433,8 +433,9 @@ def verify_team_specialist_retries(page, url):
     print('PASS: Specialist retries preserve partial output, use the original task and keep pending actions protected')
 
 
+# History fixtures exercise the persistent sidebar (desktop starts at 1380px).
 def verify_sidebar_archive_menu(page, url):
-    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_viewport_size({'width': 1440, 'height': 800})
     goto_fixture(page, url)
     page.set_content('''
         <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css">
@@ -519,7 +520,7 @@ def verify_sidebar_archive_menu(page, url):
 
 
 def verify_history_project_filters(page, url):
-    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_viewport_size({'width': 1440, 'height': 800})
     goto_fixture(page, url)
     # D-SB-5: the fixture mirrors the real sidebar — Filters is the
     # funnel icon-button docked inside the search field, not a pill.
@@ -560,7 +561,7 @@ def verify_history_project_filters(page, url):
     expect(project).to_have_value('000000000001')
     page.set_viewport_size({'width': 320, 'height': 700})
     assert dialog.evaluate('(dialog) => dialog.scrollWidth === dialog.clientWidth')
-    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_viewport_size({'width': 1440, 'height': 800})
     project.select_option(label='Later fixture (archived)')
     dialog.get_by_label('Source link or ID').fill('https://example.test/project-reference')
     dialog.get_by_role('button', name='Apply filters').press('Enter')
@@ -575,7 +576,7 @@ def verify_history_project_filters(page, url):
 
 
 def verify_history_read_recovery(page, url):
-    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_viewport_size({'width': 1440, 'height': 800})
     goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <input id="searchChats" type="search" aria-label="Search chat history">
@@ -664,7 +665,7 @@ def verify_history_read_recovery(page, url):
 
 
 def verify_history_pagination(page, url):
-    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_viewport_size({'width': 1440, 'height': 800})
     goto_fixture(page, url)
     page.set_content('''<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><aside id="sidebar">
         <input id="searchChats" type="search" aria-label="Search chat history">
@@ -1342,7 +1343,7 @@ def verify_fin5_filters_zero_chats(page, url):
     # (disabled, with the reason as its title) and the dialog itself shows
     # an honest empty state instead of power-user filters for chats that
     # do not exist.
-    page.set_viewport_size({'width': 1280, 'height': 800})
+    page.set_viewport_size({'width': 1440, 'height': 800})
     goto_fixture(page, url)
     # D-SB-5: the fixture mirrors the real sidebar — Filters is the
     # funnel icon-button docked inside the search field, not a pill.
@@ -16288,10 +16289,12 @@ def verify_accessibility_audit(page, url):
         # until sign-in completes; this audit walks the signed-in shell,
         # so simulate that completion exactly as hideAuthOverlay does.
         page.evaluate('''() => {
+          document.querySelector('#surfaceStyles').media = 'all';
           document.getElementById('authOverlay')?.classList.add('hidden');
           document.querySelectorAll('.app-shell, .mobile-topbar, .skip-link')
             .forEach((el) => el.removeAttribute('inert'));
         }''')
+    page.set_viewport_size({'width': 1440, 'height': 800})
     page.goto(shell)
     page.wait_for_timeout(2500)
     dismiss_auth()

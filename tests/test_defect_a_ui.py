@@ -39,7 +39,7 @@ def test_welcome_language_is_custom_listbox():
 
 
 def test_required_asterisk_css_only():
-    assert '.auth-field:has(>input[required])>label::after{content:" *"' in CSS
+    assert '.auth-field:has(input[required])>label::after{content:" *"' in CSS
 
 
 def test_toast_entrance_bar_and_reduced_motion():
@@ -59,9 +59,9 @@ def test_toast_entrance_bar_and_reduced_motion():
 
 def test_model_picker_chips_pinned_group_label_sticky():
     # Refine C: chips wrap in their pinned lane instead of hiding sideways.
-    assert ".model-provider-filters{display:flex;flex:none;flex-wrap:wrap;position:relative;z-index:var(--z-raised-2)" in CSS
-    assert ".model-group-label{position:sticky" in CSS
-    assert ".model-list{flex:1 1 auto;min-height:0" in CSS
+    assert ".model-provider-filters{display:flex;flex:none;flex-wrap:wrap;position:relative;z-index:var(--z-raised-2)" in SURFACES
+    assert ".model-group-label{position:sticky" in SURFACES
+    assert ".model-list{flex:1 1 auto;min-height:0" in SURFACES
     # PPT re-verify A4: open-scroll snaps so the sticky heading
     # never covers a half-cut row, and no top fade washes it out.
     models = (FE / "js/features/models/models.js").read_text(encoding="utf-8")
@@ -89,12 +89,12 @@ def test_scroll_fade_both_edges():
     assert "menu-more-above" in UTILS and "menu-more-below" in UTILS
     assert ".menu-more-above.menu-more-below{mask-image" in CSS
     # Unconditional palette fade removed (clean cut, scrollbar speaks).
-    assert ".palette-list{max-height:320px; overflow-y:auto; padding:var(--space-3); scrollbar-width:thin;\n}" in CSS
+    assert ".palette-list{max-height:320px; overflow-y:auto; padding:var(--space-3); scrollbar-width:thin;\n}" in SURFACES
     assert ".code-block pre{margin:0; overflow:auto; scrollbar-gutter:stable;}" in CSS
 
 
 def test_tab_bar_slim_stable_plus_hidden_scrollbar():
-    assert "overflow:hidden; position:relative;" in CSS  # strip never scrolls
+    assert "overflow:hidden; overflow:clip; position:relative;" in CSS  # strip never scrolls
     # Refine B (owner 2026-12-26): Chrome order — list shrink-wraps,
     # + follows the last tab, drag spacer fills after it.
     assert ".tab-list{display:flex; align-items:flex-end; gap:var(--space-2); flex:0 1 auto" in CSS

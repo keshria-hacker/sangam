@@ -304,7 +304,7 @@ async def test_durable_approvals_timeout_distinct_from_denial():
         row = await db.get(hooks.AgentApproval, "appr-1")
         assert row.status == "timeout"
         assert "not a refusal" in (row.reason or "")
-        assert json.loads(row.args_json) == {"argument_count": 3, "fields": ["content", "path"]}
+        assert json.loads(row.args_json) == {"argument_count": 3, "fields": ["content", "path"], "floor_kind": "none"}
         assert await hooks.record_approval_row(
             db, "appr-2", "run_bash", {"command": "ls"})
         credential = "sk-" + "fixture" * 4

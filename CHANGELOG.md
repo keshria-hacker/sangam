@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Added the missing folder grants and computer control migration. Updated
+  desktop browser fixtures to use the persistent sidebar. CI splits Python
+  tests across eight runners and checks the combined coverage against 66%.
+
 - Welcome actions now have subtle borders. Buttons in chat, tabs and
   shared dialogs respond to hover and press without shifting. Open menus
   keep their highlight when the pointer moves away.

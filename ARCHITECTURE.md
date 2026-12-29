@@ -33,6 +33,20 @@ and states what was counted, so it can be re-measured with
 
 ---
 
+## Data Flow Diagram
+
+```text
+┌─────────────────────────────────────────────────────────┐
+│ FRONTEND   Browser workspace, chat and tools             │
+└──────────────────────────┬──────────────────────────────┘
+                 HTTP requests and streamed replies
+┌──────────────────────────┴──────────────────────────────┐
+│ BACKEND    FastAPI authentication and owner checks      │
+│            Chat, retrieval and tool execution            │
+└──────────────┬───────────────────────────────┬──────────┘
+        Local data and files          Selected model provider
+```
+
 ## 1. What Sangam is
 
 Sangam is a local-first, all-in-one AI workspace for **one person**.

@@ -201,7 +201,7 @@ def test_pairing_lifecycle(client, fresh_client):
 
     # Device token authenticates a protected route.
     token_headers = {"Authorization": f"Bearer {body['token']}"}
-    r = fresh_client.get("/api/devices", headers=token_headers)
+    r = fresh_client.get("/api/chats", headers=token_headers)
     assert r.status_code == 200
 
     # The raw token is NOT in the DB row — only its SHA-256 hash.
@@ -211,7 +211,8 @@ def test_pairing_lifecycle(client, fresh_client):
     assert row.token_hash != body["token"]
 
     # The device list never exposes hashes or raw tokens.
-    listed = fresh_client.get("/api/devices", headers=token_headers).json()["devices"]
+    assert fresh_client.get("/api/devices", headers=token_headers).status_code == 403
+    listed = client.get("/api/devices", headers=headers).json()["devices"]
     assert any(d["id"] == body["device_id"] for d in listed)
     assert "token_hash" not in json.dumps(listed)
     assert body["token"] not in json.dumps(listed)
@@ -345,7 +346,7 @@ def test_host_session_survives_pairing(client, fresh_client):
     assert claim.status_code == 200
     token = fresh_client.cookies.get("sangam_session")
     # The device token works...
-    assert fresh_client.get("/api/devices", headers={"Authorization": f"Bearer {token}"}).status_code == 200
+    assert fresh_client.get("/api/chats", headers={"Authorization": f"Bearer {token}"}).status_code == 200
     # ...and the laptop's cookie session STILL works afterwards.
     assert client.get("/api/devices").status_code == 200
 
@@ -454,7 +455,7 @@ def test_pending_pairing_survives_restart(client, fresh_client):
     body = claim.json()
     body["token"] = fresh_client.cookies.get("sangam_session")
     token_headers = {"Authorization": f"Bearer {body['token']}"}
-    assert fresh_client.get("/api/devices", headers=token_headers).status_code == 200
+    assert fresh_client.get("/api/chats", headers=token_headers).status_code == 200
 
 
 def test_claim_before_approval_still_waits_after_restart(client, fresh_client):
@@ -503,7 +504,7 @@ def test_device_token_rejected_when_lan_disabled(client, fresh_client):
     _enable_lan(client, headers)
     _, body = _pair_device(client, headers, fresh_client)
     token_headers = {"Authorization": f"Bearer {body['token']}"}
-    assert fresh_client.get("/api/devices", headers=token_headers).status_code == 200
+    assert fresh_client.get("/api/chats", headers=token_headers).status_code == 200
 
     # Toggle LAN off: the previously valid device token now 401s with a
     # machine-readable detail the phone UI maps to plain language...
@@ -517,7 +518,7 @@ def test_device_token_rejected_when_lan_disabled(client, fresh_client):
     # Toggle back on: the token works again — LAN-off suspends devices,
     # it does not revoke them, so no re-pairing is required.
     _enable_lan(client, headers)
-    assert fresh_client.get("/api/devices", headers=token_headers).status_code == 200
+    assert fresh_client.get("/api/chats", headers=token_headers).status_code == 200
 
 
 def test_revoked_beats_lan_disabled_detail(client, fresh_client):
@@ -538,7 +539,7 @@ def test_revoked_beats_lan_disabled_detail(client, fresh_client):
     _enable_lan(client, headers)
     _, claim = _pair_device(client, headers, fresh_client)
     token_headers = {"Authorization": f"Bearer {claim['token']}"}
-    assert fresh_client.get("/api/devices", headers=token_headers).status_code == 200
+    assert fresh_client.get("/api/chats", headers=token_headers).status_code == 200
 
     forgot = client.post("/api/auth/forgot-password", json={"username": "b6_user"})
     assert forgot.status_code == 200, forgot.text

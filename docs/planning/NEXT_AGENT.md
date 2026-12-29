@@ -1,5 +1,9 @@
 # Sangam — next agent handover
 
+Check PR #26 on the current development SHA. For the history and resize
+tests use a 1440px desktop, as the sidebar becomes a drawer below 1380px.
+Keep the combined Python coverage gate at 66%.
+
 For button changes, run verify_centered_chat with mouse and touch.
 It checks Prompts paint and geometry on mouse press. Check native touch
 feedback and high contrast on real devices when available.

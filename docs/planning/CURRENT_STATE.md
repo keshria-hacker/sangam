@@ -1,5 +1,10 @@
 # Sangam — current state (single source of truth)
 
+Development CI follow-up to 91a31d95e. The original GitHub run failed
+in browser and Python tests. Local database and UI regression checks
+passed (59 passed, one skipped). Full GitHub verification is pending.
+The local environment blocks the Chroma model download.
+
 Web button refinement on development, based on 124db6f51. Shared hover
 feedback uses the theme colors on hover-capable devices. The welcome
 actions, tab controls and composer retain their dimensions on press.

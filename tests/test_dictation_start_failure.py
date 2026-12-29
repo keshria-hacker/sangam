@@ -15,6 +15,7 @@ const source = readFileSync(process.argv[1], 'utf8')
 const input = {value: 'Question:', dispatchEvent() {}};
 globalThis.window = {__sangamServerStt: false};
 globalThis.document = {
+  querySelectorAll: () => [],
   getElementById: id => id === 'messageInput' ? input : null,
   dispatchEvent() {},
 };
