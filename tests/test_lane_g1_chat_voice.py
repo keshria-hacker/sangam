@@ -31,7 +31,6 @@ from pathlib import Path
 
 import httpx
 import pytest
-
 from backend.response_events import Errteamstegory, normalize_error
 
 ROOT = Path(__file__).resolve().parents[1]

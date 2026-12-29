@@ -376,8 +376,7 @@ def test_automation_trigger_ist_and_tool_shapes(
     # The automation tool takes a timezone (9am India, born
     # off) and refuses a too-long name instead of cutting it.
     from backend.auth import tool_owner_id
-    from backend.tools.feature_tools import (
-        create_automation_handler, update_automation_handler)
+    from backend.tools.feature_tools import create_automation_handler, update_automation_handler
 
     token = tool_owner_id.set(_owner_id())
     try:

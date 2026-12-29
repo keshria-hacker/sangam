@@ -1,5 +1,9 @@
 # Sangam — current state (single source of truth)
 
+CI follow-up to ee812be41. The workspace tab suite passed in local Chromium.
+The hosted smoke check failed on file deletion. The next run reports the HTTP
+status and uses its own vector store. Hosted verification is still pending.
+
 Restoration passed five repeated local runs after fixing a race from the
 GitHub browser job on cee846c3b. The 262-case regression rerun passed.
 

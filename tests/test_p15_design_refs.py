@@ -6,11 +6,12 @@ register, not in the product UI.
 """
 from __future__ import annotations
 
-from tests.ui_styles import SURFACES
 import io
 import os
 import sys
 from pathlib import Path
+
+from tests.ui_styles import SURFACES
 
 os.environ["TEST_MODE"] = "1"
 

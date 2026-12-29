@@ -186,7 +186,10 @@ def test_media_studio_design_poster_details_and_plain_limits():
 
 def test_storyboard_backend_refuses_instead_of_cutting():
     from mainfiles.backend.storyboard_video import (
-        StoryboardError, _scene_text_lines, validate_scenes)
+        StoryboardError,
+        _scene_text_lines,
+        validate_scenes,
+    )
     with pytest.raises(StoryboardError, match="title is too long"):
         validate_scenes([{"title": "x" * 121}])
     with pytest.raises(StoryboardError, match="words are too long"):
@@ -232,7 +235,7 @@ def test_first_load_pin_unchanged_lazy_editors():
 
 
 def _setup(page, posts):
-    def api(route):
+    def api(route):  # noqa: PLR0911 - one response per test endpoint
         url, method = route.request.url, route.request.method
         if method == "POST":
             try:

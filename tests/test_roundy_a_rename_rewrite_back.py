@@ -89,7 +89,7 @@ def test_code_save_snapshots_what_was_sent():
 
 
 def _notebook_page(page, state):
-    def api(route):
+    def api(route):  # noqa: PLR0911 - one response per test endpoint
         path = route.request.url.split("/api", 1)[1].split("?")[0]
 
         def j(obj):

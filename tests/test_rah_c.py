@@ -208,7 +208,7 @@ def test_driver_websocket_guard_and_artefact_names():
           "\nif (!b.endsWith('page-2.pdf')) process.exit(2);"
           "\nif (!c.endsWith('page.png')) process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

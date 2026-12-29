@@ -149,51 +149,7 @@ def test_script_and_fetch_destinations():
 
 
 def test_query_values_redacted():
-    queries = (
-        "spo2 oxygen_level pulse_rate heart_rate "
-        "respiratory_rate body_temperature blood_glucose "
-        "random_sugar lipid_profile triglycerides ldl hdl "
-        "vldl sodium_level potassium_level calcium_level "
-        "magnesium_level phosphate chloride bicarbonate "
-        "albumin globulin protein_level sgpt sgot alp ggt "
-        "amylase lipase troponin ck_mb d_dimer "
-        "procalcitonin lactate blood_culture urine_culture "
-        "stool_test semen_volume sperm_motility "
-        "sperm_morphology amh lh_level fsh_level estradiol "
-        "dhea insulin_level c_peptide cortisol_level acth "
-        "renin aldosterone growth_hormone igf1 "
-        "prolactin_level parathyroid calcitonin bone_density "
-        "dexa_scan audiometry spirometry bronchoscopy "
-        "angiography echocardiogram holter_monitor "
-        "stress_test treadmill_test pulmonary_function "
-        "nerve_conduction emg_test eeg_report pet_scan "
-        "bone_scan mammography_result pap_result hpv_result "
-        "hiv_result hbsag anti_hcv vdrl widal_test "
-        "dengue_ns1 malaria_antigen covid_antigen "
-        "rtpcr_result gene_panel brca_result carrier_screen "
-        "newborn_screen hearing_screen vision_screen "
-        "dental_record orthodontic periodontal implant_record "
-        "root_canal crown_record bridge_record denture_record "
-        "cataract_surgery lasik_record retina_exam optic_nerve "
-        "intraocular_pressure visual_field audiogram "
-        "tympanometry tax_refund refund_amount cashback_amount "
-        "reward_points loyalty_points gift_balance "
-        "store_credit account_status kyc_status kyc_level "
-        "risk_score risk_rating credit_utilization debt_ratio "
-        "income_ratio expense_ratio savings_rate "
-        "investment_return portfolio_value asset_value "
-        "liability_value net_income gross_income taxable_income "
-        "deduction_amount exemption_amount rebate_amount "
-        "subsidy_amount grant_amount scholarship_value "
-        "stipend_amount honorarium royalty_amount "
-        "commission_amount brokerage_amount stamp_duty "
-        "registration_fee processing_fee late_fee "
-        "penalty_amount interest_amount principal_amount "
-        "outstanding_amount overdue_amount minimum_due "
-        "total_due credit_used credit_available cash_limit "
-        "atm_limit pos_limit online_limit daily_limit "
-        "monthly_limit transaction_limit transfer_limit "
-        "beneficiary_limit payee_limit").split()
+    queries = ["spo2", "oxygen_level", "pulse_rate", "heart_rate", "respiratory_rate", "body_temperature", "blood_glucose", "random_sugar", "lipid_profile", "triglycerides", "ldl", "hdl", "vldl", "sodium_level", "potassium_level", "calcium_level", "magnesium_level", "phosphate", "chloride", "bicarbonate", "albumin", "globulin", "protein_level", "sgpt", "sgot", "alp", "ggt", "amylase", "lipase", "troponin", "ck_mb", "d_dimer", "procalcitonin", "lactate", "blood_culture", "urine_culture", "stool_test", "semen_volume", "sperm_motility", "sperm_morphology", "amh", "lh_level", "fsh_level", "estradiol", "dhea", "insulin_level", "c_peptide", "cortisol_level", "acth", "renin", "aldosterone", "growth_hormone", "igf1", "prolactin_level", "parathyroid", "calcitonin", "bone_density", "dexa_scan", "audiometry", "spirometry", "bronchoscopy", "angiography", "echocardiogram", "holter_monitor", "stress_test", "treadmill_test", "pulmonary_function", "nerve_conduction", "emg_test", "eeg_report", "pet_scan", "bone_scan", "mammography_result", "pap_result", "hpv_result", "hiv_result", "hbsag", "anti_hcv", "vdrl", "widal_test", "dengue_ns1", "malaria_antigen", "covid_antigen", "rtpcr_result", "gene_panel", "brca_result", "carrier_screen", "newborn_screen", "hearing_screen", "vision_screen", "dental_record", "orthodontic", "periodontal", "implant_record", "root_canal", "crown_record", "bridge_record", "denture_record", "cataract_surgery", "lasik_record", "retina_exam", "optic_nerve", "intraocular_pressure", "visual_field", "audiogram", "tympanometry", "tax_refund", "refund_amount", "cashback_amount", "reward_points", "loyalty_points", "gift_balance", "store_credit", "account_status", "kyc_status", "kyc_level", "risk_score", "risk_rating", "credit_utilization", "debt_ratio", "income_ratio", "expense_ratio", "savings_rate", "investment_return", "portfolio_value", "asset_value", "liability_value", "net_income", "gross_income", "taxable_income", "deduction_amount", "exemption_amount", "rebate_amount", "subsidy_amount", "grant_amount", "scholarship_value", "stipend_amount", "honorarium", "royalty_amount", "commission_amount", "brokerage_amount", "stamp_duty", "registration_fee", "processing_fee", "late_fee", "penalty_amount", "interest_amount", "principal_amount", "outstanding_amount", "overdue_amount", "minimum_due", "total_due", "credit_used", "credit_available", "cash_limit", "atm_limit", "pos_limit", "online_limit", "daily_limit", "monthly_limit", "transaction_limit", "transfer_limit", "beneficiary_limit", "payee_limit"]
     for query in queries:
         preview = _preview(
             {"note": f"https://{E}/x?{query}={S}&y=1"})
@@ -365,7 +321,7 @@ def test_tracker_hosts_blocked():
               + "if (isTrackerHost('canva.com')) "
               + "process.exit(6);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

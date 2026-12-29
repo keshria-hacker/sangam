@@ -193,9 +193,8 @@ def test_one_time_and_pair_low_quotes_and_labels():
 
 
 def test_username_error_names_length_and_charset():
-    from pydantic import ValidationError
-
     from backend.schemas import AuthCredentialsIn
+    from pydantic import ValidationError
 
     for bad in ("ab", "a" * 65, "has space"):
         try:
@@ -227,7 +226,7 @@ console.log(JSON.stringify(out));
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert "fontSize" in result["eyesight"], result
@@ -287,7 +286,7 @@ console.log(JSON.stringify({ draftSaved,
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert result["draftSaved"] is True, result

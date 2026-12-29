@@ -121,6 +121,8 @@ def test_pat_blocked_from_execution_send_publish_mint():
         ("POST", "/api/workflows/wf1/runs/r1/replay"),
         ("POST", "/api/workflows/wf1/runs/r1/rerun-changed"),
         ("POST", "/api/automations/auto1/run"),
+        ("POST", "/api/run-triggers"),
+        ("GET", "/api/backups"),
         ("POST", "/api/run-triggers/trg1/fire"),
         ("POST", "/api/night/queue"),
         ("POST", "/api/night/run-due"),
@@ -166,12 +168,10 @@ def test_pat_blocked_from_execution_send_publish_mint():
         ("POST", "/api/workflows/wf1/runs/r1/pause"),
         ("POST", "/api/workflows/wf1/runs/r1/cancel"),
         ("POST", "/api/automations"),
-        ("POST", "/api/run-triggers"),
         ("POST", "/api/chats"),
         # FIX26-SEC/FIX36-D: sync/verify/inspect are session-only
         # now (server fetch / whole-backup copy+hash / stored-token
         # fetch), so they left this allowed list.
-        ("GET", "/api/backups"),
     ]
     for method, path in allowed:
         assert pat_allows(["admin-lite"], method, path), path
@@ -241,6 +241,9 @@ def test_pat_automation_and_trigger_stay_disabled_drafts(
     assert r.status_code == 403, r.text
     r = client.post("/api/run-triggers",
                     json=dict(trig2, enabled=False), headers=ph)
+    assert r.status_code == 403, r.text
+    r = client.post("/api/run-triggers",
+                    json=dict(trig2, enabled=False), headers=h)
     assert r.status_code == 201, r.text
 
 
@@ -285,7 +288,7 @@ def test_workflow_file_steps_refuse_secret_and_git(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("SECRET=1", encoding="utf-8")
     (tmp_path / "notes.txt").write_text("hi", encoding="utf-8")
     assert _workspace_path("notes.txt").name == "notes.txt"
-    for raw in (".env", ".env.local", "keys/id_rsa", "cert.pem",
+    for raw in (".env", ".env.local", "keys/id_rsa", ".cloudflared/cert.pem",
                 ".git/hooks/pre-commit", "sub/credentials.json"):
         try:
             _workspace_path(raw)

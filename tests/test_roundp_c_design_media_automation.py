@@ -57,7 +57,9 @@ def _client(tmp_path, monkeypatch):
         import backend.models  # noqa: F401 — register tables
         from backend.config import settings
         from backend.database import (
-            Base, get_engine, reset_engine_for_testing,
+            Base,
+            get_engine,
+            reset_engine_for_testing,
         )
 
         monkeypatch.setattr(
@@ -122,7 +124,7 @@ def test_workflow_row_says_off_reason_without_hover():
 
 def test_media_search_and_announcements_plain_status():
     media = _read("features/media/media.js")
-    assert "statusLabel(i.status)" in media
+    assert "statusLabel(j.status)" in media
     assert "${escapeHtml(i.status)}" not in media
     assert "finished.`" in media
     assert "is waiting for your approval" in media

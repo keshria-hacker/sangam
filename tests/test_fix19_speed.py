@@ -29,6 +29,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+from tests.route_request import empty_request
+
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"
 
@@ -277,6 +279,7 @@ def test_bulk_triage_one_commit(tmp_path, monkeypatch):
     from backend.api_routes.email_routes import triage_email_bulk
 
     class _Request:
+        query_params = empty_request().query_params
         async def body(self):
             return b"{}"
 

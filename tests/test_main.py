@@ -128,7 +128,7 @@ class HealthCheckTests(unittest.TestCase):
         from backend.main import create_app
 
         app = create_app()
-        with TestClient(app) as client:
+        with patch("backend.main.init_db", new_callable=AsyncMock), TestClient(app) as client:
             response = client.get("/health")
             self.assertEqual(response.status_code, 200)
             body = response.json()
@@ -153,7 +153,7 @@ class HealthCheckTests(unittest.TestCase):
             from backend.main import create_app
 
             app = create_app()
-            with TestClient(app) as client:
+            with patch("backend.main.init_db", new_callable=AsyncMock), TestClient(app) as client:
                 response = client.get("/health")
                 self.assertEqual(response.status_code, 503)
                 body = response.json()
@@ -179,7 +179,7 @@ class HealthCheckTests(unittest.TestCase):
             from backend.main import create_app
 
             app = create_app()
-            with TestClient(app) as client:
+            with patch("backend.main.init_db", new_callable=AsyncMock), TestClient(app) as client:
                 response = client.get("/health")
                 body = response.json()
                 self.assertEqual(body.get("ollama"), "connected")
@@ -203,7 +203,7 @@ class HealthCheckTests(unittest.TestCase):
             from backend.main import create_app
 
             app = create_app()
-            with TestClient(app) as client:
+            with patch("backend.main.init_db", new_callable=AsyncMock), TestClient(app) as client:
                 response = client.get("/health")
                 body = response.json()
                 self.assertEqual(body.get("ollama"), "http_500")
@@ -225,7 +225,7 @@ class HealthCheckTests(unittest.TestCase):
             from backend.main import create_app
 
             app = create_app()
-            with TestClient(app) as client:
+            with patch("backend.main.init_db", new_callable=AsyncMock), TestClient(app) as client:
                 response = client.get("/health")
                 body = response.json()
                 self.assertEqual(body.get("ollama"), "unreachable")
@@ -746,7 +746,7 @@ class HealthCheckTestsNew(unittest.TestCase):
 
         app = create_app()
         from fastapi.testclient import TestClient
-        with TestClient(app) as client:
+        with patch("backend.main.init_db", new_callable=AsyncMock), TestClient(app) as client:
             response = client.get("/health")
             self.assertEqual(response.status_code, 200)
             body = response.json()
@@ -774,7 +774,7 @@ class HealthCheckTestsNew(unittest.TestCase):
 
         app = create_app()
         from fastapi.testclient import TestClient
-        with TestClient(app) as client:
+        with patch("backend.main.init_db", new_callable=AsyncMock), TestClient(app) as client:
             response = client.get("/health")
             self.assertEqual(response.status_code, 503)
             body = response.json()
@@ -802,7 +802,7 @@ class HealthCheckTestsNew(unittest.TestCase):
 
         app = create_app()
         from fastapi.testclient import TestClient
-        with TestClient(app) as client:
+        with patch("backend.main.init_db", new_callable=AsyncMock), TestClient(app) as client:
             response = client.get("/health")
             body = response.json()
             self.assertEqual(body["ollama"], "http_500")
@@ -826,7 +826,7 @@ class HealthCheckTestsNew(unittest.TestCase):
 
         app = create_app()
         from fastapi.testclient import TestClient
-        with TestClient(app) as client:
+        with patch("backend.main.init_db", new_callable=AsyncMock), TestClient(app) as client:
             response = client.get("/health")
             body = response.json()
             self.assertEqual(body["ollama"], "unreachable")

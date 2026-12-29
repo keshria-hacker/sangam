@@ -93,7 +93,8 @@ def test_design_new_and_saved_guide_survive_reload_truthfully():
     assert "Your saved design system is ready" in studio
     # Saving persists immediately; an applied refinement's
     # cleared words stay cleared after reload.
-    assert studio.count("persistDraft()") >= 6
+    assert studio.count("persistDraft()") >= 5
+    assert "flushPersistOnHide = () => persistDraft()" in studio
 
 
 def test_media_placeholder_names_what_each_kind_needs():

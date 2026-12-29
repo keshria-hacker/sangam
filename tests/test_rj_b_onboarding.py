@@ -119,9 +119,8 @@ def test_setup_name_greeting_is_live_and_words_plain():
 
 
 def test_ollama_route_reports_reachable_header(monkeypatch):
-    from fastapi import Response
-
     from backend.api_routes import models_routes
+    from fastapi import Response
 
     async def unreachable(incomplete=None):
         if incomplete is not None:

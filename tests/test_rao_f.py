@@ -107,10 +107,10 @@ def test_undo_card_words_keep_aa():
              ("#F28A8A", "#23201B", "#2A2620")]
     for text, card, page in cases:
         soft = tuple(0.14 * a + 0.86 * b
-                     for a, b in zip(_hex(text), _hex(card)))
+                     for a, b in zip(_hex(text), _hex(card), strict=True))
         blend = lambda fg, bg: tuple(  # noqa: E731
             opacity * a + (1 - opacity) * b
-            for a, b in zip(fg, bg))
+            for a, b in zip(fg, bg, strict=True))
         assert _ratio(blend(_hex(text), _hex(page)),
                       blend(soft, _hex(page))) >= 4.5, \
             (text, opacity)

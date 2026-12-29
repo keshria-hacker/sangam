@@ -81,7 +81,6 @@ remote/--delete rsync already asks).
 from __future__ import annotations
 
 import gzip
-import json
 import os
 import re
 import subprocess
@@ -172,7 +171,6 @@ def test_dynamic_shell_labels_apps_fresh():
 
 def test_mcp_secret_auto_pat_fresh():
     import pytest
-
     from backend.account_security import pat_allows
     from backend.auto_routing import candidate_cost_usd
     from backend.effect_kernel import paired_device_refusal
@@ -332,7 +330,7 @@ def test_defensive_preview_hiding_trackers_fresh():
               + "if (isTrackerHost('bkrtx.com.evil.example')) "
               + "process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

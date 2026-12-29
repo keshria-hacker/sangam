@@ -27,7 +27,6 @@ import base64
 import io
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend" / "js"
 

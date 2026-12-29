@@ -149,6 +149,7 @@ def test_builtin_tool_names_match_the_registered_builtins():
     )
     from backend.tools.calculator import arithmetic_tool
     from backend.tools.charts import bar_chart_tool, line_chart_tool
+    from backend.tools.computer_tools import COMPUTER_TOOLS
     from backend.tools.feature_tools import FEATURE_TOOLS
     from backend.tools.surface_tools import SURFACE_TOOLS
     from backend.tools.undo_tools import UNDO_TOOLS
@@ -172,5 +173,5 @@ def test_builtin_tool_names_match_the_registered_builtins():
         *SURFACE_TOOLS,
         # P48-UNDO journal tools x2 (delegation x4 + night x2 ride
         # FEATURE_TOOLS above; 78 -> 86 total)
-        *UNDO_TOOLS,
+        *UNDO_TOOLS, *COMPUTER_TOOLS,
     )} == set(BUILTIN_TOOL_NAMES)

@@ -117,9 +117,10 @@ def test_shell_send_spellings_ask():
         assert classify_tool_effect(
             "run_bash", {"command": command}) in ("send", "publish"), \
             command
-    # Plain reads/downloads stay ordinary.
-    for command in ("wget https://example.com/file.txt",
-                    "Invoke-RestMethod https://example.com/data",
+    # wget writes a file, unlike a plain read.
+    assert classify_tool_effect(
+        "run_bash", {"command": "wget https://example.com/file.txt"}) == "publish"
+    for command in ("Invoke-RestMethod https://example.com/data",
                     "gh pr view 12", "git status"):
         assert classify_tool_effect(
             "run_bash", {"command": command}) is None, command
@@ -230,7 +231,6 @@ def test_mcp_list_tools_follows_pagination():
 
 def test_mcp_pagination_loop_and_junk_cursor_fail_honestly():
     import pytest
-
     from backend.mcp.client import MCPClient, MCPError
 
     async def looping():

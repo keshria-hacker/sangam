@@ -37,6 +37,8 @@ from types import SimpleNamespace
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from tests.route_request import empty_request
+
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -122,7 +124,7 @@ def test_count_totals_select_no_heavy_columns():
             await db.commit()
         _reset(seen)
         async with maker() as db:
-            out = await list_email_messages(db=db, user=USER)
+            out = await list_email_messages(empty_request(), db=db, user=USER)
             notes = await list_notes(db=db, user=USER)
         assert out["total"] == 3 and len(out["messages"]) == 3
         assert notes["total"] == 3 and len(notes["notes"]) == 3
@@ -230,8 +232,8 @@ def test_media_history_title_only_result_omitted():
             await db.commit()
         _reset(seen)
         async with maker() as db:
-            out = await media_history(limit=100, db=db, user=USER)
-            found = await media_history(q="hello", limit=100,
+            out = await media_history(offset=0, q="", limit=100, db=db, user=USER)
+            found = await media_history(offset=0, q="hello", limit=100,
                                         db=db, user=USER)
         items = {i["id"]: i for i in out["items"]}
         assert items["m1"]["title"] == ("hello " + BIG)[:160]

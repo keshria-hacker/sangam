@@ -164,7 +164,7 @@ def test_plain_first_impression_copy():
     assert "without losing context" not in index
     catalogue = read("js/shared/i18n_catalogue.js")
     assert "without losing context" not in catalogue
-    assert "Sangam remembers the conversation" in catalogue
+    assert "Switch models anytime without losing the conversation." in catalogue
     models = read("js/features/models/models.js")
     assert "Link a provider key" not in models
     assert "Open Settings to connect a model" in models

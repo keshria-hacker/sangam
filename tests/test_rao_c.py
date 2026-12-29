@@ -82,8 +82,8 @@ def test_identity_values_redacted():
     for key in ("ein", "esim_code", "sim_code", "employer_id"):
         assert "SECRETVAL123" not in _preview(
             {key: "SECRETVAL123"}), key
-    # Ordinary identifiers stay readable for judgement.
-    assert "acme" in _preview({"employer": "acme"})
+    # Employer is personal data. Public client identifiers remain visible.
+    assert "acme" not in _preview({"employer": "acme"})
     assert "12345" in _preview({"client_id": "12345"})
 
 
@@ -126,7 +126,7 @@ def test_tracker_hosts_blocked():
               + "if (isTrackerHost('parsely.com.evil.example')) "
               + "process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 
@@ -141,7 +141,7 @@ def test_ssrf_eid_space_refused_by_both_guards():
               + "if (!isPublicIp('2606:4700:4700::1111')) "
               + "process.exit(2);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

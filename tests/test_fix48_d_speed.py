@@ -36,13 +36,14 @@ Groups fixed (bench before -> after, throttled VM; payloads exact):
 """
 from __future__ import annotations
 
-from tests.route_request import empty_request
 import asyncio
 import json
 import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
+from tests.route_request import empty_request
 
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"

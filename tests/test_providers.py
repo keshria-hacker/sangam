@@ -75,6 +75,8 @@ class OllamaThinkingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_native_chat_sends_supported_sampling_options_only(self):
         def respond(request):
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": []})
             self.assertEqual(request.url.path, "/api/chat")
             # FIX1: stable num_ctx tier rides every native chat.
             self.assertEqual(json.loads(request.content)["options"], {
@@ -101,6 +103,8 @@ class OllamaThinkingTests(unittest.IsolatedAsyncioTestCase):
         from backend.providers.model_discovery import reset_ollama_cooldown
 
         def respond(request):
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": []})
             self.assertEqual(str(request.url), 'http://127.0.0.1:19382/api/tags')
             raise httpx.ConnectError('Offline fixture', request=request)
 
@@ -125,6 +129,8 @@ class OllamaThinkingTests(unittest.IsolatedAsyncioTestCase):
         ]}
 
         def respond(request):
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": []})
             self.assertEqual(request.url.path, '/api/chat')
             body = json.loads(request.content)
             self.assertEqual(body.get('options'), {'num_ctx': 4096})
@@ -154,6 +160,8 @@ class OllamaThinkingTests(unittest.IsolatedAsyncioTestCase):
             reset_model_details_cache()
             with self.subTest(advertised=advertised, selection=selection):
                 def respond(request, _advertised=advertised):
+                    if request.url.path == "/api/tags":
+                        return httpx.Response(200, json={"models": []})
                     body = json.loads(request.content)
                     self.assertEqual(body['model'], 'fixture:latest')
                     if request.url.path == '/api/show':
@@ -213,6 +221,8 @@ class OllamaCatalogToolTests(unittest.IsolatedAsyncioTestCase):
         data = {"title": "Fixture", "rows": [{"label": "North", "value": 4}]}
 
         def respond(request):
+            if request.url.path == "/api/tags":
+                return httpx.Response(200, json={"models": []})
             body = json.loads(request.content)
             self.assertEqual(body["model"], "renamed-fixture:latest")
             requests.append((request.url.path, body))

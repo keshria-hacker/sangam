@@ -19,17 +19,17 @@ definitions in [STEP0_TK1_DEFINITIONS.md](STEP0_TK1_DEFINITIONS.md).
 
 ## Script-counted summary
 
-- Total registry rows: **1132**
-- By layer: GIVEN 122, PROG 37, REQ 240, SG 733
+- Total registry rows: **1135**
+- By layer: GIVEN 125, PROG 37, REQ 240, SG 733
 - SG status: Implemented 729, Partially implemented 4
-- By feasibility: assessed-have-dated 6, assessed-have-recount 15, assessed-missing-recount 5, assessed-partial-recount 84, feasible-degrade-honestly 1, feasible-now 10, feasible-sequenced 239, feasible-with-live-leg 4, flagged-parked-owner-decision 16, future-only 1, gate-standing-rule 4, held-by-owner 1, not-required-recorded 5, partial-by-redecision 1, partial-live-leg-owed 3, proven-in-tree 728, proven-in-tree-unverified-companion 3, unverified-extraction-owed 6
-- By licence route: adapt-and-credit-verify-first 86, mechanism-only-copyleft 21, mechanism-only-no-weights-noncommercial 2, mechanism-only-until-licence-verified 242, not-applicable-owner-requirement 30, parked-no-build 18, sangam-original-no-third-party-code-claimed 733
-- Testability verdicts: needs-clarification 48, testable 7, testable-with-sharpening 1077
-- Testability flags: acceptance-repeats-title 973, compound-scope 524, conditional-scope 11, no-measurable-threshold 1082, vague-term 44, very-short 347
-- Acceptance test types: black-box 1100, live-leg 4, owner-proof 3, unit 63, usability 277, white-box 650
+- By feasibility: assessed-have-dated 6, assessed-have-recount 15, assessed-missing-recount 5, assessed-partial-recount 84, feasible-degrade-honestly 1, feasible-now 10, feasible-sequenced 239, feasible-with-live-leg 4, flagged-parked-owner-decision 16, future-only 1, gate-standing-rule 4, held-by-owner 1, not-required-recorded 5, partial-by-redecision 1, partial-live-leg-owed 3, proven-in-tree 728, proven-in-tree-unverified-companion 3, recorded-adapted-dated 3, unverified-extraction-owed 6
+- By licence route: adapt-and-credit-verify-first 89, mechanism-only-copyleft 21, mechanism-only-no-weights-noncommercial 2, mechanism-only-until-licence-verified 242, not-applicable-owner-requirement 30, parked-no-build 18, sangam-original-no-third-party-code-claimed 733
+- Testability verdicts: needs-clarification 48, testable 7, testable-with-sharpening 1080
+- Testability flags: acceptance-repeats-title 973, compound-scope 524, conditional-scope 11, no-measurable-threshold 1084, vague-term 44, very-short 350
+- Acceptance test types: black-box 1103, live-leg 4, owner-proof 3, unit 63, usability 280, white-box 652
 - SG partials: SG-0095, SG-0184, SG-0189, SG-0676
 - SG rows with stale evidence pointers (path no longer in tree): 13
-- Given entries: 122 numbered, 116 URL rows, 115 unique URLs, 6 name-only
+- Given entries: 125 numbered, 119 URL rows, 118 unique URLs, 6 name-only
 - GIVEN recount 2026-12-23 at freeze `84258f4a` (122 entries): flagged 7, have 15, missing 5, not-required 5, partial 84, unverified 6; 117 unique projects (nested #97/#98 separate)
 
 ## Requirement-quality findings (the lint, in plain words)
@@ -47,10 +47,10 @@ definitions in [STEP0_TK1_DEFINITIONS.md](STEP0_TK1_DEFINITIONS.md).
 
 - **SG** — 733 traceability requirements joined with the companion
   inventory and acceptance-coverage records.
-- **GIVEN** — 122 owner-given entries (REQ-A numeric rows duplicate
-  GIVEN 1–105 and are referenced, not re-listed). States reconciled
+- **GIVEN** — 125 owner-given entries (REQ-A numeric rows duplicate
+  GIVEN 1–105 and are referenced, not re-listed). First 122 reconciled
   to the same-rubric recount 2026-12-23 at freeze `84258f4a`;
-  prior dated state kept in each row's notes.
+  prior dated state kept in each row's notes. Entries 123–125 were added later.
 - **REQ** — extracted requirement rows from REQ-B…REQ-L.
 - **PROG** — GOV-FREEZE / SAFE-0 / PRE-OWNER-GATE / owner proof /
   TRUST-KERNEL-1 / Hindi floor / backup / automation trust, plus

@@ -40,6 +40,8 @@ import pytest
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from tests.route_request import empty_request
+
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -199,7 +201,7 @@ def test_workflow_and_automation_light_lists():
                 "prompt"] == "x" * 5000
 
             autos = (await list_automations(
-                db=db, user=user))["automations"]
+                empty_request(), db=db, user=user))["automations"]
             by_id = {a["id"]: a for a in autos}
             assert by_id["a1"]["config"] == {"check": {"kind": "url"}}
             assert by_id["a1"]["check_state"] == {"excerpt": "z" * 80}
@@ -207,7 +209,7 @@ def test_workflow_and_automation_light_lists():
             # Corrupt JSON degrades exactly as _serialize did.
             assert by_id["a2"]["config"] == {}
             assert by_id["a2"]["check_state"] == {}
-            detail = await get_automation("a1", db=db, user=user)
+            detail = await get_automation("a1", empty_request(), db=db, user=user)
             assert detail["config"]["task"] == "y" * 5000
             assert detail["check_state"]["excerpt"] == "z" * 500
 

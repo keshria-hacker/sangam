@@ -516,7 +516,7 @@ def test_night_dedupe_mismatch_refused_and_report_date_validated(
                     task="different message",
                     dedupe_key="k1", now=moment)
             await db.rollback()
-            with pytest.raises(ValueError, match="night_date"):
+            with pytest.raises(ValueError, match="night date"):
                 await morning_report(db, user_id=owner,
                                      night_date="not-a-date", now=moment)
 

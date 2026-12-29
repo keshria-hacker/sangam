@@ -17,6 +17,8 @@ import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles/frontend"
 MODELS = (FE / "js/features/models/models.js").read_text(encoding="utf-8")
@@ -32,8 +34,8 @@ ROUTES = (FE / "js/features/routing/routes.js").read_text(encoding="utf-8")
 
 
 def test_provider_chips_wrap_instead_of_hiding_sideways():
-    assert "flex-wrap:wrap" in CSS.split(".model-provider-filters{")[1][:200]
-    assert "overflow-y:auto" in CSS.split(".model-provider-filters{")[1][:300]
+    assert "flex-wrap:wrap" in SURFACES.split(".model-provider-filters{")[1][:200]
+    assert "overflow-y:auto" in SURFACES.split(".model-provider-filters{")[1][:300]
     # The connect path sits below the list, never hidden by it.
     assert 'id="modelConnectProvider"' in INDEX
     assert "Missing a provider? Cloud needs a key; Ollama needs no key." in INDEX
@@ -82,8 +84,8 @@ def test_search_finds_one_place_for_model_terms():
     # 'api key' names the Provider API keys section itself.
     assert "namedSection(section) ? 1 : 0" in PAGE
     # Export/import your data no longer duplicate Export/Import settings.
-    assert "'export your data download my data export chats export conversations download chats backup chats', true" in PAGE
-    assert "'import your data restore my data import chats import conversations restore chats bring back chats', true" in PAGE
+    assert "'export your data download my data export chats export conversations export history download chats backup chats', true" in PAGE
+    assert "'import your data restore my data import chats import conversations restore chats bring back chats chatgpt claude gemini migrate transfer another app', true" in PAGE
     # Security no longer floods gateway/openai searches.
     assert "your sangam key gateway base url openai" not in PAGE
 

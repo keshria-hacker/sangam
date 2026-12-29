@@ -218,9 +218,8 @@ def test_one_time_and_pair_opening_quotes_labels():
 
 
 def test_cleaning_before_caps():
-    from pydantic import ValidationError
-
     from backend.schemas import AuthCredentialsIn, ProviderKeyIn
+    from pydantic import ValidationError
 
     # A 64-char name with its label still fits (clean first).
     name = "b" * 64
@@ -258,9 +257,9 @@ def test_every_password_box_uses_shared_show_hide():
     offenders = []
     for path in sorted(_JS.rglob("*.js")):
         text = path.read_text(encoding="utf-8")
-        if 'type="password"' in text or "type: 'password'" in text:
-            if "addPasswordShowHide" not in text:
-                offenders.append(path.relative_to(_JS).as_posix())
+        if ('type="password"' in text or "type: 'password'" in text) \
+                and "addPasswordShowHide" not in text:
+            offenders.append(path.relative_to(_JS).as_posix())
     assert offenders == [], offenders
     toggle = _read("shared/password_toggle.js")
     assert "Caps Lock is on" in toggle
@@ -305,7 +304,7 @@ console.log(JSON.stringify({
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert result["newest"] == "NEWEST typed", result

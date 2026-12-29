@@ -47,11 +47,11 @@ def test_a2_failed_rename_reverts_title():
 def test_a3_publish_picker_controls_44px():
     src = _read("js/features/settings/distribution.js")
     assert '<select data-pub-expiry aria-label="Link expiry" ' \
-        'style="min-height:44px">' in src
+        'style="min-height:var(--touch-target)">' in src
     assert 'data-pub-desc' in src
-    assert 'style="flex:1;min-height:44px"' in src
+    assert 'style="flex:1;min-height:var(--touch-target)"' in src
     # The rest of the picker row was already 44px; keep it so.
-    assert '<select data-pub-source' in src and 'min-height:44px' in src
+    assert '<select data-pub-source' in src and 'min-height:var(--touch-target)' in src
 
 
 def test_d1_combo_alias_delete_asks_first_naming_item():

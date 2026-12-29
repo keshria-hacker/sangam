@@ -270,7 +270,6 @@ def test_browser_computer_fresh_labels_review():
 
 def test_mcp_fresh_junk_refused():
     import pytest
-
     from backend.mcp.client import MCPClient
 
     for key in ("database_url", "redis_url", "mongo_uri",
@@ -398,8 +397,7 @@ def test_secret_file_fresh_spellings():
 
 
 def test_auto_local_spellings_and_needs():
-    from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd, rank_auto_candidates)
+    from backend.auto_routing import _needs_from_request, candidate_cost_usd, rank_auto_candidates
 
     for provider in ("text-generation-inference-local",
                      "llamafile-local", "exllama-local",

@@ -176,7 +176,7 @@ def _hex(h):
 
 def _blend(fg, bg, alpha):
     return tuple(round(a * alpha + b * (1 - alpha))
-                 for a, b in zip(fg, bg))
+                 for a, b in zip(fg, bg, strict=True))
 
 
 def test_accent_text_and_opacity_text_contrast_at_least_aa():

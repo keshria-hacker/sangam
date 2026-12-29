@@ -234,7 +234,7 @@ def test_email_account_fields_and_search_never_silently_changed(
             await db.commit()
 
     asyncio.run(_enable())
-    import backend.api_routes.email_routes as email_routes
+    from backend.api_routes import email_routes
 
     async def _no_search(db, acct, query, folder="INBOX", limit=100):
         return {"ok": True, "query": query, "folder": folder,

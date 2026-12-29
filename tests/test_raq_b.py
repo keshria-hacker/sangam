@@ -115,7 +115,7 @@ def test_username_and_reset_fresh_wrapping_and_labels():
     # Page mirrors: spoiler/CJK/bullet/label shapes.
     user_clean = AUTH_JS.split("function cleanUsernamePaste")[1] \
         .split("\n}\n")[0]
-    for marker in ("||", "「", "▶", "userid"):
+    for marker in ("||", "「", "▶", "user-?id"):
         assert marker in user_clean, marker
     reset_clean = AUTH_JS.split("function cleanResetCode")[1] \
         .split("\n}\n")[0]
@@ -266,7 +266,7 @@ console.log(JSON.stringify({
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert all(result["saves"]), result

@@ -533,13 +533,13 @@ export async function renderStudioSection(container) {
         <details><summary>Stage detail</summary><pre class="settings-hint" tabindex="0" role="region" aria-label="Stage detail for ${name}">${escapeHtml(JSON.stringify(j.result?.pipeline_state || {}, null, 2))}</pre></details></div>
         <div class="sg-card-foot">
         ${j.status === 'awaiting_approval'
-          ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}" aria-label="Approve ${name} and continue">Approve &amp; continue</button>`
+          ? `<button class="btn-primary btn-sm" data-approve="${escapeHtml(j.id)}" aria-label="Approve &amp; continue: ${name}">Approve &amp; continue</button>`
           : ''}
         ${['pending', 'running', 'awaiting_approval'].includes(j.status)
           ? `<button class="btn-secondary btn-sm" data-cancel-job="${escapeHtml(j.id)}" aria-label="Cancel ${name}">Cancel</button>`
           : ''}
         ${['failed', 'cancelled'].includes(j.status)
-          ? `<button class="btn-secondary btn-sm" data-retry-job="${escapeHtml(j.id)}" aria-label="Retry ${name}">Retry job</button>`
+          ? `<button class="btn-secondary btn-sm" data-retry-job="${escapeHtml(j.id)}" aria-label="Retry job: ${name}">Retry job</button>`
           : ''}
         ${['succeeded', 'failed', 'cancelled'].includes(j.status)
           ? `<button class="btn-secondary btn-sm" data-delete-job="${escapeHtml(j.id)}" aria-label="Delete ${name} from the gallery">Delete</button>`
@@ -689,7 +689,7 @@ export async function renderStudioSection(container) {
         const pagerEl = container.querySelector('[data-studio-pager]');
         if (pagerEl) {
           pagerEl.innerHTML = '<p class="settings-hint" role="status">Could not load more — the creations above are still here. '
-            + '<button class="btn-secondary btn-sm" type="button" data-studio-load-more aria-label="Try loading more creations again">Try again</button></p>';
+            + '<button class="btn-secondary btn-sm" type="button" data-studio-load-more aria-label="Try again to load more creations">Try again</button></p>';
           pagerEl.querySelector('[data-studio-load-more]')
             ?.addEventListener('click', () => void loadJobs(true));
         }

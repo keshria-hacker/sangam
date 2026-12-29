@@ -683,8 +683,7 @@ def test_downloads_fresh_names_and_cross_type():
 
 
 def _preview(value):
-    from backend.agent_runtime.approval import (
-        AsyncApprovalChannel)
+    from backend.agent_runtime.approval import AsyncApprovalChannel
     return AsyncApprovalChannel().defer(
         "run", "send_thing",
         {"body": LONG, "zzz": value}).args_preview
@@ -733,19 +732,10 @@ def test_preview_fresh_landings_and_hosts():
 
 
 def test_query_and_fill_fresh_lab_values_hidden():
-    from backend.agent_runtime.approval import (
-        AsyncApprovalChannel)
+    from backend.agent_runtime.approval import AsyncApprovalChannel
     from backend.browser_agent import build_fill_plan
 
-    queries = (
-        "fbs rbs sodium potassium magnesium iron tibc "
-        "ferritin_level transferrin inr pt aptt "
-        "bleeding_time clotting_time rh_factor "
-        "temperature_f pain_score mood_score sleep_hours "
-        "stress_score depression_level anxiety_level "
-        "memory_score attention_score reaction_time "
-        "grip_strength balance_score flexibility_score "
-        "endurance_score").split()
+    queries = ["fbs", "rbs", "sodium", "potassium", "magnesium", "iron", "tibc", "ferritin_level", "transferrin", "inr", "pt", "aptt", "bleeding_time", "clotting_time", "rh_factor", "temperature_f", "pain_score", "mood_score", "sleep_hours", "stress_score", "depression_level", "anxiety_level", "memory_score", "attention_score", "reaction_time", "grip_strength", "balance_score", "flexibility_score", "endurance_score"]
     for query in queries:
         preview = AsyncApprovalChannel().defer(
             "run", "send_thing",
@@ -774,10 +764,8 @@ def test_query_and_fill_fresh_lab_values_hidden():
 
 
 def test_robots_delay_fix_verify_fresh():
-    from backend.crawl_job import (
-        robots_allowed, robots_crawl_delay)
-    from backend.security_engagement import (
-        fix_verification_record)
+    from backend.crawl_job import robots_allowed, robots_crawl_delay
+    from backend.security_engagement import fix_verification_record
 
     assert robots_crawl_delay(
         "User-agent: SangamBot\nCrawl-delay: 7\n") is None

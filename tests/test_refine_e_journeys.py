@@ -48,7 +48,7 @@ SURFACES = (FE / "css/surfaces.css").read_text(encoding="utf-8")
 
 
 def test_auth_tab_trap_skips_hidden_language_select():
-    block = AUTH[AUTH.index("Cycle Tab inside the overlay"):]
+    block = AUTH[AUTH.index("The overlay claims aria-modal"):]
     block = block[:block.index("Forgot password button")]
     # tabindex -1 controls (the hidden native select) are not stops.
     assert "el.tabIndex >= 0" in block

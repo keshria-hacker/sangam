@@ -174,18 +174,7 @@ def test_script_and_fetch_destinations():
 
 
 def test_query_values_redacted():
-    queries = (
-        "fasting_glucose crp tsh t3 t4 fertility_score "
-        "depression_score anxiety_score iq_score cibil_score "
-        "emi_amount salary_amount monthly_salary "
-        "annual_salary bonus_amount pf_balance epf_balance "
-        "leave_balance attendance_percent marks_obtained "
-        "gpa percentile rank_obtained challan_amount "
-        "plot_size carpet_area builtup_area "
-        "maintenance_charge electricity_bill water_bill "
-        "gas_bill phone_bill broadband_bill "
-        "insurance_premium policy_amount sum_insured "
-        "maturity_amount surrender_value").split()
+    queries = ["fasting_glucose", "crp", "tsh", "t3", "t4", "fertility_score", "depression_score", "anxiety_score", "iq_score", "cibil_score", "emi_amount", "salary_amount", "monthly_salary", "annual_salary", "bonus_amount", "pf_balance", "epf_balance", "leave_balance", "attendance_percent", "marks_obtained", "gpa", "percentile", "rank_obtained", "challan_amount", "plot_size", "carpet_area", "builtup_area", "maintenance_charge", "electricity_bill", "water_bill", "gas_bill", "phone_bill", "broadband_bill", "insurance_premium", "policy_amount", "sum_insured", "maturity_amount", "surrender_value"]
     for query in queries:
         preview = _preview(
             {"note": f"{H}{E}/x?{query}={S}&y=1"})
@@ -372,7 +361,7 @@ def test_tracker_hosts_blocked():
               + " if (isTrackerHost(h)) process.exit(4);\n")
     proc = subprocess.run(["node", "-e", script],
                           capture_output=True, text=True,
-                          timeout=30)
+                          timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

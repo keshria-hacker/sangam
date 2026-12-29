@@ -178,47 +178,7 @@ def test_labelled_and_fetch_destinations():
 
 
 def test_query_values_redacted():
-    queries = (
-        "sugar_level haemoglobin hemoglobin platelet "
-        "wbc_count rbc_count creatinine urea bilirubin "
-        "tsh_level vitamin_d vitamin_b12 ferritin esr "
-        "crp_level hba1c fasting_sugar ppbs ecg_report "
-        "mri_report ct_scan xray_report ultrasound "
-        "biopsy_report pathology_report discharge_summary "
-        "prescription_no pharmacy_bill hospital_bill "
-        "surgeon_name anaesthesia anesthesia ventilator "
-        "icu_bed ward_no bed_no ambulance_no organ_type "
-        "plasma_donor platelet_donor bone_marrow stem_cell "
-        "ivf_cycle delivery_date due_date menstrual_cycle "
-        "ovulation menopause pap_smear endoscopy radiation "
-        "immunotherapy vaccine_batch booster_dose "
-        "covid_status dengue malaria typhoid jaundice "
-        "pneumonia migraine vertigo tinnitus cataract "
-        "glaucoma hearing_loss speech_therapy "
-        "physiotherapy occupational_therapy psychotherapy "
-        "counselling counseling rehab_center deaddiction "
-        "suicide_risk self_harm eating_disorder sleep_apnea "
-        "insomnia narcolepsy fibromyalgia arthritis "
-        "osteoporosis gout hernia gallstone appendicitis "
-        "pancreatitis cirrhosis fatty_liver crohn piles "
-        "fissure fistula kidney_stone gall_bladder "
-        "pituitary adrenal cortisol testosterone estrogen "
-        "progesterone prolactin sperm_count semen_analysis "
-        "infertility miscarriage stillbirth neonatal "
-        "infant_weight birth_weight vaccination_due "
-        "growth_chart developmental_delay speech_delay "
-        "learning_disability dyslexia dyscalculia "
-        "cerebral_palsy down_syndrome muscular_dystrophy "
-        "multiple_sclerosis motor_neuron huntington "
-        "cystic_fibrosis sickle_cell thalassemia "
-        "haemophilia hemophilia payslip gratuity_amount "
-        "pension_amount annuity_amount mutual_fund "
-        "folio_number demat_account trading_account "
-        "brokerage_id btc_address eth_address sol_address "
-        "usdt_address two_factor dna_profile "
-        "blood_sample tissue_sample lab_id sample_id "
-        "specimen_id accession_number pathology_id "
-        "radiology_id dicom_uid study_uid").split()
+    queries = ["sugar_level", "haemoglobin", "hemoglobin", "platelet", "wbc_count", "rbc_count", "creatinine", "urea", "bilirubin", "tsh_level", "vitamin_d", "vitamin_b12", "ferritin", "esr", "crp_level", "hba1c", "fasting_sugar", "ppbs", "ecg_report", "mri_report", "ct_scan", "xray_report", "ultrasound", "biopsy_report", "pathology_report", "discharge_summary", "prescription_no", "pharmacy_bill", "hospital_bill", "surgeon_name", "anaesthesia", "anesthesia", "ventilator", "icu_bed", "ward_no", "bed_no", "ambulance_no", "organ_type", "plasma_donor", "platelet_donor", "bone_marrow", "stem_cell", "ivf_cycle", "delivery_date", "due_date", "menstrual_cycle", "ovulation", "menopause", "pap_smear", "endoscopy", "radiation", "immunotherapy", "vaccine_batch", "booster_dose", "covid_status", "dengue", "malaria", "typhoid", "jaundice", "pneumonia", "migraine", "vertigo", "tinnitus", "cataract", "glaucoma", "hearing_loss", "speech_therapy", "physiotherapy", "occupational_therapy", "psychotherapy", "counselling", "counseling", "rehab_center", "deaddiction", "suicide_risk", "self_harm", "eating_disorder", "sleep_apnea", "insomnia", "narcolepsy", "fibromyalgia", "arthritis", "osteoporosis", "gout", "hernia", "gallstone", "appendicitis", "pancreatitis", "cirrhosis", "fatty_liver", "crohn", "piles", "fissure", "fistula", "kidney_stone", "gall_bladder", "pituitary", "adrenal", "cortisol", "testosterone", "estrogen", "progesterone", "prolactin", "sperm_count", "semen_analysis", "infertility", "miscarriage", "stillbirth", "neonatal", "infant_weight", "birth_weight", "vaccination_due", "growth_chart", "developmental_delay", "speech_delay", "learning_disability", "dyslexia", "dyscalculia", "cerebral_palsy", "down_syndrome", "muscular_dystrophy", "multiple_sclerosis", "motor_neuron", "huntington", "cystic_fibrosis", "sickle_cell", "thalassemia", "haemophilia", "hemophilia", "payslip", "gratuity_amount", "pension_amount", "annuity_amount", "mutual_fund", "folio_number", "demat_account", "trading_account", "brokerage_id", "btc_address", "eth_address", "sol_address", "usdt_address", "two_factor", "dna_profile", "blood_sample", "tissue_sample", "lab_id", "sample_id", "specimen_id", "accession_number", "pathology_id", "radiology_id", "dicom_uid", "study_uid"]
     for query in queries:
         preview = _preview(
             {"note": f"https://{E}/x?{query}={S}&y=1"})
@@ -396,7 +356,7 @@ def test_tracker_hosts_blocked():
               + "if (isTrackerHost('canva.com')) "
               + "process.exit(6);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

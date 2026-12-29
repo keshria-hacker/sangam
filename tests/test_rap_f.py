@@ -101,9 +101,9 @@ def test_workflow_node_words_keep_aa():
         opacity = (float(opacity_match.group(1))
                    if opacity_match else 1.0)
         for text, card, page in cases:
-            blend = lambda fg, bg: tuple(  # noqa: E731
+            blend = lambda fg, bg, opacity=opacity: tuple(  # noqa: E731
                 opacity * a + (1 - opacity) * b
-                for a, b in zip(fg, bg))
+                for a, b in zip(fg, bg, strict=True))
             assert _ratio(blend(_hex(text), _hex(page)),
                           blend(_hex(card), _hex(page))) >= 4.5, \
                 (state, text, opacity)

@@ -266,10 +266,8 @@ def test_labels_and_refusal_apps_fresh():
 
 def test_mcp_paired_pat_secret_auto_fresh():
     import pytest
-
     from backend.account_security import pat_allows
-    from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd)
+    from backend.auto_routing import _needs_from_request, candidate_cost_usd
     from backend.effect_kernel import paired_device_refusal
     from backend.mcp.client import MCPClient, MCPToolResult
     from backend.permission_policy import is_secret_file_path
@@ -486,7 +484,7 @@ def test_approval_preview_fill_tracker_ssrf_fresh():
               + " process.exit(1); }\n"
               + "if (!isPublicIp('8.8.8.8')) process.exit(2);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
     match = re.search(
         r"const TRACKER_HOST_SUFFIXES.*?^}", src, re.S | re.M)
@@ -509,7 +507,7 @@ def test_approval_preview_fill_tracker_ssrf_fresh():
               + "if (isTrackerHost('vwo.com.evil.example'))"
               + " process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

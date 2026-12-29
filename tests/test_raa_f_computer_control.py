@@ -141,7 +141,10 @@ def _api_client(tmp_path, monkeypatch, backend=None):
     from backend import computer_control as cc
     from backend.config import settings
     from backend.database import (
-        Base, _register_models, get_engine, reset_engine_for_testing,
+        Base,
+        _register_models,
+        get_engine,
+        reset_engine_for_testing,
     )
     from backend.main import create_app
     from fastapi.testclient import TestClient
@@ -307,10 +310,9 @@ def test_per_action_approval_bound_exact_and_single_use(
 
     # Find owner id via status-independent path: register second call
     # returns same user through login; read id from DB helper.
-    from sqlalchemy import select
-
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from sqlalchemy import select
 
     async def uid():
         async with AsyncSessionLocal() as db:
@@ -362,14 +364,14 @@ def test_session_scope_expires_and_floor_still_asks(
     headers = _auth(client)
     _enable(client, headers, "per_session")
 
-    from sqlalchemy import select
-
     from backend.auth import tool_auth_kind, tool_owner_id
     from backend.database import AsyncSessionLocal
     from backend.models import User
     from backend.tools.computer_tools import (
-        computer_click_tool, computer_type_tool,
+        computer_click_tool,
+        computer_type_tool,
     )
+    from sqlalchemy import select
 
     async def uid():
         async with AsyncSessionLocal() as db:
@@ -422,12 +424,11 @@ def test_step_cap_asks_to_keep_going(tmp_path, monkeypatch):
     client.post("/api/computer-control/session", headers=headers,
                 json={"minutes": 15})
 
-    from sqlalchemy import select
-
     from backend.auth import tool_auth_kind, tool_owner_id
     from backend.database import AsyncSessionLocal
     from backend.models import User
     from backend.tools.computer_tools import computer_click_tool
+    from sqlalchemy import select
 
     async def uid():
         async with AsyncSessionLocal() as db:
@@ -452,12 +453,11 @@ def test_paired_and_pat_tool_context_refused(tmp_path, monkeypatch):
     client.post("/api/computer-control/session", headers=headers,
                 json={"minutes": 15})
 
-    from sqlalchemy import select
-
     from backend.auth import tool_auth_kind, tool_owner_id
     from backend.database import AsyncSessionLocal
     from backend.models import User
     from backend.tools.computer_tools import computer_click_tool
+    from sqlalchemy import select
 
     async def uid():
         async with AsyncSessionLocal() as db:
@@ -483,13 +483,12 @@ def test_stop_cancels_pending_and_queued(tmp_path, monkeypatch):
     client.post("/api/computer-control/session", headers=headers,
                 json={"minutes": 15})
 
-    from sqlalchemy import select
-
     from backend import computer_control as cc
     from backend.auth import tool_auth_kind, tool_owner_id
     from backend.database import AsyncSessionLocal
     from backend.models import User
     from backend.tools.computer_tools import computer_click_tool
+    from sqlalchemy import select
 
     async def uid():
         async with AsyncSessionLocal() as db:
@@ -541,11 +540,10 @@ def test_esc_twice_and_mouse_grab_end_session(tmp_path, monkeypatch):
     client.post("/api/computer-control/session", headers=headers,
                 json={"minutes": 15})
 
-    from sqlalchemy import select
-
     from backend import computer_control as cc
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from sqlalchemy import select
 
     async def uid():
         async with AsyncSessionLocal() as db:
@@ -629,14 +627,14 @@ def test_screen_text_first_and_screenshot_privacy(
     client.post("/api/computer-control/session", headers=headers,
                 json={"minutes": 15})
 
-    from sqlalchemy import select
-
     from backend.auth import tool_auth_kind, tool_owner_id
     from backend.database import AsyncSessionLocal
     from backend.models import User
     from backend.tools.computer_tools import (
-        computer_screen_tool, computer_screenshot_tool,
+        computer_screen_tool,
+        computer_screenshot_tool,
     )
+    from sqlalchemy import select
 
     async def uid():
         async with AsyncSessionLocal() as db:
@@ -717,12 +715,11 @@ def test_judge_session_expiry_and_spelling_and_isolation(
 
     # A second account cannot see or approve the first's pending.
     _enable(client, headers, "per_action")
-    from sqlalchemy import select
-
     from backend.auth import tool_auth_kind, tool_owner_id
     from backend.database import AsyncSessionLocal
     from backend.models import User
     from backend.tools.computer_tools import computer_click_tool
+    from sqlalchemy import select
 
     async def uid(username):
         async with AsyncSessionLocal() as db:

@@ -390,7 +390,7 @@ _LABELLED_SECRET_RE = re.compile(
     # RAT judge: "ifsc account <number>" (space separator,
     # like aadhaar/pan labels) ate only "account" and left
     # the number whole; other labels keep colon/is shape.
-    r"(\s*[:=]\s*|\s+is\s+|(?<=account)\s+(?!guide\b(?=\s|$)))"
+    r"(\s*[:=]\s*|\s+is\s+|(?<=account)\s+(?!(?:guide|offers)(?=\s|$)))"
     r"(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?"
     r"[^\s\"'<>]+",
     re.IGNORECASE)

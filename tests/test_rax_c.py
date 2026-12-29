@@ -124,34 +124,7 @@ def test_recipient_hosts_and_subdomain_spellings():
 
 
 def test_query_values_redacted():
-    queries = (
-        "licence_no license_no rc_number android_id "
-        "advertising_id gaid idfa dna_sample genome "
-        "genetic_data hiv_status cancer_stage tumor tumour "
-        "depression anxiety schizophrenia bipolar ptsd ocd "
-        "adhd autism dementia alzheimer parkinson stroke "
-        "heart_attack kidney_failure liver_disease thyroid "
-        "insulin dosage medication_list drug_allergy "
-        "food_allergy opioid cannabis alcohol_use "
-        "smoking_status tobacco nicotine vaping "
-        "gambling_debt loan_default credit_default "
-        "eviction_notice criminal_record felony misdemeanor "
-        "inmate_number prison_id court_case fir_number "
-        "arrest_date bail_amount fine_amount tax_notice "
-        "gst_notice income_tax khata_number survey_number "
-        "plot_number flat_no door_no postal_address "
-        "native_address ancestral_address burial_plot "
-        "grave_number death_cause postmortem autopsy_report "
-        "organ_donation sperm_donor egg_donor surrogate_name "
-        "adopted_child foster_child orphanage custody_order "
-        "visitation_rights child_support spousal_support "
-        "divorce_decree dowry_amount stridhan will_document "
-        "testament executor_name guardian_name ward_name "
-        "minor_name juvenile_record roll_number exam_score "
-        "cgpa scholarship_amount hostel_room sick_leave "
-        "maternity_leave paternity_leave disciplinary_action "
-        "warning_letter termination_reason resignation_reason "
-        "notice_period appraisal_rating pip_status").split()
+    queries = ["licence_no", "license_no", "rc_number", "android_id", "advertising_id", "gaid", "idfa", "dna_sample", "genome", "genetic_data", "hiv_status", "cancer_stage", "tumor", "tumour", "depression", "anxiety", "schizophrenia", "bipolar", "ptsd", "ocd", "adhd", "autism", "dementia", "alzheimer", "parkinson", "stroke", "heart_attack", "kidney_failure", "liver_disease", "thyroid", "insulin", "dosage", "medication_list", "drug_allergy", "food_allergy", "opioid", "cannabis", "alcohol_use", "smoking_status", "tobacco", "nicotine", "vaping", "gambling_debt", "loan_default", "credit_default", "eviction_notice", "criminal_record", "felony", "misdemeanor", "inmate_number", "prison_id", "court_case", "fir_number", "arrest_date", "bail_amount", "fine_amount", "tax_notice", "gst_notice", "income_tax", "khata_number", "survey_number", "plot_number", "flat_no", "door_no", "postal_address", "native_address", "ancestral_address", "burial_plot", "grave_number", "death_cause", "postmortem", "autopsy_report", "organ_donation", "sperm_donor", "egg_donor", "surrogate_name", "adopted_child", "foster_child", "orphanage", "custody_order", "visitation_rights", "child_support", "spousal_support", "divorce_decree", "dowry_amount", "stridhan", "will_document", "testament", "executor_name", "guardian_name", "ward_name", "minor_name", "juvenile_record", "roll_number", "exam_score", "cgpa", "scholarship_amount", "hostel_room", "sick_leave", "maternity_leave", "paternity_leave", "disciplinary_action", "warning_letter", "termination_reason", "resignation_reason", "notice_period", "appraisal_rating", "pip_status"]
     for query in queries:
         preview = _preview(
             {"note": f"https://{E}/x?{query}={S}&y=1"})
@@ -324,7 +297,7 @@ def test_tracker_hosts_blocked():
               + "if (isTrackerHost('cdn.futurecdn.net')) "
               + "process.exit(4);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

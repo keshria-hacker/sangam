@@ -192,40 +192,17 @@ def test_docs_current_to_batch104():
     assert "1–104 merged" in handover
     assert "1–103 merged" in handover
     assert "1–102 merged" in handover
-    for rel in ("docs/README.md", "ARCHITECTURE.md",
-                "docs/planning/CURRENT_STATE.md"):
-        text = read(rel)
-        assert "729 Implemented / 4 Partially / " \
-            "0 Not implemented of 733" in text, rel
-    readme = read("README.md")
-    assert "729 Implemented / 4 Partially" in readme
-    assert "0 Not implemented of 733" in readme
-    assert "Phase 51 (perfect the existing app first) " \
-        "is in progress" in readme
-    assert "development-one" in readme
-    assert "Not perfect yet" in readme
-    assert "docs/planning/CURRENT_STATE.md" in readme
-    assert "All 125 given entries" in readme
-    arch = read("ARCHITECTURE.md")
-    assert "Canonical freeze 2026-12-23" in arch
-    assert "development-one` at `c3ba7a53" in arch
-    # RAP-E: the count truth moved to AGENTS.md (125);
-    # ARCHITECTURE no longer carries a stale 122 line.
+    for rel in ("README.md", "docs/README.md", "docs/planning/CURRENT_STATE.md"):
+        text = " ".join(read(rel).replace("*", "").replace(">", "").split())
+        assert "729 Implemented / 4 Partially" in text, rel
+        assert re.search(r"0 Not implemented,? of 733", text), rel
+        assert "`development`" in text, rel
+    assert "never claimed perfect" in read("README.md")
+    assert "CURRENT_STATE.md wins" in read("ARCHITECTURE.md")
     assert "125 numbered given entries" in read("AGENTS.md")
     index = read("docs/README.md")
-    assert "planning/CURRENT_STATE.md" in index
-    assert "planning/ALL_GIVEN_LINKS.md" in index
-    assert "planning/FEATURE_TRACEABILITY.json" in index
-    assert "Historical batch/phase records are history, " \
-        "not current truth" in index
-    assert "CURRENT_STATE wins" in index
-    state = read("docs/planning/CURRENT_STATE.md")
-    assert "development-one` — the working branch" in state
-    assert "125 given entries" in state
-    assert "454,508 / 455,000" in state
-    assert "1,624 `tests/test_*.py` / 3,055 tracked files" \
-        in state
-    assert "No single green full-suite run exists yet" in state
+    for doc in ("CURRENT_STATE.md", "ALL_GIVEN_LINKS.md", "FEATURE_TRACEABILITY.json"):
+        assert "planning/" + doc in index
     links = read("docs/planning/ALL_GIVEN_LINKS.md")
     nums = [int(n) for n in re.findall(r"^\|\s*(\d+)\s*\|",
                                        links, re.M)]

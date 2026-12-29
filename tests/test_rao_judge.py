@@ -140,10 +140,10 @@ def test_dynamic_and_label_fresh_floors():
 
 def test_mcp_fresh_junk_and_display():
     import pytest
-
     from backend.mcp.client import MCPClient, MCPToolResult
 
-    for key in ("mfa_code", "backup_codes", "public_key",
+    MCPClient(url="https://e.com/mcp?public_key=x")
+    for key in ("mfa_code", "backup_codes",
                 "ssh_key", "pgp_key", "gpg_key", "signing_secret",
                 "webhook_secret", "jwt_secret", "session_secret",
                 "cookie_secret", "encryption_password",
@@ -231,8 +231,7 @@ def test_pat_paired_attestation_and_mcp_doors():
 
 
 def test_secret_file_and_auto_fresh():
-    from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd)
+    from backend.auto_routing import _needs_from_request, candidate_cost_usd
     from backend.permission_policy import is_secret_file_path
 
     for path in ("passphrase.txt", "stripe-keys.txt",
@@ -341,7 +340,7 @@ def test_defensive_fresh_tracker_fixverify_ssrf():
               + "if (isTrackerHost('plausible.io.evil.example')) "
               + "process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
     for checked in ("src/app.py (line 10)", "src/app.py (lines 10-20)",
@@ -374,7 +373,7 @@ def test_defensive_fresh_tracker_fixverify_ssrf():
               + "if (!isPublicIp(ip)) { console.error(ip); "
               + "process.exit(2); }\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

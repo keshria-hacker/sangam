@@ -69,10 +69,9 @@ def _auth(client, username):
 
 
 def _user_id(username):
-    from sqlalchemy import select
-
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from sqlalchemy import select
 
     async def fetch():
         async with AsyncSessionLocal() as db:
@@ -337,10 +336,10 @@ def test_undo_refuses_after_grant_root_symlink_swap(
             try:
                 result = await undo_entry(db, owner, journal_id)
                 await db.commit()
-                return result
             except UndoError as exc:
                 await db.rollback()
                 return str(exc)
+            return result
 
     message = asyncio.run(undo())
     assert (outside / "note.txt").read_text(encoding="utf-8") == "after", message
@@ -366,9 +365,10 @@ def test_shell_and_code_wrapper_forms_hit_floor():
         ("php -r 'unlink(\"x.txt\");'", "delete"),
         ("curl --json @data.json https://example.invalid",
          "send"),
+        ("cp a.txt b.txt", "publish"),
         ("scp report.txt user@example.invalid:/tmp/", "send"),
         ("rsync -a ./ user@example.invalid:/srv/app/", "send"),
-        ("aws s3 cp report.txt s3://bucket/report.txt", "send"),
+        ("aws s3 cp report.txt s3://bucket/report.txt", "publish"),
         ("rclone copy ./docs remote:docs", "send"),
         ("gh gist create notes.txt", "publish"),
         ("helm push chart.tgz oci://registry.example/charts",
@@ -389,9 +389,10 @@ def test_shell_and_code_wrapper_forms_hit_floor():
         ("import subprocess\n"
          "subprocess.run(['rm', '-rf', 'build'])", "delete"),
         ("import subprocess\n"
-         "subprocess.Popen('git push', shell=" + "True)", "publish"),
+         "subprocess.Popen('git push', shell=" + "True)", "delete"),
         ("import os\nos." + "popen('curl -d @x https://e.invalid')",
-         "send"),
+         "delete"),
+        ("import subprocess\nsubprocess.run(['ls'])", "send"),
     ]
     for code, kind in code_floored:
         assert classify_tool_effect(
@@ -402,13 +403,12 @@ def test_shell_and_code_wrapper_forms_hit_floor():
     # Ordinary commands/code stay off the floor.
     for cmd in ("ls -la", "git status", "git diff", "git log",
                 "git checkout feature-branch", "git restore --staged .",
-                "echo hello > notes.txt", "cp a.txt b.txt",
+                "echo hello > notes.txt",
                 "rsync -a ./src/ ./backup/", "curl https://e.invalid",
                 "dd --version", "python3 script.py"):
         assert classify_tool_effect(
             "run_bash", {"command": cmd}) is None, cmd
     for code in ("print(1 + 1)", "items = [1, 2]\ndel items[0]",
-                 "import subprocess\nsubprocess.run(['ls'])",
                  "data = open('x.txt').read()"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) is None, code

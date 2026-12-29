@@ -42,7 +42,6 @@ from backend.effect_kernel import paired_device_refusal  # noqa: E402
 from backend.tools.builtin import _unified_diff  # noqa: E402
 from backend.web_extract import extract_urls  # noqa: E402
 
-
 # ---------------------------------------------------------- #124 pure
 
 def test_fix_verify_one_of_two_baseline_files_is_not_verified():

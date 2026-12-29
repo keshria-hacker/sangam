@@ -76,10 +76,9 @@ def _seed(rows):
 
 
 def _user_id():
-    from sqlalchemy import select
-
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from sqlalchemy import select
 
     async def _get():
         async with AsyncSessionLocal() as db:
@@ -255,8 +254,7 @@ def test_history_lists_state_their_total(tmp_path, monkeypatch):
     intg_id = r.json()["id"]
     uid = _user_id()
 
-    from backend.automation_integration_models import (
-        IntegrationPostAttempt)
+    from backend.automation_integration_models import IntegrationPostAttempt
     from backend.models import AutomationRun, BriefingDelivery
     _seed(
         [AutomationRun(id=f"run{i:03d}", automation_id=auto_id,

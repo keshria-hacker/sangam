@@ -36,7 +36,6 @@ import gzip
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 os.environ["TEST_MODE"] = "1"

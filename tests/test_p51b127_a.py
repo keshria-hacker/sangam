@@ -19,12 +19,13 @@ Authored plain sentences must be preserved exactly.
 """
 from __future__ import annotations
 
-from tests.route_request import empty_request
 import asyncio
 import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
+from tests.route_request import empty_request
 
 os.environ["TEST_MODE"] = "1"
 _ROOT = Path(__file__).resolve().parents[1]

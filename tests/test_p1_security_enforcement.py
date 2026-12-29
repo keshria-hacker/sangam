@@ -130,7 +130,14 @@ def test_no_email_send_or_payment_integration():
                # Shell-guardrail detection patterns (above).
                "mainfiles/backend/run_guardrails.py: smtplib",
                "mainfiles/backend/run_guardrails.py: sendmail",
-               "mainfiles/backend/run_guardrails.py: paypal"}
+               "mainfiles/backend/run_guardrails.py: paypal",
+               # Effect classification and protected-window blocklists.
+               "mainfiles/backend/computer_control.py: paypal",
+               "mainfiles/backend/permission_policy.py: paypal",
+               "mainfiles/backend/effect_kernel.py: paypal",
+               "mainfiles/backend/effect_kernel.py: send_email",
+               "mainfiles/backend/effect_kernel.py: sendmail",
+               "mainfiles/backend/effect_kernel.py: smtplib"}
     suspicious = []
     texts = {}
     for path in backend.rglob("*.py"):

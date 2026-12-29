@@ -160,11 +160,10 @@ def test_scheduler_heals_stranded_enabled_trigger_only(
     assert off.status_code == 201, off.text
 
     async def _strand_and_tick():
-        from sqlalchemy import select, update
-
         from backend.database import AsyncSessionLocal
         from backend.run_guardrail_models import RunTrigger
         from backend.run_guardrails import fire_due_triggers
+        from sqlalchemy import select, update
 
         factory = AsyncSessionLocal
         async with factory() as db:

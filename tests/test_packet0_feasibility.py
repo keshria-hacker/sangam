@@ -55,7 +55,7 @@ def test_requirement_counts_script_verified():
     assert len(re.findall(r"^\| ([A-J]\d+) \|", reqb, re.M)) == 59
     given = (ROOT / "docs/planning/ALL_GIVEN_LINKS.md") \
         .read_text(encoding="utf-8")
-    assert len(re.findall(r"^\| (\d+) \|", given, re.M)) == 122
+    assert len(re.findall(r"^\| (\d+) \|", given, re.M)) == 125
     recount = _doc()["meta"]["recount_verification"]
     assert sum(recount["entries_122"].values()) == 122
     assert recount["unique_projects"] == 117

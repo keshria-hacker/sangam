@@ -9,9 +9,9 @@
   "Flagged cloning/FaceSwap/analytics/OS-tweaking/computer-control parked; live conference future-only; Hindi floor only, all-Indian-languages held."
  ],
  "summary": {
-  "total_rows": 1132,
+  "total_rows": 1135,
   "by_layer": {
-   "GIVEN": 122,
+   "GIVEN": 125,
    "PROG": 37,
    "REQ": 240,
    "SG": 733
@@ -19,6 +19,7 @@
   "by_current_state": {
    "Implemented": 729,
    "Partially implemented": 4,
+   "adapted-recorded": 3,
    "done-freeze-commit": 1,
    "flagged-parked": 4,
    "flagged-recount-2026-12-23": 7,
@@ -57,10 +58,11 @@
    "partial-live-leg-owed": 3,
    "proven-in-tree": 728,
    "proven-in-tree-unverified-companion": 3,
+   "recorded-adapted-dated": 3,
    "unverified-extraction-owed": 6
   },
   "by_licence_route": {
-   "adapt-and-credit-verify-first": 86,
+   "adapt-and-credit-verify-first": 89,
    "mechanism-only-copyleft": 21,
    "mechanism-only-no-weights-noncommercial": 2,
    "mechanism-only-until-licence-verified": 242,
@@ -71,23 +73,23 @@
   "by_testability_verdict": {
    "needs-clarification": 48,
    "testable": 7,
-   "testable-with-sharpening": 1077
+   "testable-with-sharpening": 1080
   },
   "testability_flags": {
    "acceptance-repeats-title": 973,
    "compound-scope": 524,
    "conditional-scope": 11,
-   "no-measurable-threshold": 1082,
+   "no-measurable-threshold": 1084,
    "vague-term": 44,
-   "very-short": 347
+   "very-short": 350
   },
   "acceptance_test_types": {
-   "black-box": 1100,
+   "black-box": 1103,
    "live-leg": 4,
    "owner-proof": 3,
    "unit": 63,
-   "usability": 277,
-   "white-box": 650
+   "usability": 280,
+   "white-box": 652
   },
   "sg_status": {
    "Implemented": 729,
@@ -100,8 +102,8 @@
    "SG-0676"
   ],
   "sg_rows_with_stale_evidence_pointers": 13,
-  "given_url_rows": 116,
-  "given_unique_urls": 115,
+  "given_url_rows": 119,
+  "given_unique_urls": 118,
   "given_name_only": 6,
   "given_recount_by_status": {
    "flagged": 7,
@@ -29257,6 +29259,100 @@
    "testability": {
     "verdict": "testable",
     "flags": []
+   }
+  },
+  {
+   "id": "GIVEN-123",
+   "layer": "GIVEN",
+   "title": "100x-engineer-skill",
+   "priority": "P1",
+   "source": {
+    "kind": "owner-given-entry",
+    "pointer": "docs/planning/ALL_GIVEN_LINKS.md #123",
+    "url": "https://github.com/DeadInternetStudios/100x-engineer-skill"
+   },
+   "current_state": "adapted-recorded",
+   "feasibility": "recorded-adapted-dated",
+   "licence_route": "adapt-and-credit-verify-first",
+   "acceptance": {
+    "statement": "Same-rubric recount verdict recorded for this entry, with mechanism adapted + credited or explicitly parked/not-required; no upstream branding in Sangam.",
+    "test_types": [
+     "black-box",
+     "usability"
+    ],
+    "evidence_pointer": "Owner order 2026-12-27: Muse itself must use this and every given skill as its own builder toolkit, not only put them inside Sangam. Verified read-only (public, MIT, Copyright (c) 2026 Dead Internet Studios, commit `34b7ad35d6720ff07f96c878fab83cf2f52150c2`; its NOTICE credits pstack, MIT, Lauren Tan). Mechanism adapted in Muse's own words into Muse's builder skill `verified_engineering_receipts` (testable brief + invariants, reproduce-first, checks that can fail, independent judge lane, evidence ledger/receipt with unchecked list); credit A137 + notices §5. No code, installer or scripts taken"
+   },
+   "evidence_pointer": "Owner order 2026-12-27: Muse itself must use this and every given skill as its own builder toolkit, not only put them inside Sangam. Verified read-only (public, MIT, Copyright (c) 2026 Dead Internet Studios, commit `34b7ad35d6720ff07f96c878fab83cf2f52150c2`; its NOTICE credits pstack, MIT, Lauren Tan). Mechanism adapted in Muse's own words into Muse's builder skill `verified_engineering_receipts` (testable brief + invariants, reproduce-first, checks that can fail, independent judge lane, evidence ledger/receipt with unchecked list); credit A137 + notices §5. No code, installer or scripts taken",
+   "notes": "Dated recorded status only; no same-rubric recount verdict for this entry. Do not quote coverage from this row.",
+   "testability": {
+    "verdict": "testable-with-sharpening",
+    "flags": [
+     "very-short"
+    ]
+   }
+  },
+  {
+   "id": "GIVEN-124",
+   "layer": "GIVEN",
+   "title": "Decepticon",
+   "priority": "P1",
+   "source": {
+    "kind": "owner-given-entry",
+    "pointer": "docs/planning/ALL_GIVEN_LINKS.md #124",
+    "url": "https://github.com/BitterSecurity/Decepticon"
+   },
+   "current_state": "adapted-recorded",
+   "feasibility": "recorded-adapted-dated",
+   "licence_route": "adapt-and-credit-verify-first",
+   "acceptance": {
+    "statement": "Same-rubric recount verdict recorded for this entry, with mechanism adapted + credited or explicitly parked/not-required; no upstream branding in Sangam.",
+    "test_types": [
+     "black-box",
+     "usability",
+     "white-box"
+    ],
+    "evidence_pointer": "Autonomous red-team agent (parent-verified 2026-12-27: Apache-2.0; operator-approved target/rules of engagement, plan mode, blue-team investigation, MCP/skill, benchmark). **Defensive-only adaptation (RAA-G, credit A139 + notices §5):** engagement discipline for Sangam's own security self-test — RoE confirmation (own/authorised only, no third party, defensive only) + plan shown and approved (hash-bound, born unapproved) before any probe stage, owner-session only (paired phone/API key cannot authorise), blue-team fix-verify record. Sangam checks only code the owner pastes in; **no exploit/C2/la"
+   },
+   "evidence_pointer": "Autonomous red-team agent (parent-verified 2026-12-27: Apache-2.0; operator-approved target/rules of engagement, plan mode, blue-team investigation, MCP/skill, benchmark). **Defensive-only adaptation (RAA-G, credit A139 + notices §5):** engagement discipline for Sangam's own security self-test — RoE confirmation (own/authorised only, no third party, defensive only) + plan shown and approved (hash-bound, born unapproved) before any probe stage, owner-session only (paired phone/API key cannot authorise), blue-team fix-verify record. Sangam checks only code the owner pastes in; **no exploit/C2/la",
+   "notes": "Dated recorded status only; no same-rubric recount verdict for this entry. Do not quote coverage from this row.",
+   "testability": {
+    "verdict": "testable-with-sharpening",
+    "flags": [
+     "no-measurable-threshold",
+     "very-short"
+    ]
+   }
+  },
+  {
+   "id": "GIVEN-125",
+   "layer": "GIVEN",
+   "title": "Obscura",
+   "priority": "P1",
+   "source": {
+    "kind": "owner-given-entry",
+    "pointer": "docs/planning/ALL_GIVEN_LINKS.md #125",
+    "url": "https://github.com/h4ckf0r0day/obscura"
+   },
+   "current_state": "adapted-recorded",
+   "feasibility": "recorded-adapted-dated",
+   "licence_route": "adapt-and-credit-verify-first",
+   "acceptance": {
+    "statement": "Same-rubric recount verdict recorded for this entry, with mechanism adapted + credited or explicitly parked/not-required; no upstream branding in Sangam.",
+    "test_types": [
+     "black-box",
+     "usability",
+     "white-box"
+    ],
+    "evidence_pointer": "Headless Rust browser for agents/scraping (parent-verified 2026-12-27: Apache-2.0; CDP Playwright/Puppeteer, MCP, screenshot/PDF, parallel fetch, SSRF private-IP block, tracker blocking, stealth). **Legitimate mechanisms only (RAB-F, credit A140 + notices §5):** bounded parallel text-first batch reads (≤8 pages, ≤4 in flight, one per host spaced by robots Crawl-delay, duplicates once, per-page honest errors), Retry-After surfaced, tracker/analytics subresource blocking in Sangam's browser driver (main-frame never blocked, counted), page PDF action beside screenshot, MCP exposure through the ex"
+   },
+   "evidence_pointer": "Headless Rust browser for agents/scraping (parent-verified 2026-12-27: Apache-2.0; CDP Playwright/Puppeteer, MCP, screenshot/PDF, parallel fetch, SSRF private-IP block, tracker blocking, stealth). **Legitimate mechanisms only (RAB-F, credit A140 + notices §5):** bounded parallel text-first batch reads (≤8 pages, ≤4 in flight, one per host spaced by robots Crawl-delay, duplicates once, per-page honest errors), Retry-After surfaced, tracker/analytics subresource blocking in Sangam's browser driver (main-frame never blocked, counted), page PDF action beside screenshot, MCP exposure through the ex",
+   "notes": "Dated recorded status only; no same-rubric recount verdict for this entry. Do not quote coverage from this row.",
+   "testability": {
+    "verdict": "testable-with-sharpening",
+    "flags": [
+     "no-measurable-threshold",
+     "very-short"
+    ]
    }
   },
   {

@@ -120,9 +120,11 @@ def test_username_sentence_dot_paste(tmp_path, monkeypatch):
 
 def test_grouped_one_time_and_pair_codes():
     from backend.account_security import (
-        clean_pasted_code, looks_like_recovery_code,
-        normalize_recovery_code)
-    from backend.lan_pairing import Pairing, find_pairing_by_code, PAIRINGS
+        clean_pasted_code,
+        looks_like_recovery_code,
+        normalize_recovery_code,
+    )
+    from backend.lan_pairing import PAIRINGS, Pairing, find_pairing_by_code
 
     for typed in ("123456", "123 456", "123-456", "123.456"):
         assert clean_pasted_code(typed) == "123456", typed

@@ -152,7 +152,7 @@ def test_tracker_hosts_blocked():
               + "if (isTrackerHost('nr-data.net.evil.example')) "
               + "process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

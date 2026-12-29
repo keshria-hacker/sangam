@@ -90,15 +90,16 @@ def test_local_engine_base_normalises_and_blank_is_none(monkeypatch):
 
 def test_ollama_reachable_normalises_and_never_raises(monkeypatch):
     from backend.providers import model_discovery as md
+    from backend.providers import ollama
 
     seen = {}
-    monkeypatch.setattr(md, "async_client", _client_factory(seen))
+    monkeypatch.setattr(ollama, "async_client", _client_factory(seen))
     assert asyncio.run(md._ollama_reachable(" http://localhost:11434// ")) is True
     assert seen["url"] == "http://localhost:11434/api/tags"
 
     # Malformed bases are unreachable data, not an exception:
     # httpx.InvalidURL is not an HTTPError subclass.
-    monkeypatch.setattr(md, "async_client",
+    monkeypatch.setattr(ollama, "async_client",
                         _client_factory(seen))  # would succeed if called
     import httpx
 
@@ -112,7 +113,7 @@ def test_ollama_reachable_normalises_and_never_raises(monkeypatch):
         async def get(self, url, **kw):
             raise httpx.InvalidURL("bad")
 
-    monkeypatch.setattr(md, "async_client", lambda *a, **kw: _BadClient())
+    monkeypatch.setattr(ollama, "async_client", lambda *a, **kw: _BadClient())
     assert asyncio.run(md._ollama_reachable("localhost:11434")) is False
 
 

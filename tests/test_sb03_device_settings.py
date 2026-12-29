@@ -77,6 +77,7 @@ REFUSED = [
     ("GET", "/api/workflows/x/bundle"),
     ("GET", "/api/memory/export"),
     # The /api/v1 mirror must not widen scope.
+    ("GET", "/api/security/api-tokens"),
     ("POST", "/api/v1/security/api-tokens"),
     ("PUT", "/api/v1/workflows/x"),
     ("GET", "/api/v1/user/data-export"),
@@ -96,7 +97,6 @@ ALLOWED = [
     ("GET", "/api/budgets"),
     ("POST", "/api/budgets/preflight"),
     ("GET", "/api/settings/providers"),
-    ("GET", "/api/security/api-tokens"),
     ("GET", "/api/code-agent/git/status"),
     ("POST", "/api/artifacts"),
     ("GET", "/api/chats/x/export"),

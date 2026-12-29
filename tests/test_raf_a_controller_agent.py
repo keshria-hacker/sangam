@@ -110,7 +110,6 @@ def test_browser_consequential_verb_family():
 
 def test_browser_validate_bounds_action_shapes():
     import pytest
-
     from backend.browser_agent import BrowserActionError, validate_actions
 
     bad = [

@@ -33,8 +33,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 def _api_client(tmp_path, monkeypatch, db_name="rjf.db"):
     from backend.config import settings
-    from backend.database import (Base, _register_models, get_engine,
-                                  reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
@@ -233,7 +232,7 @@ def test_memory_search_words_and_phrase(monkeypatch):
                     "metadatas": [{} for _ in ids]}
 
     monkeypatch.setattr(store, "_get_collection",
-                        lambda: FakeCollection())
+                        FakeCollection)
     found = asyncio.run(store.list_memories(
         user_id="u1", limit=20, text_query="cat budget"))
     assert [r.id for r in found] == ["m1"]

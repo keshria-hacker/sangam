@@ -289,7 +289,6 @@ def test_browser_computer_fresh_labels_review():
 
 def test_mcp_fresh_junk_refused():
     import pytest
-
     from backend.mcp.client import MCPClient
 
     for kwargs in (
@@ -454,8 +453,11 @@ def test_secret_file_fresh_spellings():
 
 def test_auto_local_spellings_and_needs():
     from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd, is_auto_model,
-        rank_auto_candidates)
+        _needs_from_request,
+        candidate_cost_usd,
+        is_auto_model,
+        rank_auto_candidates,
+    )
 
     for provider in ("textgen", "tabby", "exllama",
                      "ctransformers", "comfyui", "automatic1111",

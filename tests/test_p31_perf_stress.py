@@ -162,7 +162,7 @@ def test_no_route_shadowed_in_any_lazy_order():
         if source_router is router:
             assert {name: len(by_module[name])
                     for name in NEW_MODULES} == {
-                "distribution_routes": 22, "polish_routes": 20,
+                "distribution_routes": 24, "polish_routes": 20,
                 "deferred_routes": 16, "run_guardrails_routes": 15,
                 "workflows_routes": 40}
         for order in (dependency_order(lazy_names),

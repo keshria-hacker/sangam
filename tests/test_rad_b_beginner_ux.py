@@ -81,8 +81,10 @@ def test_settings_password_show_hide_and_rules_up_front():
     # All four boxes (current/new/again/delete) get the toggle,
     # reusing the sign-in classes so first load does not grow.
     assert "container.querySelectorAll('input[type=\"password\"]')" in PREFS
-    assert "'auth-pw-wrap'" in PREFS and "'auth-pw-toggle'" in PREFS
-    assert "'Show password'" in PREFS and "'Hide password'" in PREFS
-    assert "aria-pressed" in PREFS
+    assert "addPasswordShowHide(input)" in PREFS
+    helper = (_JS / "shared/password_toggle.js").read_text(encoding="utf-8")
+    assert "'auth-pw-wrap'" in helper and "'auth-pw-toggle'" in helper
+    assert "Show ${noun}" in helper and "Hide" in helper
+    assert "aria-pressed" in helper
     # Rules stated before typing, not only in the error after.
     assert "10+ characters, with uppercase, lowercase, and a digit." in PREFS

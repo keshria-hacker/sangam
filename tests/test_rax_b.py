@@ -232,9 +232,8 @@ def test_one_time_and_pair_fresh_wraps_labels():
 
 
 def test_cleaning_before_caps():
-    from pydantic import ValidationError
-
     from backend.schemas import AuthCredentialsIn, ProviderKeyIn
+    from pydantic import ValidationError
 
     name = "b" * 64
     ok = AuthCredentialsIn(
@@ -268,9 +267,9 @@ def test_every_password_box_uses_shared_show_hide():
     offenders = []
     for path in sorted(_JS.rglob("*.js")):
         text = path.read_text(encoding="utf-8")
-        if 'type="password"' in text or "type: 'password'" in text:
-            if "addPasswordShowHide" not in text:
-                offenders.append(path.relative_to(_JS).as_posix())
+        if ('type="password"' in text or "type: 'password'" in text) \
+                and "addPasswordShowHide" not in text:
+            offenders.append(path.relative_to(_JS).as_posix())
     assert offenders == [], offenders
     assert "Caps Lock is on" in TOGGLE_JS
     # RAW-B caret + RAX-B direction/scroll/caps-note restore.
@@ -287,7 +286,7 @@ def test_every_password_box_uses_shared_show_hide():
 def _node(script: str) -> dict:
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout.strip().splitlines()[-1])
 

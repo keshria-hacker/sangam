@@ -26,6 +26,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
+from tests.route_request import empty_request
+
 os.environ["TEST_MODE"] = "1"
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -204,7 +206,7 @@ def test_concurrent_automation_run_now_same_key_runs_once(
             async with AsyncSessionLocal() as db:
                 me = await db.get(User, user_id)
                 return await run_automation_now(
-                    auto_id, RunNowIn(idempotency_key="race-1"),
+                    empty_request(), auto_id, RunNowIn(idempotency_key="race-1"),
                     db=db, user=me)
 
         return await asyncio.gather(*(_attempt() for _ in range(4)))

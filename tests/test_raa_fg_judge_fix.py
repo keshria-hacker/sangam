@@ -46,10 +46,9 @@ def _reset_tool_context():
 
 
 def _owner_id():
-    from sqlalchemy import select
-
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from sqlalchemy import select
 
     async def uid():
         async with AsyncSessionLocal() as db:
@@ -138,7 +137,9 @@ def test_run_agent_excludes_computer_tools_without_session(
     from backend.auth import tool_auth_kind
     from backend.config import settings
     from backend.database import (
-        Base, get_engine, reset_engine_for_testing,
+        Base,
+        get_engine,
+        reset_engine_for_testing,
     )
 
     monkeypatch.setattr(settings, "DATABASE_URL",
@@ -265,9 +266,12 @@ def test_unknown_window_fails_closed_all_actions(
             raise RuntimeError("no foreground")
 
     from backend.tools.computer_tools import (
-        computer_click_tool, computer_move_tool,
-        computer_open_app_tool, computer_screen_tool,
-        computer_scroll_tool, computer_type_tool,
+        computer_click_tool,
+        computer_move_tool,
+        computer_open_app_tool,
+        computer_screen_tool,
+        computer_scroll_tool,
+        computer_type_tool,
     )
 
     _client, fake, _h = _session_client(
@@ -391,7 +395,8 @@ def test_typed_preview_scrubbed_on_expire(tmp_path, monkeypatch):
 
 def test_reads_count_toward_cap(tmp_path, monkeypatch):
     from backend.tools.computer_tools import (
-        computer_click_tool, computer_screen_tool,
+        computer_click_tool,
+        computer_screen_tool,
     )
 
     _client, fake, _h = _session_client(
@@ -457,11 +462,10 @@ def test_restore_quarantine_drops_approved_engagement(tmp_path):
 # ------------------------------------------------------------------ G6
 
 def test_security_review_scan_poc_owner_session_only():
-    from fastapi import HTTPException
-
     from backend.account_security import pat_allows
     from backend.api_routes import security_review_routes as srr
     from backend.effect_kernel import paired_device_refusal
+    from fastapi import HTTPException
 
     for path in ("/security-review/scan",
                  "/security-review/poc-run"):

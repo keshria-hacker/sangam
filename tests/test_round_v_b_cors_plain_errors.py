@@ -62,9 +62,8 @@ def _frontend_read_headers() -> set[str]:
 
 
 def _expose_headers() -> set[str]:
-    from fastapi.middleware.cors import CORSMiddleware
-
     from backend.main import create_app
+    from fastapi.middleware.cors import CORSMiddleware
 
     app = create_app()
     for entry in app.user_middleware:
@@ -91,9 +90,8 @@ def test_no_sensitive_header_is_cors_exposed():
 
 
 def test_cross_origin_response_carries_the_expose_list():
-    from fastapi.testclient import TestClient
-
     from backend.main import create_app
+    from fastapi.testclient import TestClient
 
     client = TestClient(create_app(), raise_server_exceptions=False)
     # A DB-free route: without lifespan there are no tables, and
@@ -156,7 +154,7 @@ console.log('plain-ok');
     result = subprocess.run(
         ["node", "--input-type=module", "-e", script,
          http_js.as_uri()],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, check=False)
     assert result.returncode == 0, result.stderr
     assert "plain-ok" in result.stdout
 

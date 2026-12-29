@@ -274,7 +274,7 @@ def test_knowledge_wrong_shape_booleans_refuse_before_effect(
             assert r.status_code == 422, (payload, r.text)
 
         # extract save:"false" must not save (nor even fetch).
-        import backend.web_extract as web_extract
+        from backend import web_extract
 
         fetched = []
 

@@ -136,14 +136,11 @@ def test_media_job_survives_after_submit_and_is_owner_scoped(tmp_path, monkeypat
     assert all(j["id"] != job_id for j in reader.get("/api/media-jobs", headers=reader_headers).json()["jobs"])
     assert reader.post(f"/api/media-jobs/{job_id}/approve", json={}, headers=reader_headers).status_code == 404
 
-    # Batch boundary: the P1 resilience batch (SG-0429, 2026-12-05) added
-    # a media-job cancel endpoint, so "no cancel endpoint" no longer
-    # holds. DELETE is still 405 (route exists for other methods, none
-    # is delete); cancel on a finished job is 409, and cancel from
-    # another account is 404 (same owner gate as approve above).
-    assert client.delete(f"/api/media-jobs/{job_id}", headers=owner).status_code in (404, 405)
+    # Only the owner can remove a finished job from history.
+    assert reader.delete(f"/api/media-jobs/{job_id}", headers=reader_headers).status_code == 404
     assert client.post(f"/api/media-jobs/{job_id}/cancel", json={}, headers=owner).status_code == 409
     assert reader.post(f"/api/media-jobs/{job_id}/cancel", json={}, headers=reader_headers).status_code == 404
+    assert client.delete(f"/api/media-jobs/{job_id}", headers=owner).status_code == 200
 
 
 _WORKFLOW = {

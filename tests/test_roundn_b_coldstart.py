@@ -55,9 +55,8 @@ def _tables(db_path):
 
 def test_fresh_init_db_is_one_explicit_transaction(tmp_path, monkeypatch):
     """BEGIN precedes the first CREATE; schema + FTS land complete."""
-    from sqlalchemy import event
-
     from backend.database import get_engine, init_db
+    from sqlalchemy import event
 
     db_path = _fresh_db(tmp_path, monkeypatch)
     statements: list[str] = []
@@ -88,7 +87,6 @@ def test_fresh_init_db_is_one_explicit_transaction(tmp_path, monkeypatch):
 def test_init_db_failure_rolls_back_whole_schema(tmp_path, monkeypatch):
     """A failed fresh init leaves no half-created schema behind."""
     import pytest
-
     from backend import database
 
     db_path = _fresh_db(tmp_path, monkeypatch)

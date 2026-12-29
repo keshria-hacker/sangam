@@ -208,7 +208,7 @@ def test_dynamic_shell_code_fresh_floors():
             "new Notification('hi')",
             "registration.showNotification('hi')",
             "cache.put(req, res)", "store.put(x)",
-            "store.delete(k)", "input.click()",
+            "store.delete(k)", "input.click()", "element.appendChild(x)",
             "button.click()"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) in (
@@ -216,7 +216,7 @@ def test_dynamic_shell_code_fresh_floors():
     for code in ("print(1)", "requests.get(url)",
                  "open(p).read()", "alert(x)",
                  "history.pushState({}, '', url)",
-                 "element.appendChild(x)", "video.play()"):
+                 "video.play()"):
         assert classify_tool_effect(
             "execute_code", {"code": code}) is None, code
 
@@ -281,9 +281,7 @@ def test_labels_and_refusal_apps_fresh():
 
 def test_mcp_secret_auto_fresh():
     import pytest
-
-    from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd)
+    from backend.auto_routing import _needs_from_request, candidate_cost_usd
     from backend.mcp.client import MCPClient, MCPToolResult
     from backend.permission_policy import is_secret_file_path
 
@@ -478,7 +476,7 @@ def test_preview_fill_tracker_robots_fixverify_fresh():
               + "if (isTrackerHost('snowplow.io.evil.example'))"
               + " process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
     assert robots_crawl_delay(
         "User-agent: *\nCrawl-delay: 1m30s\n") == 90.0

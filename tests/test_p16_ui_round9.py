@@ -23,7 +23,7 @@ def _read(rel):
 
 def test_automation_cards_named_per_item_and_no_primary_wall():
     ui = _read("js/features/automations/ui.js")
-    for label in ("Run now: trigger ${escapeHtml(t.name)}",
+    for label in ("Run once now: trigger ${escapeHtml(t.name)}",
                   "Edit trigger ${escapeHtml(t.name)}",
                   "Run now: automation ${escapeHtml(a.name)}",
                   "Edit automation ${escapeHtml(a.name)}",

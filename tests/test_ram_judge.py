@@ -302,7 +302,7 @@ def test_settings_search_fresh_plain_words_beside_ram_f():
         "[q,searchSettings(q).slice(0,3).map(s=>s.label)]));")
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     for line in proc.stdout.splitlines():
         query, labels = json.loads(line)
@@ -341,7 +341,7 @@ def test_chat_toolbar_enabled_text_keeps_aa():
     for text, ground in (("#5C5344", "#F3EDE0"),
                          ("#B0A58F", "#1C1A17")):
         blend = tuple(opacity * a + (1 - opacity) * b
-                      for a, b in zip(_hex(text), _hex(ground)))
+                      for a, b in zip(_hex(text), _hex(ground), strict=True))
         assert _ratio(blend, _hex(ground)) >= 4.5, \
             (text, ground, opacity)
 
@@ -383,7 +383,7 @@ def test_colour_vision_reaches_flipped_code_block():
                 r' body\[data-code-theme="' + code_theme + r'"\]'
                 r' \.code-block\{([^}]*)\}', style)
             assert match, (mode, code_theme)
-            for name, colour in zip(names, grounds[ground]):
+            for name, colour in zip(names, grounds[ground], strict=True):
                 assert f"--{name}:{colour}!important" \
                     in match.group(1), (mode, code_theme, name)
 

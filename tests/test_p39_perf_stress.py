@@ -477,6 +477,7 @@ async def test_hunt_plan_and_team_proposal_exactly_once(
         async with _new_session() as db:
             return await execute_dry_run_plan(
                 "camp1", "plan1", DryRunExecuteIn(execute=True),
+                request=SimpleNamespace(state=SimpleNamespace(auth_kind="session")),
                 db=db, user=user)
 
     results = await asyncio.gather(

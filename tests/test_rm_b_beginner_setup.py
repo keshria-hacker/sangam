@@ -94,8 +94,7 @@ def test_automatic_choice_shows_human_model_names():
 
 def test_fresh_init_db_skips_checkfirst_pragmas(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (
-        get_engine, init_db, reset_engine_for_testing)
+    from backend.database import get_engine, init_db, reset_engine_for_testing
     from sqlalchemy import event
 
     monkeypatch.setattr(

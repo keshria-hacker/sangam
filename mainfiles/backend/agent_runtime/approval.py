@@ -1130,6 +1130,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         return None
 
     def _exact_address(value: str) -> bool:
+        # A bare alphanumeric token contains no URI or markup delimiters.
+        # Avoid feeding long identifiers through the address patterns.
+        if len(value) > 255 and value.isalpha():
+            return False
         # RAL-C: the whole value IS one address (no prose
         # around it), whatever key carries it — an exact
         # address under action/form_action/api_base/feed/
@@ -1485,6 +1489,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
             r"(:\d+(/\S*)?|/\S+|[?#]\S+)", text))
 
     def _html_destinations(value: str) -> list[str]:
+        # A bare alphanumeric token contains no URI or markup delimiters.
+        # Avoid feeding long identifiers through the address patterns.
+        if len(value) > 255 and value.isalpha():
+            return []
         # RAT-C: one tag carrying several destination
         # attributes (ping beside href, src beside srcset)
         # named only the first — every destination in the
@@ -1542,6 +1550,14 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
         return found
 
     def _markup_destinations(value: str) -> list[str]:
+        # A bare alphanumeric token contains no URI or markup delimiters.
+        # Avoid feeding long identifiers through the address patterns.
+        if len(value) > 255 and value.isalpha():
+            return []
+        # A bracketed IPv6 host and port is not a Markdown reference
+        # definition. Preserve the full host for the URL parser below.
+        if re.fullmatch(r"\[[0-9A-Fa-f:.]+\]:\d+(?:/\S*)?", value.strip()):
+            return []
         # RAU-C: a value made of markup links (joined, or
         # with trailing punctuation) names every destination
         # (markdown/BBCode/LaTeX/RST/wiki). Prose around a
@@ -2453,7 +2469,6 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                               # name their first segment too
                               # (file-host/meet capability
                               # ids stay unnamed).
-                              "signal.me",
                               "join.slack.com",
                               "teams.microsoft.com",
                               "youtu.be",
@@ -2626,6 +2641,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                                        parsed.query)
                     if _phone:
                         _special = f"whatsapp:{_phone.group(1)}"
+                elif _bare_host == "signal.me" and scheme in ("http", "https"):
+                    profile = parsed.path.strip("/").split("/")[0]
+                    if profile:
+                        _special = f"{host}/{profile}"
                 elif scheme == "signal":
                     # RAS-C: signal://chat?number=91… named
                     # only "chat" — the number is judged.

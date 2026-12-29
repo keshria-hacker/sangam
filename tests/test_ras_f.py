@@ -106,7 +106,7 @@ def _hex(h):
 
 
 def _blend(fg, bg, o):
-    return tuple(o * a + (1 - o) * b for a, b in zip(fg, bg))
+    return tuple(o * a + (1 - o) * b for a, b in zip(fg, bg, strict=True))
 
 
 def test_provenance_words_on_soft_tint_keep_aa():

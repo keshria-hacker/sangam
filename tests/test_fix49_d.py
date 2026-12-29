@@ -51,6 +51,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
+from tests.route_request import empty_request
+
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -153,7 +155,7 @@ def test_ciphertext_lists_light_and_eval_source_extracted():
                 list_watched_folders,
             )
 
-            accounts = (await list_email_accounts(db=db, user=u))["accounts"]
+            accounts = (await list_email_accounts(empty_request(), db=db, user=u))["accounts"]
             assert [a["id"] for a in accounts] == ["e-set", "e-empty"] \
                 or {a["id"] for a in accounts} == {"e-set", "e-empty"}
             by_id = {a["id"]: a for a in accounts}
@@ -162,7 +164,7 @@ def test_ciphertext_lists_light_and_eval_source_extracted():
             assert by_id["e-empty"]["password_set"] is False
             assert by_id["e-empty"]["smtp_configured"] is False
 
-            subs = (await list_subscriptions(db=db, user=u))["subscriptions"]
+            subs = (await list_subscriptions(empty_request(), db=db, user=u))["subscriptions"]
             assert len(subs) == 1 and subs[0]["url_host"] == "cal.x"
             assert "url_encrypted" not in json.dumps(subs)
 
@@ -226,7 +228,7 @@ def test_habit_summaries_match_set_logic():
             from backend.api_routes.everyday_routes import list_habits
 
             listed = {h["id"]: h for h in
-                      (await list_habits(db=db, user=u))["habits"]}
+                      (await list_habits(empty_request(), db=db, user=u))["habits"]}
             for hid, offsets in cases.items():
                 days = {today - timedelta(days=o) for o in offsets}
                 expected = habit_out(habits[hid], days, today)

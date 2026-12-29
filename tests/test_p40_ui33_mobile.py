@@ -1,8 +1,9 @@
 """P40-UI33-MOBILE: UI round 33 (Voice/Media/Teams honesty) + mobile
 leftovers + inspector-width customization. Static pins in the style of
 rounds 17-32; behaviour is probe-verified in Chromium."""
-from tests.ui_styles import SURFACES
 from pathlib import Path
+
+from tests.ui_styles import SURFACES
 
 ROOT = Path(__file__).resolve().parents[1]
 FE = ROOT / "mainfiles" / "frontend"

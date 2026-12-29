@@ -31,8 +31,7 @@ SECRET = "TOPSECRETVALUE=42"
 
 # ---------------------------------------------------------------- 1
 def test_secret_write_content_field_never_stored_or_replayed():
-    from backend.run_history import (
-        append_step, scrub_replay_value, step_to_dict)
+    from backend.run_history import append_step, scrub_replay_value, step_to_dict
 
     args = {"path": ".env", "content": SECRET + "\n"}
     embedded = f"write_file({json.dumps(args)[:200]})"

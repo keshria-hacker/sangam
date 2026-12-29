@@ -60,7 +60,9 @@ def _client(tmp_path, monkeypatch):
         import backend.models  # noqa: F401 — register tables
         from backend.config import settings
         from backend.database import (
-            Base, get_engine, reset_engine_for_testing,
+            Base,
+            get_engine,
+            reset_engine_for_testing,
         )
 
         monkeypatch.setattr(

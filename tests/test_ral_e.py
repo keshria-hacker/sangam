@@ -80,10 +80,9 @@ def _seed(rows):
 
 
 def _user_id():
-    from sqlalchemy import select
-
     from backend.database import AsyncSessionLocal
     from backend.models import User
+    from sqlalchemy import select
 
     async def _get():
         async with AsyncSessionLocal() as db:

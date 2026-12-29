@@ -36,7 +36,6 @@ from backend.effect_kernel import (  # noqa: E402
 )
 from backend.permission_policy import DEFAULT_POLICY  # noqa: E402
 
-
 # --- 1. dynamic names in every spelling stay on the floor ---------
 
 def test_dynamic_names_every_spelling_on_floor():

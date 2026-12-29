@@ -1758,10 +1758,11 @@ def _workspace_path(raw: str, *, for_write: bool = False):
     # Checked on the resolved target so a symlink with an innocent
     # name pointing at a secret file is refused too.
     from .code_workspace import is_secret_name
+    from .permission_policy import is_secret_file_path
 
-    rel_parts = target.relative_to(root).parts if target != root else ()
+    relative = target.relative_to(root)
     name = target.name.lower()
-    if ".git" in rel_parts or (
+    if ".git" in relative.parts or is_secret_file_path(relative.as_posix()) or (
             not name.endswith((".example", ".sample", ".template"))
             and is_secret_name(target.name)):
         raise WorkflowError(

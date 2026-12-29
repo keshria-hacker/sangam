@@ -464,7 +464,7 @@ def test_calendar_import_export_controls_report_errors():
     import_block = js.split("querySelector('[data-cal-import]')", 1)[1][:1400]
     assert "catch" in import_block
     assert "Import failed" in import_block
-    export_block = js.split("action === 'export'", 1)[1][:900]
+    export_block = js.split("action === 'export'", 1)[1].split("action ===", 1)[0]
     assert "catch" in export_block
 
 

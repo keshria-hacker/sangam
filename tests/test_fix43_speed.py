@@ -44,6 +44,8 @@ import re
 import sys
 from pathlib import Path
 
+from tests.route_request import empty_request
+
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"
 _ROOT = Path(__file__).resolve().parents[1]
@@ -200,7 +202,7 @@ def test_light_goals_notifications_workflow_versions():
             await db.commit()
 
             from backend.api_routes.goals_routes import get_goal, list_goals
-            out = await list_goals(q="", limit=200, db=db, user=u)
+            out = await list_goals(empty_request(), q="", limit=200, db=db, user=u)
             assert len(json.dumps(out).encode()) < 100_000
             big = [g for g in out["goals"] if g["id"] == "g0"][0]
             assert len(big["description"]) == 201
@@ -209,14 +211,15 @@ def test_light_goals_notifications_workflow_versions():
             assert small["description"] == "short"
             assert not small["description_truncated"]
             # Search still matches past the preview.
-            found = await list_goals(q="ddd", db=db, user=u)
+            found = await list_goals(empty_request(), q="ddd", db=db, user=u)
             assert found["total"] == 100
-            tree = await get_goal("g0", db=db, user=u)
+            tree = await get_goal(empty_request(), "g0", db=db, user=u)
             assert len(tree["description"]) == 10000
 
             from backend.api_routes.notifications_routes import list_notifications
 
             class Req:
+                query_params = empty_request().query_params
                 headers = {}
 
             resp = await list_notifications(db=db, user=u, request=Req())
@@ -229,6 +232,7 @@ def test_light_goals_notifications_workflow_versions():
             assert "dedup_key" not in payload["notifications"][0]
 
             class Req2:
+                query_params = empty_request().query_params
                 headers = {"x-sangam-if-none-match": etag}
 
             resp2 = await list_notifications(db=db, user=u, request=Req2())

@@ -151,8 +151,7 @@ def test_one_time_and_pair_code_table_arrow_paste():
 
 
 def test_labelled_paste_not_refused_by_server_caps():
-    from backend.api_routes.account_security_routes import (
-        TotpDisableIn, TotpVerifyIn)
+    from backend.api_routes.account_security_routes import TotpDisableIn, TotpVerifyIn
     from backend.api_routes.devices_routes import PairingPresentIn
     from backend.schemas import AuthCredentialsIn, ForgotPasswordIn
 
@@ -217,7 +216,7 @@ console.log(JSON.stringify({
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert all(result["saves"]), result

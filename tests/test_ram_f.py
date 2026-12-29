@@ -90,7 +90,7 @@ def _hex(h):
 
 def _effective(text, elem_bg, page, opacity):
     blend = lambda fg, bg: tuple(  # noqa: E731
-        opacity * a + (1 - opacity) * b for a, b in zip(fg, bg))
+        opacity * a + (1 - opacity) * b for a, b in zip(fg, bg, strict=True))
     return _ratio(blend(text, page), blend(elem_bg, page))
 
 
@@ -202,21 +202,21 @@ def test_colour_vision_status_colours_paint_eagerly():
     names = ["success", "warning", "danger", "info", "reasoning"]
     for mode, grounds in _PALETTES.items():
         # The eager copy must not drift from the lazy palette.
-        for ground, colours in grounds.items():
+        for _ground, colours in grounds.items():
             for colour in colours:
                 assert colour in tokens, (mode, colour)
         light = re.search(
             r':root\[data-colour-vision="' + mode + r'"\]\{([^}]*)\}',
             style)
         assert light, mode
-        for name, colour in zip(names, grounds["light"]):
+        for name, colour in zip(names, grounds["light"], strict=True):
             assert f"--{name}:{colour}!important" in light.group(1), \
                 (mode, name)
         dark = re.search(
             r':root\[data-theme="dark"\]\[data-colour-vision="'
             + mode + r'"\][^{]*\{([^}]*)\}', style)
         assert dark, mode
-        for name, colour in zip(names, grounds["dark"]):
+        for name, colour in zip(names, grounds["dark"], strict=True):
             assert f"--{name}:{colour}!important" in dark.group(1), \
                 (mode, name)
     # Accent guards travel too (leaf / blue+teal collisions).

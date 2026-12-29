@@ -5,7 +5,7 @@ Deterministic and script-counted: no hand counts anywhere. Sources:
   * docs/planning/FEATURE_TRACEABILITY.json   (SG layer, 733 rows)
   * docs/planning/FEATURE_INVENTORY.json      (companion inspection)
   * docs/planning/ACCEPTANCE_TEST_COVERAGE.json
-  * docs/planning/ALL_GIVEN_LINKS.md          (GIVEN layer, 122 entries)
+  * docs/planning/ALL_GIVEN_LINKS.md          (GIVEN layer, 125 entries)
   * docs/planning/packet0/GIVEN_122_RECOUNT.json (same-rubric recount
     2026-12-23 at freeze 84258f4a; GIVEN current_state/feasibility/
     evidence reconciled to its verdicts, dated prior state kept in
@@ -590,10 +590,10 @@ def render_md(data: dict) -> str:
         "",
         "- **SG** — 733 traceability requirements joined with the companion",
         "  inventory and acceptance-coverage records.",
-        "- **GIVEN** — 122 owner-given entries (REQ-A numeric rows duplicate",
-        "  GIVEN 1–105 and are referenced, not re-listed). States reconciled",
+        "- **GIVEN** — 125 owner-given entries (REQ-A numeric rows duplicate",
+        "  GIVEN 1–105 and are referenced, not re-listed). First 122 reconciled",
         "  to the same-rubric recount 2026-12-23 at freeze `84258f4a`;",
-        "  prior dated state kept in each row's notes.",
+        "  prior dated state kept in each row's notes. Entries 123–125 were added later.",
         "- **REQ** — extracted requirement rows from REQ-B…REQ-L.",
         "- **PROG** — GOV-FREEZE / SAFE-0 / PRE-OWNER-GATE / owner proof /",
         "  TRUST-KERNEL-1 / Hindi floor / backup / automation trust, plus",

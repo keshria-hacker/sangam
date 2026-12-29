@@ -37,8 +37,7 @@ def _read(rel: str) -> str:
 
 def _api_client(tmp_path, monkeypatch, db_name="g2.db"):
     from backend.config import settings
-    from backend.database import (Base, _register_models, get_engine,
-                                  reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 

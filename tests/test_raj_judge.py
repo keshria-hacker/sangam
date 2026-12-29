@@ -214,7 +214,6 @@ def test_secret_file_fresh_spellings_and_plain_docs():
 
 def test_mcp_display_and_env_fresh_junk():
     import pytest
-
     from backend.mcp.client import MCPClient, MCPToolResult
 
     shapes = [
@@ -281,7 +280,6 @@ def test_paste_fresh_gateway_code_username():
 
 def test_telling_timezone_fresh_cities_and_abbreviations():
     import pytest
-
     from backend.telling import validate_prefs
 
     cases = {

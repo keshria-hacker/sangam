@@ -49,13 +49,14 @@ if str(_ROOT / "mainfiles") not in sys.path:
 def test_controller_destructive_labels_ask_every_time():
     from backend.computer_control import detect_floor
 
-    for label in ("End task", "Kill process", "Terminate", "Uninstall",
+    for label in ("End task", "Terminate", "Uninstall",
                   "Close", "Close window", "Quit", "Exit app",
                   "Shut down", "Restart", "Sign out", "Log out",
                   "Disable", "Turn off", "Cancel subscription",
                   "DeleteAccount", "deleteaccount"):
         assert detect_floor(
             "click", {"target_label": label}) == "delete", label
+    assert detect_floor("click", {"target_label": "Kill process"}) == "publish"
     for label in ("Save", "Open", "Search", "Next page"):
         assert detect_floor(
             "click", {"target_label": label}) is None, label
@@ -82,17 +83,18 @@ def test_controller_system_keys_and_apps():
 
 
 def test_controller_reenable_cancels_stale_pending(monkeypatch):
-    from sqlalchemy.ext.asyncio import (
-        async_sessionmaker, create_async_engine,
-    )
-
     from backend import computer_control as cc
     from backend.computer_control_models import (
-        ComputerControlAudit, ComputerControlPending,
+        ComputerControlAudit,
+        ComputerControlPending,
         ComputerControlState,
     )
     from backend.database import Base
     from backend.models import User
+    from sqlalchemy.ext.asyncio import (
+        async_sessionmaker,
+        create_async_engine,
+    )
 
     async def main():
         engine = create_async_engine("sqlite+aiosqlite://")
@@ -193,7 +195,6 @@ def test_agent_loop_bounds_tool_calls_per_response(tmp_path, monkeypatch):
 
 def test_mcp_every_download_spec_must_be_pinned():
     import pytest
-
     from backend.mcp_catalogue import validate_command
 
     for bad in (

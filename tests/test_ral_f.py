@@ -209,7 +209,7 @@ def _hex(h):
 
 def _effective(text, elem_bg, page, opacity):
     blend = lambda fg, bg: tuple(  # noqa: E731
-        opacity * a + (1 - opacity) * b for a, b in zip(fg, bg))
+        opacity * a + (1 - opacity) * b for a, b in zip(fg, bg, strict=True))
     return _ratio(blend(text, page), blend(elem_bg, page))
 
 

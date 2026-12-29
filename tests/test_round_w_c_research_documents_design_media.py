@@ -215,7 +215,7 @@ def test_chromium_media_studio_research_journeys(width, height):
                                    "images": [{"url": "/y.png"}]}}],
               "total": 1}
     with shell(width, height) as page:
-        def api(route):
+        def api(route):  # noqa: PLR0911 - one response per test endpoint
             url = route.request.url
             if "staged_only" in url:
                 return route.fulfill(json=staged)

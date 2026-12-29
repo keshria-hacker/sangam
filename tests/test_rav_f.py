@@ -95,7 +95,7 @@ def _hex(h):
 
 
 def _blend(fg, bg, o):
-    return tuple(o * a + (1 - o) * b for a, b in zip(fg, bg))
+    return tuple(o * a + (1 - o) * b for a, b in zip(fg, bg, strict=True))
 
 
 def test_disabled_icon_words_keep_aa_both_themes():

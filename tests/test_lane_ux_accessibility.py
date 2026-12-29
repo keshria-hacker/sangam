@@ -51,7 +51,7 @@ def _soft(hex_colour: str, bg: str, alpha: float = 0.14) -> str:
     base = [int(bg[i:i + 2], 16) for i in (1, 3, 5)]
     mixed = [round(f * alpha + c * (1 - alpha))
              for f, c in zip(fg, base, strict=True)]
-    return "#%02X%02X%02X" % tuple(mixed)
+    return "#" + "".join(f"{component:02X}" for component in mixed)
 
 
 def test_colour_vision_meaning_text_is_aa_on_soft_tints():

@@ -229,7 +229,7 @@ def test_robots_camel_delay_and_tracker_hosts():
               + "process.exit(1); }\n"
               + "if (isTrackerHost('example.com')) process.exit(2);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 
@@ -237,7 +237,6 @@ def test_robots_camel_delay_and_tracker_hosts():
 
 def test_mcp_fresh_junk_and_display():
     import pytest
-
     from backend.mcp.client import MCPClient, MCPToolResult
 
     for kwargs in (

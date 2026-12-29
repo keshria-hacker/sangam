@@ -34,14 +34,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))
 
 import pytest  # noqa: E402
-from httpx import ASGITransport, AsyncClient  # noqa: E402
-
 from backend import llm, websearch  # noqa: E402
 from backend import ratelimit as _ratelimit  # noqa: E402
 from backend.config import settings  # noqa: E402
 from backend.database import Base, get_engine, reset_engine_for_testing  # noqa: E402
 from backend.main import create_app  # noqa: E402
 from backend.response_events import ResponseEventBuilder  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
 
 _ratelimit.TEST_MODE = True
 FE = ROOT / "mainfiles" / "frontend"

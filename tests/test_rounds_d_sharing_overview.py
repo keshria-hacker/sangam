@@ -82,7 +82,12 @@ def _seed(username):
     from backend.account_security import PersonalApiToken
     from backend.database import AsyncSessionLocal
     from backend.models import (
-        Artifact, ArtifactVersion, CustomAgent, Notebook, NotebookNote, User,
+        Artifact,
+        ArtifactVersion,
+        CustomAgent,
+        Notebook,
+        NotebookNote,
+        User,
     )
     from sqlalchemy import select
 

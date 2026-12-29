@@ -118,7 +118,7 @@ def test_chat_stream_wrappers_call_real_functions(monkeypatch):
     assert csr.retrieve_relevant_chunks("q", ["f1"]) == [
         ("chunk", ("q", ["f1"]), {})]
 
-    import backend.memory as memory
+    from backend import memory
 
     async def fake_recall(*a, **k):
         return (["rec"], {"degraded": False})
@@ -143,7 +143,7 @@ def test_tab_css_deferred_with_cascade_preserved():
     # Chat-first rules that sat between the moved blocks stay eager.
     assert ".btn-danger{" in style
     assert ".file-chip-thumb{" in style
-    assert ".voice-caption{" in style
+    assert ".voice-caption{" in surfaces
     # Equal-specificity overrides moved with the base, after it.
     assert surfaces.index(".design-studio{display:grid") < \
         surfaces.index(".design-studio{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr)")

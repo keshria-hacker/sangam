@@ -1790,8 +1790,7 @@ def classify_tool_effect(tool_name: Any,
         codes = [value for value in _arg_values(args, "code")
                  if isinstance(value, str)]
         for pattern, kind in ((_CODE_DELETE, DELETE),
-                              (_BASH_PUBLISH, PUBLISH),
-                              (_CODE_SEND, SEND)):
+                              (_BASH_PUBLISH, PUBLISH)):
             if any(pattern.search(code) for code in codes):
                 return kind
         if any(_CODE_SHELL_API.search(code) for code in codes):
@@ -1806,6 +1805,10 @@ def classify_tool_effect(tool_name: Any,
                                   (_BASH_SEND, SEND)):
                 if any(pattern.search(form) for form in forms):
                     return kind
+        # A generic subprocess call can send data. Prefer the more
+        # specific delete/publish decision when its argv identifies one.
+        if any(_CODE_SEND.search(code) for code in codes):
+            return SEND
         return None
     tokens = _name_tokens(tool_name)
     token_set: set[str] = set()

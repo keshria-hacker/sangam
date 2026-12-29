@@ -54,7 +54,6 @@ from backend.crawl_job import robots_allowed, robots_crawl_delay  # noqa: E402
 from backend.hunt_campaign import scope_allows_endpoint, validate_scope  # noqa: E402
 from backend.security_guardrails import check_scope  # noqa: E402
 
-
 # ------------------------------------------------------------------ PAT
 
 def test_pat_cannot_take_whole_store_exports():
@@ -168,7 +167,7 @@ def test_spend_and_authority_clicks_are_consequential():
 def test_fill_plan_redacts_financial_and_identity_fields():
     for selector in ("#cc-number", "#ccnum", "#cardnum", "#iban",
                      "#ssn", "#aadhaar", "#pan-number",
-                     "#bank-account", "#account-number",
+                     "#bank-account", "#account-number", "#shipping-address",
                      "#seed-phrase", "#recovery-phrase",
                      "#access-key", "#card-expiry", "#date-of-birth"):
         plan = build_fill_plan([{"action": "type", "selector": selector,
@@ -183,7 +182,7 @@ def test_fill_plan_redacts_financial_and_identity_fields():
             "text": "sensitive-value"}])
         assert plan["fills"][0]["value"] is None, name
     # Ordinary fields stay readable.
-    for selector in ("#author", "#shipping-address", "#account-name",
+    for selector in ("#author", "#account-name",
                      "#card-title"):
         plan = build_fill_plan([{"action": "type", "selector": selector,
                                  "text": "Ada"}])

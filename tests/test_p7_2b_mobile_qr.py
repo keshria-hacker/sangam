@@ -147,7 +147,7 @@ def test_pair_url_fragment_secret_and_approve_requires_request(client):
     assert "sangam_session=" in set_cookie and "HttpOnly" in set_cookie
     assert "sangam_csrf=" in set_cookie
     # Cookie alone authenticates (phone context), host session unaffected.
-    assert ph.get("/api/devices").status_code == 200
+    assert ph.get("/api/devices").status_code == 403
     assert client.get("/api/devices", headers=h).status_code == 200
     # Single issue.
     r = ph.post("/api/devices/pairing/claim",

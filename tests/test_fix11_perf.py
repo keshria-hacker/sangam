@@ -627,7 +627,12 @@ def test_undo_restore_hashes_streaming_off_loop(tmp_path, monkeypatch):
         "after_sha256": hashlib.sha256(
             target.read_bytes()).hexdigest(),
     }
-    out = asyncio.run(_restore_file(None, "u1", payload))
+    from unittest.mock import AsyncMock, MagicMock
+    grants = MagicMock()
+    grants.scalars.return_value.all.return_value = []
+    db = AsyncMock()
+    db.execute.return_value = grants
+    out = asyncio.run(_restore_file(db, "u1", payload))
     assert "back to its previous text" in out
     assert target.read_text(encoding="utf-8") == "old"
     # Source pin: no whole-file read_text on the restore path.

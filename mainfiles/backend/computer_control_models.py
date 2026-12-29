@@ -23,13 +23,25 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer
+from sqlalchemy import ForeignKey, Index
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
+from .tolerant_types import TolerantBoolean, TolerantInteger
 from .tolerant_types import TolerantDateTime as DateTime
 from .tolerant_types import TolerantString as String
 from .tolerant_types import TolerantText as Text
+
+
+class _ControlEnabled(TolerantBoolean):
+    """Only an explicit true value can enable control in a restored store."""
+    cache_ok = True
+
+    def result_processor(self, dialect, coltype):
+        def process(value):
+            return value == 1 or value == "1"
+
+        return process
 
 
 def _new_id() -> str:
@@ -45,7 +57,7 @@ class ComputerControlState(Base):
 
     user_id: Mapped[str] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
-    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    enabled: Mapped[bool] = mapped_column(_ControlEnabled, default=False)
     # "per_action" (ask before every click/type) or "per_session"
     # (owner grants an expiring scope; floor actions still ask).
     approval_mode: Mapped[str] = mapped_column(
@@ -54,9 +66,9 @@ class ComputerControlState(Base):
         DateTime, nullable=True)
     session_granted_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True)
-    generation: Mapped[int] = mapped_column(Integer, default=0)
+    generation: Mapped[int] = mapped_column(TolerantInteger, default=0)
     steps_since_approval: Mapped[int] = mapped_column(
-        Integer, default=0)
+        TolerantInteger, default=0)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime, default=_now, onupdate=_now)
 
@@ -75,7 +87,7 @@ class ComputerControlPending(Base):
     action_hash: Mapped[str] = mapped_column(String(64))
     summary: Mapped[str] = mapped_column(Text, default="")
     floor_kind: Mapped[str] = mapped_column(String(16), default="")
-    generation: Mapped[int] = mapped_column(Integer, default=0)
+    generation: Mapped[int] = mapped_column(TolerantInteger, default=0)
     status: Mapped[str] = mapped_column(String(16), default="pending")
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_now)

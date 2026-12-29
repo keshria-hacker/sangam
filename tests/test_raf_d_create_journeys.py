@@ -125,9 +125,8 @@ def test_empty_download_is_never_a_success():
 
 
 def test_data_report_csv_empty_or_not_text_is_plain_refusal():
-    from fastapi import HTTPException
-
     from backend.api_routes import data_analysis_routes as routes
+    from fastapi import HTTPException
 
     async def call(fn, result):
         run = SimpleNamespace(id="run-1", status="done",

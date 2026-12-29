@@ -72,7 +72,7 @@ check('gibberish still misses',
     result = subprocess.run(
         [node, "--input-type=module", "-e", script,
          str(FE / "js/shared/settings_schema.js")],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
 
 

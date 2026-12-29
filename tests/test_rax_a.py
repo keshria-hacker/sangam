@@ -149,8 +149,7 @@ def test_dynamic_floor_fresh_verbs():
 
 
 def test_paired_pat_settings_door_refused():
-    from backend.api_routes.settings_routes import (
-        _PAT_SENSITIVE_SETTINGS)
+    from backend.api_routes.settings_routes import _PAT_SENSITIVE_SETTINGS
 
     for key in ("composerSendKey", "composerPlaceholder",
                 "chatBackgroundImage"):
@@ -297,8 +296,7 @@ def test_secret_file_fresh_spellings():
 
 
 def test_auto_local_engines_and_needs():
-    from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd)
+    from backend.auto_routing import _needs_from_request, candidate_cost_usd
 
     for provider in ("llama-factory", "axolotl",
                      "unsloth", "torchtune", "lit-gpt",

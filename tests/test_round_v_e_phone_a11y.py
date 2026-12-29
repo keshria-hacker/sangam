@@ -111,7 +111,7 @@ check('gibberish still misses', m.searchSettings('zzzzqq').length === 0);
     result = subprocess.run(
         [node, "--input-type=module", "-e", script,
          str(_FE / "js/shared/settings_schema.js")],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, check=False)
     assert result.returncode == 0, result.stdout + result.stderr
     page = _read("js/features/settings/settings_page.js")
     for term in ("cookies tracking tracker", "permissions permission",

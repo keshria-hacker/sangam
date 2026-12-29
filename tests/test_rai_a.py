@@ -385,7 +385,6 @@ def test_computer_fresh_labels_keys_apps():
 
 def test_mcp_fresh_junk_refused():
     import pytest
-
     from backend.mcp.client import MCPClient
 
     for kwargs in (
@@ -420,7 +419,6 @@ def test_mcp_display_scrubs_fresh_params_and_bounds_blocks():
 
     async def main():
         import pytest
-
         from backend.mcp.client import MCPError
 
         client = MCPClient(command=["srv"])

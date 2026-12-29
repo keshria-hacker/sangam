@@ -298,10 +298,10 @@ def test_agent_empty_choices_and_list_content_do_not_crash(
     async def _collect(adapter):
         steps = []
         async with AsyncSessionLocal() as db:
-            await _seed_user(db, f"user-{id(adapter) % 100000}")
+            await _seed_user(db, type(adapter).__name__)
             async for step in code_agent.run_agent(
                     "hi", "mock::weak", db,
-                    user_id=f"user-{id(adapter) % 100000}",
+                    user_id=type(adapter).__name__,
                     provider_adapter=adapter):
                 steps.append(step)
         return steps

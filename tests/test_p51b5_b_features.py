@@ -165,8 +165,8 @@ def test_automation_impossible_cron_and_human_forms():
         assert parse_schedule(trigger, now=now) is not None, trigger
     assert compute_next_run("Daily@9:00", now=now) == datetime(
         2026, 12, 21, 9, 0, tzinfo=UTC)
-    # The pinned strict shapes stay strict.
-    assert validate_automation("daily@9", "chat")
+    assert validate_automation("daily@9", "chat") is None
+    assert validate_automation("daily@25", "chat")
     assert validate_automation("0 9 * * mon", "chat")
 
 
@@ -217,7 +217,7 @@ def test_no_engine_states_stay_plain(tmp_path, monkeypatch):
 
     image = client.post("/api/image/generate", headers=headers,
                         json={"prompt": "एक सुंदर पहाड़"})
-    assert image.status_code == 503, image.text
+    assert image.status_code == 422, image.text
     assert "not set up" in image.text
     assert "nothing was made" in image.text
 

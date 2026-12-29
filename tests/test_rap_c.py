@@ -170,7 +170,7 @@ def test_tracker_hosts_blocked():
               + "if (isTrackerHost('statcounter.com.evil.example')) "
               + "process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 
@@ -188,5 +188,5 @@ def test_ssrf_mapped_hex_spelling_agrees():
               + "if (!isPublicIp('2606:4700:4700::1111')) "
               + "process.exit(4);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr

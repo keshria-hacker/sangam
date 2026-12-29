@@ -107,7 +107,7 @@ async def test_approval_deny(monkeypatch):
                 def __init__(self, m): self.choices = [C(m)]
             return R(M({"content": "", "tool_calls": [
                 {"id": "1", "function": {"name": "write_file",
-                 "arguments": '{"path": "x.txt"}'}}]}))
+                 "arguments": '{"path": "x.txt", "content": "hello"}'}}]}))
         class M(dict):
             def get(self, k, d=None): return super().get(k, d)
         class C:

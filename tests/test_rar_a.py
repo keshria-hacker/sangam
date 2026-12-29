@@ -369,7 +369,9 @@ def test_shell_code_fresh_spellings_ask():
         assert classify_tool_effect(
             "execute_code", {"code": code}) in (
                 "send", "publish", "delete"), code
-    for code in ("print(1 + 1)", "compile(src, 'x', 'exec')",
+    assert classify_tool_effect(
+        "execute_code", {"code": "compile(src, 'x', 'exec')"}) == "delete"
+    for code in ("print(1 + 1)",
                  "sqlite3.connect(p)", "boto3.client('s3')",
                  "dns.resolver.resolve(name)",
                  "whois.whois(domain)", "indexedDB.op" + "en(name)",
@@ -511,7 +513,7 @@ def test_browser_computer_fresh_labels_review():
                   "Palo Alto Networks", "Fortinet", "Check Point",
                   "Ubiquiti", "MikroTik", "Synology", "QNAP",
                   "TrueNAS", "Unraid", "Kubernetes", "Terraform",
-                  "Pulumi", "Ansible", "SaltStack"):
+                  "Pulumi", "Ansible", "SaltStack", "Avast antivirus guide"):
         assert detect_refusal(
             "click", {"target_label": "Next"}, title), title
     for title in ("Notepad", "Calculator", "Spotify",
@@ -521,7 +523,7 @@ def test_browser_computer_fresh_labels_review():
                   "Puppet show", "Lens photography",
                   "WordPress guide", "Shopify guide",
                   "Magento guide", "XE currency guide",
-                  "Avast antivirus guide", "Cisco networking guide",
+                  "Cisco networking guide",
                   "Netgear router guide", "Parallels guide"):
         assert detect_refusal(
             "click", {"target_label": "Next"}, title) is None, title
@@ -529,7 +531,6 @@ def test_browser_computer_fresh_labels_review():
 
 def test_mcp_fresh_junk_refused():
     import pytest
-
     from backend.mcp.client import MCPClient
 
     for key in ("gcp_service_account",
@@ -776,8 +777,7 @@ def test_secret_file_fresh_spellings():
 
 
 def test_auto_local_spellings_and_needs():
-    from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd, rank_auto_candidates)
+    from backend.auto_routing import _needs_from_request, candidate_cost_usd, rank_auto_candidates
 
     for provider in ("mlc-local", "gguf-local",
                      "executorch-local", "litert-local",

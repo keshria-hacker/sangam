@@ -149,11 +149,14 @@ def test_pat_import_bundle_dangerous_nodes_refused(client, auth, pat):
     resp = client.post("/api/workflows/import-bundle", headers=pat,
                        json={"bundle": bundle})
     assert resp.status_code == 403, resp.text[:300]
-    # A benign import still works for the token, paused/manual.
+    # Importing bundles now requires a session, even for a text-only workflow.
     benign = {"name": "benign", "definition": {"nodes": [
         {"id": "a", "type": "text", "config": {"template": "hi"}}],
         "edges": []}}
     resp = client.post("/api/workflows/import-bundle", headers=pat,
+                       json={"bundle": benign})
+    assert resp.status_code == 403, resp.text[:300]
+    resp = client.post("/api/workflows/import-bundle", headers=auth,
                        json={"bundle": benign})
     assert resp.status_code == 201, resp.text[:300]
     assert resp.json()["enabled"] is False

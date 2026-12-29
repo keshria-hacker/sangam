@@ -117,7 +117,7 @@ def _all_candidates() -> list[dict[str, str]]:
     ]
     cands += [{"name": name, "description": desc}
               for name, desc in _EXTRA_TOOLS]
-    assert len(cands) == 102, f"expected 102 candidates, got {len(cands)}"  # P51: 94 builtin (90 + P51-JARVIS x4) + 8 extra
+    assert len(cands) == 113, f"expected 113 candidates, got {len(cands)}"  # P51: 94 builtin (90 + P51-JARVIS x4) + 8 extra
     return cands
 
 
@@ -391,7 +391,8 @@ async def test_run_agent_sends_only_selected_tools_and_refuses_unselected(
         f"no selection record on any run step: {[(s.kind, s.content[:60]) for s in steps]}")
     assert "read_file" in selection_steps[0].content
     assert "web_search" in selection_steps[0].content
-    assert f"2 of {len(CHAT_AGENT_TOOLS)}" in selection_steps[0].content
+    eligible = [name for name in CHAT_AGENT_TOOLS if not name.startswith("computer_")]
+    assert f"2 of {len(eligible)}" in selection_steps[0].content
     assert executed == [], "an unselected tool must never execute"
     refused = [s for s in steps if s.kind == "tool_result"
                and s.content == UNAVAILABLE_DETAIL]
@@ -511,7 +512,7 @@ def test_apply_routing_rules_first_match_wins():
     assert decision["model_id"] == MODEL_B
     assert decision["rule_index"] == 0
     assert decision["matched_keyword"] == "code"
-    assert "code" in decision["reason"] and MODEL_B.split("::")[-1] in decision["reason"] and "::" not in decision["reason"]
+    assert "code" in decision["reason"] and MODEL_B.rsplit("::", maxsplit=1)[-1] in decision["reason"] and "::" not in decision["reason"]
     assert apply_routing_rules("play some music", RULES) is None
     assert apply_routing_rules("hello there", RULES) is None
 
@@ -687,7 +688,7 @@ async def test_llm_routing_rule_selects_model_and_carries_why_note(
     assert note["model"] == MODEL_B
     assert note["requested_model"] == MODEL_A
     assert note["matched_keyword"] == "code"
-    assert "code" in note["reason"] and MODEL_B.split("::")[-1] in note["reason"] and "::" not in note["reason"]
+    assert "code" in note["reason"] and MODEL_B.rsplit("::", maxsplit=1)[-1] in note["reason"] and "::" not in note["reason"]
 
 
 @pytest.mark.asyncio

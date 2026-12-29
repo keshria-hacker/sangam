@@ -170,7 +170,7 @@ def test_automation_dot_seconds_spaced_noon_born_off(
                   "action": "check for updates", "config": {}},
                  {"name": "Nope", "trigger": "daily@09:00",
                   "action": "briefing",
-                  "config": {"include": ["new mail"]}},
+                  "config": {"include": ["unknown source"]}},
                  {"name": "Nope", "trigger": "daily@09:00",
                   "action": "briefing", "config": {},
                   "triggr": "daily@09:00"}):

@@ -54,9 +54,16 @@ def _auth(client, username):
 
 def _seed_many(username, other=False):
     import uuid
+
     from backend.database import AsyncSessionLocal
-    from backend.models import (Artifact, ArtifactKVEntry, ArtifactVersion,
-                                Notebook, NotebookNote, User)
+    from backend.models import (
+        Artifact,
+        ArtifactKVEntry,
+        ArtifactVersion,
+        Notebook,
+        NotebookNote,
+        User,
+    )
     from sqlalchemy import select
 
     async def seed():
@@ -99,6 +106,7 @@ def _seed_many(username, other=False):
 
 def _seed_other(client, username):
     import secrets
+
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
     from backend.models import User

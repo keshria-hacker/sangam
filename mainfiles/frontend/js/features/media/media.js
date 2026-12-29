@@ -753,7 +753,7 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
       if (j.status === 'cancelled') resultHtml += `<br>Cancelled. Anything already finished stays in the gallery.`;
       return `<article class="sg-card" data-job-id="${escapeHtml(j.id)}"><div class="sg-card-head"><strong>${escapeHtml(kindLabel(j.kind))}</strong><span class="kn-chip">${escapeHtml(statusLabel(j.status))}</span></div><div class="sg-card-body">${resultHtml}</div><div class="sg-card-foot"><span class="settings-hint">Code: <code>${escapeHtml(j.id)}</code>${r.media_id ? ` · copy this code to edit or transcribe the result` : ''}</span>
         ${j.status === 'awaiting_approval'
-          ? `<button class="btn-primary btn-sm mj-approve-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Approve ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Approve and continue</button>` : ''}
+          ? `<button class="btn-primary btn-sm mj-approve-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Approve and continue: ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Approve and continue</button>` : ''}
         ${['pending', 'running', 'awaiting_approval'].includes(j.status)
           ? `<button class="btn-secondary btn-sm mj-cancel-btn" type="button" data-job-id="${escapeHtml(j.id)}" aria-label="Cancel ${escapeHtml(kindLabel(j.kind))} job ${escapeHtml(j.id)}">Cancel</button>` : ''}
         ${['failed', 'cancelled'].includes(j.status)
@@ -914,7 +914,7 @@ async function loadJobs(bodyEl, { append = false, reset = false } = {}) {
       const pagerEl = bodyEl.querySelector('[data-mj-pager]');
       if (pagerEl) {
         pagerEl.innerHTML = '<p class="settings-hint" role="status">Could not load more — the items above are still here. '
-          + '<button class="btn-secondary btn-sm" type="button" data-mj-load-more aria-label="Try loading more media items again">Try again</button></p>';
+          + '<button class="btn-secondary btn-sm" type="button" data-mj-load-more aria-label="Try again to load more media items">Try again</button></p>';
       }
     } else if (bodyEl.isConnected && box.dataset.loadVersion === current) {
       if (box.dataset.hasJobs) {

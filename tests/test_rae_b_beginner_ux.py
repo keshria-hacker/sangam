@@ -61,14 +61,11 @@ def test_first_send_chat_names_its_place():
 
 
 def test_beginner_key_boxes_show_hide():
-    for source in (SETUP, SECTIONS):
-        assert "'auth-pw-wrap'" in source
-        assert "'auth-pw-toggle'" in source
-        assert "'Show key'" in source and "'Hide key'" in source
-        assert "aria-pressed" in source
-    # Setup key, Settings provider keys and the gateway key.
-    assert "addKeyShowHide(keyInput)" in SETUP
-    assert SECTIONS.count("addKeyShowHide(") >= 3  # def + 2 uses
+    helper = (_JS / "shared/password_toggle.js").read_text(encoding="utf-8")
+    assert "auth-pw-wrap" in helper and "auth-pw-toggle" in helper
+    assert "aria-pressed" in helper and "Show ${noun}" in helper
+    assert "addPasswordShowHide(keyInput, 'key')" in SETUP
+    assert SECTIONS.count(", 'key')") >= 2
 
 
 def _client(tmp_path, monkeypatch, name="rae_b.db"):

@@ -163,8 +163,7 @@ def test_reset_code_paste_wrapping_is_cleaned(tmp_path, monkeypatch):
 def test_authenticator_code_paste_wrapping_is_cleaned():
     import time
 
-    from backend.account_security import (
-        generate_totp_secret, match_totp_counter, totp_code_at)
+    from backend.account_security import generate_totp_secret, match_totp_counter, totp_code_at
 
     secret = generate_totp_secret()
     now = time.time()

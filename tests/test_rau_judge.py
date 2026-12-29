@@ -310,7 +310,7 @@ console.log(JSON.stringify({ saved,
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert result["saved"] is True, result
@@ -318,8 +318,7 @@ console.log(JSON.stringify({ saved,
 
 
 def test_preview_recipient_named_and_query_secrets_hidden():
-    from backend.agent_runtime.approval import (
-        AsyncApprovalChannel)
+    from backend.agent_runtime.approval import AsyncApprovalChannel
 
     def preview(args):
         return AsyncApprovalChannel().defer(
@@ -344,8 +343,7 @@ def test_preview_recipient_named_and_query_secrets_hidden():
 
 def test_robots_rate_space_list_and_fix_verify_spellings():
     from backend.crawl_job import robots_crawl_delay
-    from backend.security_engagement import (
-        fix_verification_record)
+    from backend.security_engagement import fix_verification_record
 
     assert robots_crawl_delay(
         "User-agent: Sangam\n"

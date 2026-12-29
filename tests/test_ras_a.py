@@ -399,9 +399,7 @@ def test_browser_computer_fresh_labels_and_refusal():
 
 def test_mcp_secret_auto_fresh():
     import pytest
-
-    from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd)
+    from backend.auto_routing import _needs_from_request, candidate_cost_usd
     from backend.mcp.client import MCPClient, MCPToolResult
     from backend.permission_policy import is_secret_file_path
 
@@ -491,6 +489,7 @@ def test_mcp_secret_auto_fresh():
 def test_pat_paired_doors_and_settings_blob(tmp_path, monkeypatch):
     from backend.account_security import pat_allows
     from backend.effect_kernel import paired_device_refusal
+
     from tests.test_fix29_security import _api_client, _auth, _pat
 
     # Pinned already-refused doors stay refused for both.

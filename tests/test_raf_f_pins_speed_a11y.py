@@ -139,7 +139,7 @@ def test_semantic_badge_contrast_at_least_aa_on_card_grounds():
             assert fg in style, (theme, name, fg)  # pin the shipped token
             for ground in grounds:
                 bg = tuple(round(a * alpha + b * (1 - alpha))
-                           for a, b in zip(rgb, _hex(ground)))
+                           for a, b in zip(rgb, _hex(ground), strict=True))
                 assert _ratio(_hex(fg), bg) >= 4.5, (theme, name, ground)
 
 

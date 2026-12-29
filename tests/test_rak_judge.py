@@ -190,7 +190,6 @@ def test_approval_preview_fresh_destinations():
 
 def test_mcp_fresh_junk_and_display():
     import pytest
-
     from backend.mcp.client import MCPClient, MCPToolResult
 
     for kwargs in (
@@ -237,10 +236,10 @@ def test_secret_file_fresh_spellings():
                  "recovery-codes.txt", "backup-codes.txt",
                  "totp.json", ".nuget/NuGet.Config",
                  ".ethereum/keystore/UTC--2026-01-01",
-                 "cert9.db"):
+                 "cert9.db", "google-services.json"):
         assert is_secret_file_path(path), path
     for path in ("notes.txt", "readme.md", "firebase.json",
-                 "google-services.json", "wallet-guide.md",
+                 "wallet-guide.md",
                  "recovery-guide.md", "backup-guide.md",
                  "known_hosts", "src/main.py"):
         assert not is_secret_file_path(path), path
@@ -269,8 +268,7 @@ def test_lists_refuse_misspelt_keys_and_state_totals(
     import backend.rag as rag_mod
     from backend import memory as memory_mod
     from backend.config import settings
-    from backend.database import (
-        Base, get_engine, reset_engine_for_testing)
+    from backend.database import Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 

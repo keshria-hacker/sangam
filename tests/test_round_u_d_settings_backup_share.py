@@ -171,7 +171,7 @@ def test_package_import_names_wrong_files_plainly():
     assert "Choose a package file up to 8 MB" in src
     assert "Nothing was imported." in src
     # The null deref path is gone: shape is checked before checksum.
-    assert src.index("Array.isArray(pkg)") < src.index("pkg.checksum")
+    assert src.index("Array.isArray(pkg)") < src.index("intentKey('pkg-import', pkg.checksum")
 
 
 def test_settings_import_empty_and_nested_are_plain_refusals():

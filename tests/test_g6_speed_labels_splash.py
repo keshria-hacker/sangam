@@ -35,6 +35,7 @@ for _p in (str(_ROOT), str(_ROOT / "mainfiles")):
         sys.path.insert(0, _p)
 
 from backend import lazy_routes, model_fit  # noqa: E402
+
 from desktop import shell, startup  # noqa: E402
 
 # ------------------------------------------------------------ splash

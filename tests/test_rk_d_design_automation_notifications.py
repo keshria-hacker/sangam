@@ -54,7 +54,6 @@ def _capture(monkeypatch):
 
     async def fake_record(db, user_id, **kwargs):
         seen.update(kwargs)
-        return None
 
     monkeypatch.setattr(notifications, "record_notification", fake_record)
     return notifications, seen

@@ -21,7 +21,6 @@ import zipfile
 from pathlib import Path
 
 import pytest
-
 from backend.document_export import DocumentExportError, export_document
 
 ROOT = Path(__file__).resolve().parents[1]

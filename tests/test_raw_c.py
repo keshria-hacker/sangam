@@ -102,25 +102,7 @@ def test_invite_room_user_codes_visible():
 
 
 def test_query_values_redacted():
-    queries = (
-        "visa_expiry vehicle_registration insurance_policy "
-        "claim_amount hospital surgery blood_pressure "
-        "cholesterol diabetes asthma epilepsy std sti "
-        "pregnancy_test surrogacy child_name daughter son "
-        "wife_name husband_name parent_name sibling "
-        "brother_name sister_name grandmother widow prison "
-        "jail arrest bail probation parole deportation asylum "
-        "refugee work_permit residence_permit "
-        "birth_certificate death_certificate "
-        "marriage_certificate property_value land_area "
-        "flat_number house_number rent_amount deposit_amount "
-        "salary_slip branch_code netbanking_id login_id "
-        "maiden birth_city birth_country native_town gotra "
-        "horoscope kundli zodiac sexual_orientation "
-        "body_weight bmi blood_sugar vaccination covid "
-        "tuberculosis hepatitis syphilis herpes hpv prostate "
-        "colonoscopy mammogram biopsy chemotherapy dialysis "
-        "transplant organ_donor blood_donor").split()
+    queries = ["visa_expiry", "vehicle_registration", "insurance_policy", "claim_amount", "hospital", "surgery", "blood_pressure", "cholesterol", "diabetes", "asthma", "epilepsy", "std", "sti", "pregnancy_test", "surrogacy", "child_name", "daughter", "son", "wife_name", "husband_name", "parent_name", "sibling", "brother_name", "sister_name", "grandmother", "widow", "prison", "jail", "arrest", "bail", "probation", "parole", "deportation", "asylum", "refugee", "work_permit", "residence_permit", "birth_certificate", "death_certificate", "marriage_certificate", "property_value", "land_area", "flat_number", "house_number", "rent_amount", "deposit_amount", "salary_slip", "branch_code", "netbanking_id", "login_id", "maiden", "birth_city", "birth_country", "native_town", "gotra", "horoscope", "kundli", "zodiac", "sexual_orientation", "body_weight", "bmi", "blood_sugar", "vaccination", "covid", "tuberculosis", "hepatitis", "syphilis", "herpes", "hpv", "prostate", "colonoscopy", "mammogram", "biopsy", "chemotherapy", "dialysis", "transplant", "organ_donor", "blood_donor"]
     for query in queries:
         preview = _preview(
             {"note": f"https://{E}/x?{query}={S}&y=1"})
@@ -238,7 +220,7 @@ def test_tracker_hosts_blocked():
               + "if (isTrackerHost('cdn.futurecdn.net')) "
               + "process.exit(4);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

@@ -81,7 +81,7 @@ console.log(JSON.stringify({
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script,
          GRANTS_JS.as_uri()],
-        capture_output=True, text=True, timeout=60, cwd=_ROOT)
+        capture_output=True, text=True, timeout=60, cwd=_ROOT, check=False)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
 
@@ -143,9 +143,7 @@ def test_ui_draft_focus_and_already_added_words():
 
 def test_backend_cleaning_and_refusals_stand(tmp_path, monkeypatch):
     from backend import config
-    from backend.folder_grants import (
-        FolderGrantError, clean_folder_path_input,
-        validate_grant_path)
+    from backend.folder_grants import FolderGrantError, clean_folder_path_input, validate_grant_path
 
     monkeypatch.setattr(config, "PROJECT_ROOT",
                         tmp_path / "SangamInstall")

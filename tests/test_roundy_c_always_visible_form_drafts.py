@@ -83,7 +83,7 @@ def test_life_forms_wired_everyday_text_not_wired():
     src = _read("js/features/calendar/life.js")
     for key in ("'life-add'", "'life-search'", "'life-calc'",
                 "'life-convert'", "'habit-add'"):
-        assert f"wireFormDraft" in src and key in src, key
+        assert "wireFormDraft" in src and key in src, key
     # The not-stored promise: no everyday tool form is wired.
     for marker in ("data-ev-format", "data-ev-qr", "data-ev-split",
                    "data-ev-password", "data-ev-money", "data-ev-text"):

@@ -306,9 +306,7 @@ def test_labels_and_refusal_apps_fresh():
 
 def test_mcp_secret_auto_fresh():
     import pytest
-
-    from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd)
+    from backend.auto_routing import _needs_from_request, candidate_cost_usd
     from backend.mcp.client import MCPClient, MCPToolResult
     from backend.permission_policy import is_secret_file_path
 
@@ -432,6 +430,7 @@ def test_beginner_paste_and_life_plain_spellings(
     from zoneinfo import ZoneInfo
 
     from backend.schemas import clean_username_paste
+
     from tests.test_rao_e import _auth, _client
 
     for shape in ("~beginner~", ">> beginner",
@@ -559,7 +558,7 @@ def test_preview_fill_tracker_robots_fixverify_paired():
               + "if (isTrackerHost('fonts.googleapis.com'))"
               + " process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
     for txt in ("User-agent: *\nCrawl-delay: 5, comment\n",
                 "User-agent: *\nCrawl-delay: 5 (comment)\n",

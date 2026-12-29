@@ -231,9 +231,8 @@ def test_one_time_and_pair_closing_quotes_bullet_labels():
 
 
 def test_cleaning_before_caps():
-    from pydantic import ValidationError
-
     from backend.schemas import AuthCredentialsIn, ProviderKeyIn
+    from pydantic import ValidationError
 
     # A 64-char name with its label still fits (clean first).
     name = "b" * 64
@@ -265,7 +264,7 @@ console.log(JSON.stringify(out));
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     for q in ("glasses", "reading glasses", "spectacles"):
@@ -318,7 +317,7 @@ console.log(JSON.stringify({ saved,
 """
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script],
-        cwd=_ROOT, capture_output=True, text=True, timeout=60)
+        cwd=_ROOT, capture_output=True, text=True, timeout=60, check=False)
     assert proc.returncode == 0, proc.stderr
     result = json.loads(proc.stdout.strip().splitlines()[-1])
     assert result["saved"] is True, result

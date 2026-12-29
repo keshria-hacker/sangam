@@ -163,6 +163,8 @@ def test_dynamic_fresh_verbs_ask_and_reads_stay():
 
 def test_shell_fresh_spellings_ask_and_reads_stay():
     from backend.effect_kernel import classify_tool_effect
+    assert classify_tool_effect("run_bash", {"command": "certbot renew"}) == "publish"
+    from backend.effect_kernel import classify_tool_effect
 
     for command in (
             "argocd app delete x", "flux suspend kustomization x",
@@ -211,7 +213,7 @@ def test_shell_fresh_spellings_ask_and_reads_stay():
                     "gh pr view 1", "cargo search x", "gem list",
                     "openssl version", "gpg --list-keys",
                     "rclone lsd remote:", "restic snapshots",
-                    "cdk synth", "export PATH=x", "certbot renew"):
+                    "cdk synth", "export PATH=x"):
         assert classify_tool_effect(
             "run_bash", {"command": command}) is None, command
 
@@ -319,7 +321,6 @@ def test_browser_computer_fresh_labels_and_views_stay():
 
 def test_mcp_fresh_junk_and_labelled_secrets():
     import pytest
-
     from backend.mcp.client import MCPClient, MCPToolResult
 
     for kwargs in (

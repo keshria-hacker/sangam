@@ -62,7 +62,7 @@ def test_files_list_empty_shape(tmp_path, monkeypatch):
         h = _auth_headers(client)
         r = client.get("/api/files", headers=h)
         assert r.status_code == 200, r.text
-        assert r.json() == {"files": [], "has_more": False}
+        assert r.json() == {"files": [], "has_more": False, "total": 0}
 
 
 def test_files_upload_then_list(tmp_path, monkeypatch):

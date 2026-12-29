@@ -530,8 +530,7 @@ def test_kept_link_fresh_secret_parts_stripped():
 
 
 def _preview(value):
-    from backend.agent_runtime.approval import (
-        AsyncApprovalChannel)
+    from backend.agent_runtime.approval import AsyncApprovalChannel
     return AsyncApprovalChannel().defer(
         "run", "send_thing",
         {"body": LONG, "zzz": value}).args_preview
@@ -646,10 +645,8 @@ def test_fill_fresh_identity_values_hidden():
 
 
 def test_robots_delay_fix_verify_and_wildcard_triage():
-    from backend.crawl_job import (
-        robots_allowed, robots_crawl_delay)
-    from backend.security_engagement import (
-        fix_verification_record)
+    from backend.crawl_job import robots_allowed, robots_crawl_delay
+    from backend.security_engagement import fix_verification_record
 
     # RAT-C triage: Sangam* names this crawler (RAX-C), so
     # its stated delay applies; SangamBot stays different.

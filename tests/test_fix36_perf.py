@@ -28,7 +28,6 @@
 """
 from __future__ import annotations
 
-from tests.route_request import empty_request
 import asyncio
 import json
 import os
@@ -39,6 +38,8 @@ from types import SimpleNamespace
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from tests.route_request import empty_request
 
 os.environ["TEST_MODE"] = "1"
 os.environ["SANGAM_MOCK_PROVIDER"] = "1"

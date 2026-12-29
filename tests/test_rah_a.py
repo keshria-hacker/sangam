@@ -287,9 +287,12 @@ def test_computer_stranger_labels_keys_apps():
 
 def test_browser_review_consumed_once():
     from backend.browser_agent import (
-        clear_browser_review, consume_browser_review,
-        get_browser_review, restore_browser_review,
-        store_browser_review)
+        clear_browser_review,
+        consume_browser_review,
+        get_browser_review,
+        restore_browser_review,
+        store_browser_review,
+    )
 
     store_browser_review("rah-run", "brv-1", "hash1")
     # A mismatched plan does not burn the review.
@@ -309,7 +312,6 @@ def test_browser_review_consumed_once():
 
 def test_mcp_constructor_junk_refused():
     import pytest
-
     from backend.mcp.client import MCPClient
 
     for kwargs in ({"command": []}, {"command": "srv"},
@@ -356,7 +358,6 @@ def test_mcp_error_data_bounded_and_iserror_strict():
 
 def test_mcp_cursor_name_and_duplicate_bounds():
     import pytest
-
     from backend.mcp.client import MCPClient, MCPError
 
     async def huge_cursor():

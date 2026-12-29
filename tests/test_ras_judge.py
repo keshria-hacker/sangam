@@ -342,7 +342,6 @@ def test_browser_computer_judge_labels_and_refusal():
 
 def test_mcp_secret_auto_judge():
     import pytest
-
     from backend.auto_routing import candidate_cost_usd
     from backend.mcp.client import MCPClient, MCPToolResult
     from backend.permission_policy import is_secret_file_path
@@ -648,7 +647,7 @@ def test_defensive_judge_preview_hiding_doors_trackers():
               + "if (isTrackerHost('media.net.evil.example')) "
               + "process.exit(3);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

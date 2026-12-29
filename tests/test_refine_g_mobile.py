@@ -58,7 +58,7 @@ def test_sidebar_law_and_mic_visible_pins():
 
 
 def test_browser_390_send_and_mic_on_screen_with_meta():
-    from tests.workspace_browser import shell, mount
+    from tests.workspace_browser import mount, shell
     with shell(390, 844) as page:
         mount(page)
         page.wait_for_timeout(400)

@@ -34,8 +34,7 @@ PASSWORD = "StrongPass123!"
 
 def _client(tmp_path, monkeypatch):
     from backend.config import settings
-    from backend.database import (
-        Base, _register_models, get_engine, reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
@@ -158,10 +157,11 @@ def test_colour_vision_saved_per_user(tmp_path, monkeypatch):
                     json={"username": "vision_two", "password": PASSWORD})
     if r.status_code not in (200, 201):
         # Seed second user in DB and log in.
+        import secrets
+
         from backend.auth import _hash_password
         from backend.database import AsyncSessionLocal
         from backend.models import User
-        import secrets
 
         async def _seed():
             async with AsyncSessionLocal() as db:
@@ -200,10 +200,11 @@ def test_delete_revokes_all_own_sessions_keeps_other(tmp_path,
     second = client.post("/api/auth/login",
                          json={"username": "delete_me",
                                "password": PASSWORD}).json()
+    import secrets
+
     from backend.auth import _hash_password
     from backend.database import AsyncSessionLocal
     from backend.models import User
-    import secrets
 
     async def _seed():
         async with AsyncSessionLocal() as db:

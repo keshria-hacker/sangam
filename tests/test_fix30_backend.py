@@ -255,7 +255,6 @@ def test_pipeline_budget_and_stage_input_validation():
 
 # ---------------------------------------------------------------- 6 huge offset
 def test_huge_offset_clamped_on_list_routes():
-    from tests.route_request import empty_request
     from backend.api_routes.crew_routes import list_crew_runs
     from backend.api_routes.deferred_routes import list_notes
     from backend.api_routes.email_routes import (
@@ -266,6 +265,8 @@ def test_huge_offset_clamped_on_list_routes():
     from backend.api_routes.life_routes import list_life_entries
     from backend.api_routes.memory_research_routes import list_research_jobs
     from backend.api_routes.notebooks_routes import list_all_notes
+
+    from tests.route_request import empty_request
 
     maker = _db()
 

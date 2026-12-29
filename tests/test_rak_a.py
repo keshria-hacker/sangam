@@ -213,7 +213,6 @@ def test_browser_computer_fresh_labels_review():
 
 def test_mcp_fresh_junk_refused():
     import pytest
-
     from backend.mcp.client import MCPClient
 
     for kwargs in (
@@ -289,7 +288,6 @@ def test_mcp_display_scrubs_fresh_secrets():
 
 def test_mcp_call_tool_junk_refused():
     import pytest
-
     from backend.mcp.client import MCPClient, MCPError
 
     async def main():
@@ -473,8 +471,11 @@ def test_secret_file_fresh_spellings():
 
 def test_auto_spellings_local_and_needs():
     from backend.auto_routing import (
-        _needs_from_request, candidate_cost_usd, is_auto_model,
-        rank_auto_candidates)
+        _needs_from_request,
+        candidate_cost_usd,
+        is_auto_model,
+        rank_auto_candidates,
+    )
 
     for name in ("auto/cheap", "AUTO/CHEAP ", " auto/fast ",
                  "Auto/Thrifty"):

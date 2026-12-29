@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Matched media and folder buttons to their screen-reader labels. Fixed
+  IPv6 approval previews and checked sensitive parent folders in workflows.
+  Updated the requirements registry to cover all 125 supplied entries.
+
 - Bounded nested approval and formatting work, avoided redundant database writes
   at startup, and fixed a race in the workspace restoration check.
 - Restored the pop-in animation and fixed account names in approval previews.

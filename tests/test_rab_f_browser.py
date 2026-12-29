@@ -194,7 +194,7 @@ def test_agent_tool_batch_mode(monkeypatch):
     pages = _pages(urls[0], urls[1])
     pages["https://b.example/robots.txt"] = (404, {}, b"")
     monkeypatch.setattr(wx, "_fetch_once", _fake_fetch(pages))
-    import backend.api_routes.common as common
+    from backend.api_routes import common
 
     async def _allows(db, owner_id):
         return True
@@ -217,8 +217,7 @@ def test_agent_tool_batch_mode(monkeypatch):
 # ------------------------------------------------- pdf + tracker blocking
 
 def test_pdf_action_validates_and_collects(tmp_path):
-    from backend.browser_agent import (
-        cleanup_browser_profile, run_browser_actions, validate_actions)
+    from backend.browser_agent import cleanup_browser_profile, run_browser_actions, validate_actions
 
     assert validate_actions([{"action": "pdf", "name": "report"}]) == [
         {"action": "pdf", "name": "report"}]

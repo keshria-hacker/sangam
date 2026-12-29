@@ -94,8 +94,7 @@ def test_mcp_schema_strict_json_no_external_ref():
 
 
 def test_auto_decision_finite_and_bool_price_unknown():
-    from backend.auto_routing import (
-        candidate_cost_usd, rank_auto_candidates)
+    from backend.auto_routing import candidate_cost_usd, rank_auto_candidates
 
     huge = {"id": "x::huge", "provider_id": "x",
             "input_price_per_token_usd": 1e308,

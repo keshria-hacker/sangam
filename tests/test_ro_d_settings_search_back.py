@@ -142,5 +142,5 @@ check('Back then clears in Settings', query === '' && idx === 2);
     result = subprocess.run(
         [node, "--input-type=module", "-e", script,
          str(FE / "js/shared/focus_trap.js")],
-        capture_output=True, text=True, timeout=60)
+        capture_output=True, text=True, timeout=60, check=False)
     assert result.returncode == 0, result.stdout + result.stderr

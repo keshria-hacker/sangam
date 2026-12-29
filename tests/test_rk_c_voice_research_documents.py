@@ -145,7 +145,7 @@ def test_voice_early_tap_waits_and_browser_lane_is_honest():
 def test_research_citations_labelled_and_only_real_sources_link():
     research = _read("js/features/knowledge/research.js")
     # Source list carries the [S#] label the report cites.
-    assert "`[${source.source_id}] ${source.title}`" in research
+    assert "`[${sourceLabel}] ${source.title}`" in research
     # Citation markers link only when the source exists and its
     # URL is a safe web link; invented markers stay plain text.
     assert "const citationNode = (id) => {" in research

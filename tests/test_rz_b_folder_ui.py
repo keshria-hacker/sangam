@@ -70,7 +70,7 @@ console.log(JSON.stringify(out));
     proc = subprocess.run(
         ["node", "--input-type=module", "-e", script,
          DIFF.as_uri(), GRANTS.as_uri()],
-        capture_output=True, text=True, timeout=60, cwd=ROOT)
+        capture_output=True, text=True, timeout=60, cwd=ROOT, check=False)
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
 

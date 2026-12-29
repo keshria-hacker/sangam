@@ -44,8 +44,7 @@ def test_chat_reload_names_sent_files(tmp_path, monkeypatch):
     import importlib
 
     from backend.config import settings
-    from backend.database import (AsyncSessionLocal, Base, get_engine,
-                                  reset_engine_for_testing)
+    from backend.database import AsyncSessionLocal, Base, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 

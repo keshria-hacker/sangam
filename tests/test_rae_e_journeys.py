@@ -199,7 +199,7 @@ def test_life_reminders_all_notified_and_import_shapes(
 
 def test_email_attachments_security_and_duplicate(
         tmp_path, monkeypatch):
-    import backend.email_inbox as email_inbox
+    from backend import email_inbox
 
     monkeypatch.setattr(
         email_inbox, "_resolver",

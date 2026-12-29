@@ -139,16 +139,15 @@ def test_gateway_address_paste_shapes(tmp_path, monkeypatch):
 
 
 def test_folder_path_backticks_and_known_percent_folders(tmp_path, monkeypatch):
+    # The isolated runner copies the repo into the scratch dir,
+    # so tmp_path sits inside the install: point the refusal
+    # roots elsewhere (the install refusal itself is correct).
+    from backend import config as backend_config
     from backend.folder_grants import (
         FolderGrantError,
         clean_folder_path_input,
         validate_grant_path,
     )
-
-    # The isolated runner copies the repo into the scratch dir,
-    # so tmp_path sits inside the install: point the refusal
-    # roots elsewhere (the install refusal itself is correct).
-    from backend import config as backend_config
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     monkeypatch.setattr(backend_config, "PROJECT_ROOT", elsewhere)

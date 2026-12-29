@@ -167,7 +167,7 @@ def test_readme_latest_milestone_is_current_round():
     # FIX21-SEC: pin follows the round-20 seam.
     # FIX24-SEC: pin follows the round-23 seam (stale at base).
     # After-round-50 README: current state section, no milestone wall.
-    assert "round 50 is complete" in readme
+    assert "Version 1.0.0" in readme
     assert "729 Implemented / 4 Partially" in readme
 
 

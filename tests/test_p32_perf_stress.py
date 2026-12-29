@@ -146,7 +146,7 @@ def test_no_route_shadowed_cross_router_any_lazy_order():
                          for name in lazy_names}
             served += eager + [r for name in order
                                for r in by_module[name]]
-        assert len(served) == 1358  # P51B86-G re-pin: +2 paths probed, 0 dup/shadow  # P49 re-base: +1 eager night-suggestions route
+        assert len(served) == 1385  # P51B86-G re-pin: +2 paths probed, 0 dup/shadow  # P49 re-base: +1 eager night-suggestions route
         for route in served:
             concrete = re.sub(r"\{[^}:]+:path\}", "a/b", route.path)
             concrete = re.sub(r"\{[^}]+\}", "sample", concrete)

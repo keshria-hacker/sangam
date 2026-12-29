@@ -227,8 +227,7 @@ def test_create_downloads_never_save_error_pages():
 
 
 def test_preview_goto_forward_link_destinations_named():
-    from backend.agent_runtime.approval import (
-        AsyncApprovalChannel)
+    from backend.agent_runtime.approval import AsyncApprovalChannel
 
     def preview(value):
         return AsyncApprovalChannel().defer(
@@ -247,8 +246,7 @@ def test_preview_goto_forward_link_destinations_named():
 
 def test_robots_comma_range_and_fix_verify_annotations():
     from backend.crawl_job import robots_crawl_delay
-    from backend.security_engagement import (
-        fix_verification_record)
+    from backend.security_engagement import fix_verification_record
 
     assert robots_crawl_delay(
         "User-agent: Sangam\nCrawl-delay: 5, 10\n") == 10.0
@@ -298,5 +296,5 @@ def test_disabled_slide_thumb_words_keep_aa():
     for fg, bg in (((0x5C, 0x53, 0x44), (0xE9, 0xDF, 0xCB)),
                    ((0xB0, 0xA5, 0x8F), (0x35, 0x30, 0x27))):
         eff = tuple(opacity * a + (1 - opacity) * b
-                    for a, b in zip(fg, bg))
+                    for a, b in zip(fg, bg, strict=True))
         assert _ratio(eff, bg) >= 4.5, (fg, bg)

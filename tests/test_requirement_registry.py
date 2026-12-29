@@ -41,9 +41,9 @@ def test_counts_are_script_derived_and_consistent():
     assert s["by_layer"]["SG"] == 733
     assert s["sg_status"] == {"Implemented": 729, "Partially implemented": 4}
     assert s["sg_partials"] == ["SG-0095", "SG-0184", "SG-0189", "SG-0676"]
-    assert s["by_layer"]["GIVEN"] == 122
+    assert s["by_layer"]["GIVEN"] == 125
     assert (s["given_url_rows"], s["given_unique_urls"],
-            s["given_name_only"]) == (116, 115, 6)
+            s["given_name_only"]) == (119, 118, 6)
     assert len(BY_ID) == len(ROWS)  # ids unique
 
 
@@ -128,4 +128,5 @@ def test_no_coverage_claim_in_registry_docs():
         "partial": 84, "unverified": 6}
     given = [r for r in ROWS if r["layer"] == "GIVEN"]
     assert all(r["current_state"].endswith("-recount-2026-12-23")
-               for r in given)
+               for r in given[:122])
+    assert [r["current_state"] for r in given[122:]] == ["adapted-recorded"] * 3

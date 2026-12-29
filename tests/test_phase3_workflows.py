@@ -280,5 +280,5 @@ def test_activity_workflow_runs_are_scoped_and_sorted(tmp_path, monkeypatch):
     rows = result.json()["runs"]
     assert [row["id"] for row in rows] == ["run-new", "run-old"]
     assert rows[0]["workflow_name"] == "Recent workflow"
-    assert set(rows[0]) == {"id", "workflow_name", "status", "started_at", "summary"}
+    assert set(rows[0]) == {"id", "workflow_id", "workflow_name", "status", "started_at", "summary"}
     assert client.get("/api/workflow-runs?limit=1", headers=headers).json()["runs"] == rows[:1]

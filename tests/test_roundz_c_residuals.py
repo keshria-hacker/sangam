@@ -135,8 +135,7 @@ def test_absent_ollama_stream_refuses_fast_plain(monkeypatch):
 
 def test_absent_ollama_list_and_fetch_bounded(monkeypatch):
     from backend.config import settings
-    from backend.providers.model_discovery import (
-        fetch_ollama_models, reset_ollama_cooldown)
+    from backend.providers.model_discovery import fetch_ollama_models, reset_ollama_cooldown
 
     with _SilentServer() as base:
         monkeypatch.setattr(settings, "OLLAMA_BASE_URL", base)

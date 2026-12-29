@@ -1,5 +1,8 @@
 # Sangam — next agent handover
 
+Review the newest CI run on PR #26. Check browser file deletion and the
+real MiniLM tests in particular. The local model download was blocked.
+
 The managed local Chromium blocks unpacked extensions. Check hosted zoom results.
 The Python jobs annotate failed test names in batches. Browser failures
 include the last matching verifier frame. Check both on the latest run.

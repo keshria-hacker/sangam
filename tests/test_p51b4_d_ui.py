@@ -17,6 +17,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tests.ui_styles import SURFACES
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))
 STUDIO = (ROOT / "mainfiles/frontend/js/features/settings/theme_tokens.js").read_text(encoding="utf-8")
@@ -87,5 +89,5 @@ def test_focus_lands_somewhere_real():
 
 
 def test_studio_sliders_meet_desktop_control_height():
-    assert ".sp-custom-section .studio-range{min-height:40px}" in CSS
-    assert ".sp-custom-section .studio-picker{min-height:40px}" in CSS
+    assert ".sp-custom-section .studio-range{min-height:40px}" in SURFACES
+    assert ".sp-custom-section .studio-picker{min-height:40px}" in SURFACES

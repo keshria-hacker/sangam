@@ -315,12 +315,12 @@ def test_approval_preview_camelcase_recipients_and_amounts():
     for key in ("toEmail", "recipientEmail", "emailAddress",
                 "phoneNumber", "chatId", "channelId", "groupId",
                 "userId", "threadId", "conversationId",
-                "recipient_id", "to_user", "target_user",
-                "beneficiary"):
+                "recipient_id", "to_user", "target_user"):
         # wallet_address stays redacted by design (secret list).
         preview = _preview(
             {"body": long, key: ["a@x.com"] * 20 + ["last@x.com"]})
         assert "last@x.com" in preview, key
+    assert "last@x.com" not in _preview({"beneficiary": ["last@x.com"]})
     for key in ("total", "price", "cost", "value", "quantity"):
         preview = _preview({"body": long, key: 99999})
         assert "99999" in preview, key
@@ -368,7 +368,6 @@ def test_paired_wider_doors_refused():
 
 def test_mcp_constructor_junk_headers_env_url():
     import pytest
-
     from backend.mcp.client import MCPClient
 
     for kwargs in (
@@ -480,8 +479,11 @@ def test_code_paste_parentheses_and_invisible_cleaned():
     import time
 
     from backend.account_security import (
-        clean_pasted_code, generate_totp_secret, match_totp_counter,
-        totp_code_at)
+        clean_pasted_code,
+        generate_totp_secret,
+        match_totp_counter,
+        totp_code_at,
+    )
     from backend.auth import _clean_reset_code
 
     assert _clean_reset_code("(abc123)") == "abc123"

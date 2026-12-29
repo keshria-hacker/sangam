@@ -25,9 +25,10 @@ class Usability126H(unittest.TestCase):
     def test_settings_search_named_section_not_suppressed(self):
         s = read("js/features/settings/settings_page.js")
         self.assertIn("const namedSection = (section) => {", s)
-        self.assertIn("qwords.every((w, i) => words[i] === w)", s)
+        self.assertIn("qwords.every((w) => words.includes(w))", s)
         self.assertIn(
-            "(!controlSections.has(section.id) || namedSection(section))", s)
+            "(!controlSections.has(section.id) || (namedSection(section)", s)
+        self.assertIn("s.id === section.id && control[0] === section.label", s)
 
     def test_composer_hint_is_aria_description(self):
         s = read("js/features/chat/chat.js")

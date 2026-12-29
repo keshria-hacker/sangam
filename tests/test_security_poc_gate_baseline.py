@@ -26,7 +26,7 @@ def _run_gate(tmp_path: Path, files: list[Path], *extra: str):
         [sys.executable, str(_GATE), "--baseline",
          str(tmp_path / "baseline.json"), *extra,
          *[str(f) for f in files]],
-        capture_output=True, text=True, cwd=tmp_path, timeout=300)
+        capture_output=True, text=True, cwd=tmp_path, timeout=300, check=False)
 
 
 def test_new_validated_high_fails_without_baseline(tmp_path):

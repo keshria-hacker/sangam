@@ -28,8 +28,7 @@ if str(_ROOT / "mainfiles") not in sys.path:
 
 def _api_client(tmp_path, monkeypatch, db_name):
     from backend.config import settings
-    from backend.database import (Base, _register_models, get_engine,
-                                  reset_engine_for_testing)
+    from backend.database import Base, _register_models, get_engine, reset_engine_for_testing
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
@@ -117,9 +116,7 @@ def test_notebook_delete_undo_restores_children_and_links(
     _db(_link)
 
     async def _seed(db):
-        from backend.models import (NotebookInsight,
-                                    NotebookSavedTransform,
-                                    NotebookTransform, User)
+        from backend.models import NotebookInsight, NotebookSavedTransform, NotebookTransform, User
         from sqlalchemy import select
         owner = (await db.execute(select(User))).scalars().first().id
         db.add_all([
@@ -248,8 +245,7 @@ def test_project_delete_undo_restores_whole_project(
 
     async def _seed(db):
         from backend.auth import _hash_password
-        from backend.models import (Project, ProjectMember,
-                                    ProjectPlanItem, User)
+        from backend.models import Project, ProjectMember, ProjectPlanItem, User
         from sqlalchemy import select, update
         owner = (await db.execute(select(User))).scalars().first()
         # Untrusted instructions must stay untrusted through Undo.

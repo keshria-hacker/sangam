@@ -101,7 +101,6 @@ def test_mode_guidance_is_visible_outside_more():
 
 def test_provider_errors_name_the_real_problem():
     import httpx
-
     from backend.response_events import Errteamstegory, normalize_error
 
     def failure(status, payload):

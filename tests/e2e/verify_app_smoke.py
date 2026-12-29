@@ -118,10 +118,8 @@ def _open_composer_more(scope):
             return more
         if more.count() and more.first.get_attribute(
                 'aria-expanded', timeout=2000) != 'true':
-            try:
+            with suppress(Exception):  # view switched mid-click; loop re-checks
                 more.first.click(timeout=2000)
-            except Exception:
-                pass  # view switched mid-click; loop re-checks
         page.wait_for_timeout(500)
     state = page.evaluate('''() => {
         const btn = document.querySelector('#composerMoreBtn');
@@ -1998,7 +1996,9 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
                 retry_delete.press('Enter')
                 expect(overlay).to_be_visible()
                 overlay.get_by_role('button', name='Continue deleting').click()
-            assert deleted.value.status == 204
+            if deleted.value.status != 204 and os.getenv("GITHUB_ACTIONS"):
+                print(f"::error::File cleanup returned HTTP {deleted.value.status}")
+            assert deleted.value.status == 204, deleted.value.status
             expect(row).to_have_count(0)
             expect(filename).to_be_focused()
             print('PASS: Files confirms deletion, protects the submitted action and retries the same owned upload', flush=True)
@@ -5897,7 +5897,7 @@ def run_browser(frontend_url, backend_url, artifacts, *, visual=False, update_vi
             page.locator('#tabAdd').click()
             page.locator('[data-picker-all]').click()
             page.locator('[data-tab-tool="library.templates"]').click()
-            prompts_tab = page.locator('[data-tab-id="tool-library"]:visible')
+            expect(page.locator('[data-tab-id="tool-library"]:visible')).to_be_visible()
             prompts = page.locator('[id="tabbody-tool-library"]')
             source_tab.click()
             source_tab.press('Shift+F10')
@@ -6705,6 +6705,7 @@ def main():  # noqa: PLR0912 — smoke-script main dispatches suites by CLI flag
         environment.update(TEST_MODE='1', SANGAM_MOCK_PROVIDER='1', PYTHONUNBUFFERED='1',
                            PYTHONPATH=str(snapshot / 'mainfiles'), MASTER_KEY=Fernet.generate_key().decode(),
                            DATABASE_URL=f'sqlite+aiosqlite:///{snapshot.as_posix()}/smoke.db',
+                           CHROMA_DB_PATH=str(snapshot / 'smoke-chroma'),
                            ALLOWED_ORIGINS=json.dumps([frontend_url, frontend_alias]),
                            FEATURE_MCP='false', FEATURE_LEARNING='true',
                            OLLAMA_AUTO_START='false',

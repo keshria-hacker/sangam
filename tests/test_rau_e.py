@@ -95,7 +95,7 @@ def test_automation_plain_triggers_actions_sections_born_off(
     refused = client.post(f"/api/automations/{brief_id}/run",
                           headers=h, json={})
     assert refused.status_code == 409, refused.text
-    for trigger, weekday, month_day in (
+    for trigger, _weekday, month_day in (
             ("daily at 9 o'clock", None, None),
             ("each morning at 9", None, None),
             ("9:00 every morning", None, None),

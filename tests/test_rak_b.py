@@ -86,7 +86,7 @@ def test_username_label_paste():
 
 
 def test_pair_code_label_paste_and_box_length():
-    from backend.lan_pairing import Pairing, find_pairing_by_code, PAIRINGS
+    from backend.lan_pairing import PAIRINGS, Pairing, find_pairing_by_code
 
     pairing = Pairing(user_id="u1", device_name="Phone", code="123456")
     PAIRINGS[pairing.pairing_id] = pairing

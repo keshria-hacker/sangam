@@ -489,7 +489,7 @@ function removedRowHtml(grant) {
         grant.exists ? '' : ' It was not found just now; it may have been moved or renamed.'}</span>
     </div>
     <button type="button" class="btn-secondary btn-sm" data-readd-grant
-      aria-label="Add ${escapeHtml(grant.path)} again">Add again</button>
+      aria-label="Add again: ${escapeHtml(grant.path)}">Add again</button>
   </li>`;
 }
 

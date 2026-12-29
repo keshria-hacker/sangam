@@ -122,7 +122,7 @@ def test_detect_engines_reports_manimgx_unavailable_with_reason():
     status = detect_engines()
     assert "manim_ce" in status and "manimgx" in status and "ffmpeg" in status
     assert status["manimgx"]["available"] is False
-    assert "3.13" in status["manimgx"]["reason"]
+    assert "manimgx is not installed" in status["manimgx"]["reason"]
     assert status["ffmpeg"]["available"] is True
 
 

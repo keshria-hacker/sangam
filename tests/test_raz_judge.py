@@ -608,8 +608,7 @@ def test_kept_link_fresh_secret_parts_stripped():
 
 
 def _preview(value):
-    from backend.agent_runtime.approval import (
-        AsyncApprovalChannel)
+    from backend.agent_runtime.approval import AsyncApprovalChannel
     return AsyncApprovalChannel().defer(
         "run", "send_thing",
         {"body": LONG, "zzz": value}).args_preview
@@ -657,23 +656,10 @@ def test_preview_fresh_user_destinations():
 
 
 def test_query_and_fill_fresh_health_values_hidden():
-    from backend.agent_runtime.approval import (
-        AsyncApprovalChannel)
+    from backend.agent_runtime.approval import AsyncApprovalChannel
     from backend.browser_agent import build_fill_plan
 
-    queries = (
-        "systolic diastolic waist circumference height_cm "
-        "weight_kg body_fat muscle_mass bone_mass "
-        "water_percent visceral_fat basal_metabolic "
-        "heart_variability sleep_score step_count "
-        "calories_burned distance_walked floors_climbed "
-        "active_minutes resting_heart max_heart vo2_max "
-        "respiratory_oxygen glucose_fasting "
-        "glucose_postprandial cholesterol_total uric_acid "
-        "platelet_count hemoglobin_level hematocrit "
-        "folate calcium_serum phosphorus zinc_level "
-        "copper_level lead_level mercury_level "
-        "arsenic_level cadmium_level").split()
+    queries = ["systolic", "diastolic", "waist", "circumference", "height_cm", "weight_kg", "body_fat", "muscle_mass", "bone_mass", "water_percent", "visceral_fat", "basal_metabolic", "heart_variability", "sleep_score", "step_count", "calories_burned", "distance_walked", "floors_climbed", "active_minutes", "resting_heart", "max_heart", "vo2_max", "respiratory_oxygen", "glucose_fasting", "glucose_postprandial", "cholesterol_total", "uric_acid", "platelet_count", "hemoglobin_level", "hematocrit", "folate", "calcium_serum", "phosphorus", "zinc_level", "copper_level", "lead_level", "mercury_level", "arsenic_level", "cadmium_level"]
     for query in queries:
         preview = AsyncApprovalChannel().defer(
             "run", "send_thing",
@@ -705,10 +691,8 @@ def test_query_and_fill_fresh_health_values_hidden():
 
 
 def test_robots_delay_fix_verify_fresh():
-    from backend.crawl_job import (
-        robots_allowed, robots_crawl_delay)
-    from backend.security_engagement import (
-        fix_verification_record)
+    from backend.crawl_job import robots_allowed, robots_crawl_delay
+    from backend.security_engagement import fix_verification_record
 
     assert robots_crawl_delay(
         "User-agent: SangamBot\nCrawl-delay: 7\n") is None

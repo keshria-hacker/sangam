@@ -170,7 +170,8 @@ def test_project_deletion_reviews_changes_and_keeps_conversations_private(tmp_pa
     assert guest.post("/api/chats/shared", content=token).status_code == 200
     confirmation["review_revision"] = owner.get(review_path, headers=headers).json()["review_revision"]
     removed = owner.request("DELETE", path, headers=headers, json=confirmation)
-    assert removed.status_code == 204, removed.text
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["ok"] and removed.json()["undo_journal_id"]
     assert owner.get(path, headers=headers).status_code == 404
     assert guest.post("/api/chats/shared", content=token).status_code == 404
     assert owner.get("/api/privacy/chat-shares", headers=headers).json()["shares"] == []

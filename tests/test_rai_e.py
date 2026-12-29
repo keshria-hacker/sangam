@@ -75,11 +75,10 @@ def _auth(client, username="rai_e_user"):
 
 
 def _seed_email_account(enabled):
-    from sqlalchemy import select
-
     from backend.database import AsyncSessionLocal
     from backend.email_models import EmailAccount
     from backend.models import User
+    from sqlalchemy import select
 
     async def _seed():
         async with AsyncSessionLocal() as db:
@@ -100,7 +99,7 @@ def test_email_off_account_never_tests_or_sends(tmp_path, monkeypatch):
     h = _auth(client)
     acct_id = _seed_email_account(enabled=False)
 
-    import backend.api_routes.email_routes as email_routes
+    from backend.api_routes import email_routes
     calls = []
 
     async def fake_test(acct):

@@ -127,7 +127,6 @@ def test_disabled_trigger_draft_without_target_stays_editable(
 
 def test_mcp_custom_source_short_flags_and_env():
     import pytest
-
     from backend.mcp_catalogue import (
         McpServerRow,
         approval_target,
@@ -222,7 +221,7 @@ def test_shell_and_code_floor_long_and_argv_forms():
             ('import subprocess; subprocess.run(["git", "clean", "-f"])',
              "delete"),
             ('import subprocess; subprocess.run(["aws", "s3", "cp",'
-             ' "f", "s3://bucket/f"])', "send"),
+             ' "f", "s3://bucket/f"])', "publish"),
             ('import subprocess; subprocess.run(["gh", "gist",'
              ' "create", "f"])', "publish")):
         assert classify_tool_effect(

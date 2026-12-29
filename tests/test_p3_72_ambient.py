@@ -265,14 +265,16 @@ async def _seed_approval(run_id, approval_id, tool):
 def test_strip_always_and_revoke(client):
     h = _auth(client)
     asyncio.run(_seed_run("p372_user"))
-    asyncio.run(_seed_approval("run-p372", "appr-p372", "write_file"))
+    asyncio.run(_seed_approval("run-p372", "appr-p372", "read_file"))
     asyncio.run(_seed_approval("run-p372", "gate-p372", "stage_gate"))
+    asyncio.run(_seed_approval("run-p372", "write-p372", "write_file"))
 
     strip = client.get("/api/approvals/strip", headers=h)
     assert strip.status_code == 200
     ids = {i["id"]: i for i in strip.json()["pending"]}
     assert ids["appr-p372"]["can_always"] is True
     assert ids["gate-p372"]["can_always"] is False
+    assert ids["write-p372"]["can_always"] is False
 
     # Always refused for a gate.
     r = client.post("/api/approvals/gate-p372/always", headers=h)
@@ -283,7 +285,7 @@ def test_strip_always_and_revoke(client):
     assert r.json()["choice"] == "allow_always"
     tools = {t["tool"]: t["choice"] for t in
              client.get("/api/permissions/tools", headers=h).json()["tools"]}
-    assert tools["write_file"] == "allow_always"
+    assert tools["read_file"] == "allow_always"
     # Decided approvals leave the strip; second decision refused.
     ids = {i["id"] for i in
            client.get("/api/approvals/strip", headers=h).json()["pending"]}
@@ -291,7 +293,7 @@ def test_strip_always_and_revoke(client):
     assert client.post(
         "/api/approvals/appr-p372/always", headers=h).status_code == 409
     # Revoke returns to ask.
-    r = client.put("/api/permissions/tools/write_file",
+    r = client.put("/api/permissions/tools/read_file",
                    json={"choice": "ask"}, headers=h)
     assert r.status_code == 200 and r.json()["choice"] == "ask"
 

@@ -185,7 +185,7 @@ def test_driver_host_canonical_and_artefact_names(tmp_path):
           "\nif (a.endsWith('/page.pdf')) process.exit(1);"
           "\nif (a.toLowerCase() === b.toLowerCase()) process.exit(2);\n")
     proc = subprocess.run(["node", "-e", script],
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, check=False)
     assert proc.returncode == 0, proc.stderr
 
 

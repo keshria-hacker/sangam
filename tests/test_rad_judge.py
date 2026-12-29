@@ -84,8 +84,7 @@ def test_batch_preview_warning_survives_long_hosts_and_tail():
 
 
 def test_idna_deviation_hosts_are_distinct_sites():
-    from backend.web_extract import _canonical_host_key
-    from backend.web_extract import _canonical_origin
+    from backend.web_extract import _canonical_host_key, _canonical_origin
 
     # ß is not ss under IDNA2008/UTS-46 (browsers resolve
     # xn--fa-hia.example); merging them fetched the wrong
@@ -102,8 +101,7 @@ def test_idna_deviation_hosts_are_distinct_sites():
 
 
 def test_allday_end_before_start_same_date_refuses():
-    from backend.calendar_events import CalendarError
-    from backend.calendar_events import normalise_event_payload
+    from backend.calendar_events import CalendarError, normalise_event_payload
 
     with pytest.raises(CalendarError):
         normalise_event_payload({
