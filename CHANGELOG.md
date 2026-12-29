@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Fixed Python 3.11 imports that broke file deletion, connector URLs and
+  dictation. Poster export now measures only visible text rows. Added
+  FFmpeg to CI and isolated the settings used by startup and Ollama tests.
+
 - Fixed a race where a delayed node response could replace the selected
   connection in the knowledge graph.
 

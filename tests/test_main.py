@@ -424,6 +424,14 @@ class RootEndpointTests(unittest.TestCase):
             self.assertEqual(body["status"], "running")
 
 
+def tearDownModule():
+    # These tests reload main while config and database exports are patched.
+    # Rebind the real imports once the patch contexts have exited.
+    from backend import main
+
+    importlib.reload(main)
+
+
 if __name__ == "__main__":
     unittest.main()
 

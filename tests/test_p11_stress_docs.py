@@ -83,8 +83,14 @@ def test_poster_nowrap_tall_text_overlay_is_budgeted(real_pil):
         render_poster_png(design, scale=3)
 
 
-def test_poster_long_word_narrow_box_renders_fast(real_pil):
+def test_poster_long_word_narrow_box_renders_fast(real_pil, monkeypatch):
+    from unittest.mock import Mock
+
+    from backend import poster_design
     from backend.poster_design import render_poster_png, validate_poster_design
+
+    measure = Mock(wraps=poster_design._measure_line)
+    monkeypatch.setattr(poster_design, "_measure_line", measure)
     design = validate_poster_design({
         "version": 1, "width": 400, "height": 400, "background": "#FFFFFF",
         "layers": [{"id": "t", "type": "text", "name": "T", "x": 0, "y": 0,
@@ -93,6 +99,9 @@ def test_poster_long_word_narrow_box_renders_fast(real_pil):
     start = time.monotonic()
     png = render_poster_png(design, scale=1)
     assert time.monotonic() - start < 10
+    # Seven visible lines, each with a binary search of at most ten steps.
+    # Never measure the hundreds of rows clipped by the layer.
+    assert 0 < measure.call_count < 100
     assert real_pil.open(io.BytesIO(png)).size == (400, 400)
 
 

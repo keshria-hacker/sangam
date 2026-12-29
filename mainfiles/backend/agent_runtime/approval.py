@@ -2309,11 +2309,10 @@ def _destination_preview(args: dict, tool: str = "") -> str | None:
                     # RAR-C: tel:0091… parses the number as a
                     # host with an invalid port; it is the
                     # recipient, not a service.
-                    _special = (f"{scheme}:"
-                                f"{parsed.netloc + parsed.path
-                                   if scheme == 'payto'
-                                   else parsed.path
-                                   or parsed.netloc}")
+                    recipient = (parsed.netloc + parsed.path
+                                 if scheme == "payto"
+                                 else parsed.path or parsed.netloc)
+                    _special = f"{scheme}:{recipient}"
                 elif _bare_host in ("wa.me", "api.whatsapp.com"):
                     # RAU-C: api.whatsapp.com/send?phone=…
                     # names its recipient in the query.

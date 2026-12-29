@@ -1,5 +1,9 @@
 # Sangam — current state (single source of truth)
 
+Reproduced the file delete HTTP 500 on Python 3.11 and verified 204 after
+fixing approval imports. Regenerated the inventory of 192 tables. The
+poster stress case ran in 0.09 s after limiting layout to visible rows.
+
 Reproduced the graph keyboard failure from 71fd0f830 with a delayed registry
 response. The three focused knowledge browser checks pass after the fix.
 

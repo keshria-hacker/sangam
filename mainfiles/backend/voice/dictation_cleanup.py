@@ -2064,8 +2064,8 @@ def _greek_and_letters(cleaned: str) -> str:
         r"(?<![A-Za-z])([A-Za-z])\s+(union|intersection)\s+"
         r"([A-Za-z])(?![A-Za-z])",
         lambda m: f"{m.group(1)} "
-        f"{'\u222a' if m.group(2).lower() == 'union' else '\u2229'}"
-        f" {m.group(3)}", cleaned, flags=re.IGNORECASE)
+        + ("\u222a" if m.group(2).lower() == "union" else "\u2229")
+        + f" {m.group(3)}", cleaned, flags=re.IGNORECASE)
     cleaned = _sub(
         r"(?<![A-Za-z])([A-Za-z])\s+(?:does not belong to|"
         r"not belongs to)\s+(?:set\s+)?([A-Za-z])(?![A-Za-z])",
@@ -2082,8 +2082,8 @@ def _greek_and_letters(cleaned: str) -> str:
         r"\b([A-Za-z]{1,3})\s+(parallel|perpendicular)"
         r"(?:\s+to)?\s+([A-Za-z]{1,3})\b",
         lambda m: f"{m.group(1)} "
-        f"{'\u2225' if m.group(2).lower() == 'parallel' else '\u22a5'}"
-        f" {m.group(3)}", cleaned, flags=re.IGNORECASE)
+        + ("\u2225" if m.group(2).lower() == "parallel" else "\u22a5")
+        + f" {m.group(3)}", cleaned, flags=re.IGNORECASE)
     cleaned = _sub(
         rf"\b([A-Za-z])\s+tends to\s+"
         rf"(infinity|{en}|\d+)\b",

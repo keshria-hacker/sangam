@@ -230,22 +230,34 @@ def test_select_tools_real_embedding_36_tools():
     assert reduction > 50.0
 
 
-def test_select_tools_real_embedding_code_agent_turn():
+def test_select_tools_real_embedding_code_agent_turn(capsys):
     """Measured reduction on a REAL code-agent turn (14 tools -> 5):
     the selected tools are the file/code ones, and the schema-token
     estimate drops. This is the number the batch file reports —
     measured locally, never the source's "up to 80%" claim.
-    Order is the hybrid score (cosine + name-token bonus, FIX-1):
-    read/write name-match the prompt, edit_file beats wait_timer."""
+    Exact name matches come first, then the highest hybrid scores.
+    Description edits can change the relative scores within each group."""
     cands = [{"name": name,
               "description": default_registry.definition(name).description}
              for name in CODE_AGENT_TOOLS]
     result = select_tools(
         "Write a Python function that reads a CSV file and plots the "
         "data as a bar chart", cands, max_tools=5)
-    assert result["selected"] == [
-        "read_file", "write_file", "list_files", "execute_code",
-        "edit_file"], result
+    selected = result["selected"]
+    expected = {"read_file", "write_file", "list_files", "execute_code", "edit_file"}
+    if os.getenv("GITHUB_ACTIONS") and set(selected) != expected:
+        # Only named built-in tools from this fixed fixture belong in CI.
+        with capsys.disabled():
+            names = [name for name in selected if name in CODE_AGENT_TOOLS]
+            print("::notice::Code tool ranking: " + ", ".join(names))
+    assert result["narrowed"] and not result["fallback"], result
+    assert len(selected) == 5 and set(selected) == expected, result
+    assert set(selected[:2]) == {"read_file", "write_file"}, result
+    scores = result["scores"]
+    assert set(scores) == set(CODE_AGENT_TOOLS)
+    assert scores[selected[0]] >= scores[selected[1]]
+    assert scores[selected[2]] >= scores[selected[3]] >= scores[selected[4]]
+    assert scores[selected[4]] >= max(scores[name] for name in scores.keys() - expected)
     assert "web_search" not in result["selected"]
     full_tokens = schema_token_estimate(default_registry.schemas(CODE_AGENT_TOOLS))
     selected_tokens = schema_token_estimate(

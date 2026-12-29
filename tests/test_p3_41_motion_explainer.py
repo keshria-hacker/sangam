@@ -118,11 +118,17 @@ def test_validate_steps_defaults_and_bad_shapes():
 # ---------------------------------------------------------------------------
 
 
+def _check_manimgx_reason(status):
+    version = tuple(map(int, status["python_version"].split(".")[:2]))
+    expected = "manimgx requires Python >= 3.13" if version < (3, 13) else "manimgx is not installed"
+    assert expected in status["manimgx"]["reason"]
+
+
 def test_detect_engines_reports_manimgx_unavailable_with_reason():
     status = detect_engines()
     assert "manim_ce" in status and "manimgx" in status and "ffmpeg" in status
     assert status["manimgx"]["available"] is False
-    assert "manimgx is not installed" in status["manimgx"]["reason"]
+    _check_manimgx_reason(status)
     assert status["ffmpeg"]["available"] is True
 
 
@@ -320,7 +326,7 @@ def test_motion_status_and_template_routes(tmp_path, monkeypatch):
     r = client.get("/api/motion/engines", headers=h)
     assert r.status_code == 200, r.text
     assert r.json()["manimgx"]["available"] is False
-    assert "3.13" in r.json()["manimgx"]["reason"]
+    _check_manimgx_reason(r.json())
     r = client.get("/api/motion/templates", headers=h)
     assert r.status_code == 200, r.text
     templates = r.json()["templates"]

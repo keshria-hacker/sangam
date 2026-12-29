@@ -1,10 +1,10 @@
 # Sangam — next agent handover
 
+Check the development push for the MiniLM tool ranking, combined coverage
+and browser release. The local Python 3.11 smoke now deletes files with 204.
+
 The graph keyboard fixture now resolves node metadata after opening a
 connection. Preserve this order to catch stale responses.
-
-Check both GitHub workflows for the latest development commit. Check browser file deletion and the
-real MiniLM tests in particular. The local model download was blocked.
 
 The managed local Chromium blocks unpacked extensions. Check hosted zoom results.
 The Python jobs annotate failed test names in batches. Browser failures

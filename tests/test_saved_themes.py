@@ -26,7 +26,7 @@ for _p in (str(ROOT), str(ROOT / "mainfiles")):
         sys.path.insert(0, _p)
 
 os.environ["TEST_MODE"] = "1"
-os.environ["DATABASE_URL"] = "sqlite://"
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite://")
 from cryptography.fernet import Fernet  # noqa: E402
 
 os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())

@@ -57,6 +57,8 @@ import json
 import math
 import re
 import unicodedata
+from collections.abc import Iterator
+from itertools import islice
 from pathlib import Path
 
 POSTER_PRESETS: list[dict] = [
@@ -1037,21 +1039,21 @@ def _measure_line(layer: dict, line: str, size: int, probe) -> float:
 
 
 def _measured_lines(  # noqa: PLR0912 — wrap + cluster-safe break
-        layer: dict, width: int, size: int, measure) -> list[str]:
+        layer: dict, width: int, size: int, measure) -> Iterator[str]:
     """Wrap by measured glyph width; long words break by character."""
     if not layer.get("wrap", True):
-        return (layer["text"] or "").split("\n")
-    lines: list[str] = []
+        yield from (layer["text"] or "").split("\n")
+        return
     for paragraph in (layer["text"] or "").split("\n"):
         words = paragraph.split()
         if not words:
-            lines.append("")
+            yield ""
             continue
         line = ""
         for word in words:
             while measure(word) > width and len(word) > 1:
                 if line:
-                    lines.append(line)
+                    yield line
                     line = ""
                 # Binary-search the longest fitting prefix: stepping
                 # down one character at a time re-measures O(n^2)
@@ -1074,17 +1076,16 @@ def _measured_lines(  # noqa: PLR0912 — wrap + cluster-safe break
                         in ("Mn", "Mc", "Me")
                         or word[cut] in "\u094d\u200c\u200d"):
                     cut += 1
-                lines.append(word[:cut])
+                yield word[:cut]
                 word = word[cut:]  # noqa: PLW2901 — remainder
             if not line:
                 line = word
             elif measure(f"{line} {word}") <= width:
                 line = f"{line} {word}"
             else:
-                lines.append(line)
+                yield line
                 line = word
-        lines.append(line)
-    return lines
+        yield line
 
 
 def _draw_text_layer(layer: dict, scale: int):
@@ -1102,7 +1103,10 @@ def _draw_text_layer(layer: dict, scale: int):
     size = max(8, round(layer["font_size"] * scale))
     probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
     measure = lambda s: _measure_line(layer, s, size, probe)  # noqa: E731
-    lines = _measured_lines(layer, w, size, measure)
+    # Only wrap and measure rows the overlay can display. On narrow layers,
+    # one long word can otherwise trigger thousands of invisible glyph runs.
+    line_px = size * layer["line_height"]
+    lines = list(islice(_measured_lines(layer, w, size, measure), math.ceil(h / line_px)))
     widest = max((measure(line) for line in lines if line), default=0)
     pad = max(0, math.ceil(widest) - w)
     if layer["italic"]:
@@ -1120,11 +1124,8 @@ def _draw_text_layer(layer: dict, scale: int):
             "this scale; shrink the layer or export at 1x.")
     overlay = Image.new("RGBA", (w + 2 * pad, h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
-    line_px = size * layer["line_height"]
     colour = _hex_rgb(layer["color"]) + (255,)
     for i, line in enumerate(lines):
-        if i * line_px > h:
-            break  # below the overlay: drawing it only costs time
         if not line:
             continue
         runs = _line_runs(layer, line, size)

@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+Browser CI runs Python 3.11. Compile the backend with that interpreter
+when editing modules used by lazy routes. The Python test jobs use 3.13.
+
 Graph nodes and connections share the detail panel. Check delayed responses
 with verify_knowledge_graph_keyboard when editing that panel.
 

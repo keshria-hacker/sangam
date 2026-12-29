@@ -128,7 +128,7 @@ class GoogleBackend(_Base):
         if item_id.startswith("mail:"):
             mid = _check_id(item_id[5:])
             data = _json(_request(
-                "GET", f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{quote(mid, safe="")}",
+                "GET", f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{quote(mid, safe='')}",
                 self._token, params={"format": "metadata"}))
             headers = {h.get("name", ""): h.get("value", "")
                        for h in (data.get("payload") or {}).get("headers", [])}
@@ -136,13 +136,13 @@ class GoogleBackend(_Base):
                          data.get("snippet") or "", kind="message")
         fid = _check_id(item_id)
         meta = _json(_request(
-            "GET", f"https://www.googleapis.com/drive/v3/files/{quote(fid, safe="")}",
+            "GET", f"https://www.googleapis.com/drive/v3/files/{quote(fid, safe='')}",
             self._token, params={"fields": "id,name,mimeType,description"}))
         body = meta.get("description") or ""
         if str(meta.get("mimeType", "")).startswith("application/vnd.google-apps"):
             try:
                 resp = _request(
-                    "GET", f"https://www.googleapis.com/drive/v3/files/{quote(fid, safe="")}/export",
+                    "GET", f"https://www.googleapis.com/drive/v3/files/{quote(fid, safe='')}/export",
                     self._token, params={"mimeType": "text/plain"})
                 body = resp.text[:MAX_BODY_CHARS]
             except BackendError:
@@ -202,12 +202,12 @@ class NotionBackend(_Base):
     def read(self, item_id: str):
         pid = _check_id(item_id)
         page = _json(_request(
-            "GET", f"https://api.notion.com/v1/pages/{quote(pid, safe="")}",
+            "GET", f"https://api.notion.com/v1/pages/{quote(pid, safe='')}",
             self._token, headers=self._headers))
         body = ""
         try:
             blocks = _json(_request(
-                "GET", f"https://api.notion.com/v1/blocks/{quote(pid, safe="")}/children",
+                "GET", f"https://api.notion.com/v1/blocks/{quote(pid, safe='')}/children",
                 self._token, headers=self._headers, params={"page_size": 100}))
             lines = []
             for block in blocks.get("results", []):
@@ -227,7 +227,7 @@ class NotionBackend(_Base):
             raise ValueError(f"unknown action: {action}")
         pid = _check_id(item_id)
         page = _json(_request(
-            "PATCH", f"https://api.notion.com/v1/pages/{quote(pid, safe="")}",
+            "PATCH", f"https://api.notion.com/v1/pages/{quote(pid, safe='')}",
             self._token, headers=self._headers,
             json={"archived": action == "archive"}))
         return _item(pid, self._title(page), kind="page",
@@ -263,14 +263,14 @@ class MicrosoftBackend(_Base):
         if item_id.startswith("mail:"):
             mid = _check_id(item_id[5:])
             data = _json(_request(
-                "GET", f"https://graph.microsoft.com/v1.0/me/messages/{quote(mid, safe="")}",
+                "GET", f"https://graph.microsoft.com/v1.0/me/messages/{quote(mid, safe='')}",
                 self._token))
             body = ((data.get("body") or {}).get("content") or "")[:MAX_BODY_CHARS]
             return _item(item_id, data.get("subject") or "Message", body,
                          kind="message")
         fid = _check_id(item_id.removeprefix("drive:"))
         data = _json(_request(
-            "GET", f"https://graph.microsoft.com/v1.0/me/drive/items/{quote(fid, safe="")}",
+            "GET", f"https://graph.microsoft.com/v1.0/me/drive/items/{quote(fid, safe='')}",
             self._token))
         return _item(item_id, data.get("name"), data.get("description") or "",
                      kind="file")
