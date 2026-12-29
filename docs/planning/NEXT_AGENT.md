@@ -1,5 +1,8 @@
 # Sangam — next agent handover
 
+The graph keyboard fixture now resolves node metadata after opening a
+connection. Preserve this order to catch stale responses.
+
 Check both GitHub workflows for the latest development commit. Check browser file deletion and the
 real MiniLM tests in particular. The local model download was blocked.
 

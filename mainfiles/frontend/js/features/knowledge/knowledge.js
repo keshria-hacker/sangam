@@ -1706,8 +1706,11 @@ async function runEnricher(bodyEl, nodeId, enricherId, btn) {
       // that honestly instead of the delta's counts.
       : `Already in the graph (${plural((data.nodes || []).length, 'neighbour')} found).`;
     showToast({ type: 'success', title: msg });
-    renderDetail(bodyEl);
+    // Keep the graph delta, but never replace a newer detail view.
+    const stillViewing = btn.isConnected;
+    if (stillViewing) renderDetail(bodyEl);
     layoutAndRender(bodyEl);
+    if (!stillViewing) return;
     // renderDetail rebuilds the panel, so the status is written
     // after it — writing before would be wiped by the re-render.
     const freshStatus = bodyEl.querySelector('#knDetail [data-kn-enrich-status]');
@@ -1790,7 +1793,8 @@ function renderDetail(bodyEl) {
         <button class="btn-secondary" type="button" data-enricher="${escapeHtml(e.id)}" title="${escapeHtml(e.description || '')}">${escapeHtml(e.label)}</button>`).join('')}</div>
       <p class="settings-hint" data-kn-enrich-status role="status"></p>` : ''}`;
 
-  panel.querySelector('#knDetailClose').addEventListener('click', () => {
+  const closeButton = panel.querySelector('#knDetailClose');
+  closeButton.addEventListener('click', () => {
     const closedId = state.selectedNode?.id;
     const wasCanvas = state.selectedVia === 'canvas';
     state.selectedNode = null;
@@ -1820,7 +1824,9 @@ function renderDetail(bodyEl) {
   // lands so the Expand menu appears without another click.
   if (!state.enrichers) {
     void ensureEnrichers(bodyEl).then(() => {
-      if (state.selectedNode?.id === nd.id && panel.isConnected) renderDetail(bodyEl);
+      // Nodes and connections share the panel. Only the original view
+      // still owns this button when the registry finishes loading.
+      if (state.selectedNode?.id === nd.id && closeButton.isConnected) renderDetail(bodyEl);
     });
   }
   panel.querySelectorAll('.kn-related-btn').forEach((btn) => {

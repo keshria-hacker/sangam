@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Fixed a race where a delayed node response could replace the selected
+  connection in the knowledge graph.
+
 - Enabled CI and the security gate on direct pushes to development.
 
 - Matched media and folder buttons to their screen-reader labels. Fixed

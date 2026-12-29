@@ -9863,6 +9863,11 @@ def verify_knowledge_graph_keyboard(page, url):
         const original = window.fetch;
         window.fetch = (url, options) => {
             const path = String(url);
+            if (path.endsWith('/knowledge/graph/enrichers')) {
+                return new Promise(resolve => {
+                    window.finishEnrichers = () => resolve(Response.json({enrichers: []}));
+                });
+            }
             if (path.includes('/knowledge/graph?')) return new Promise(resolve => graphRequests.push({url:path, resolve}));
             if (path.endsWith('/memory/observations?limit=20')) return Promise.resolve(Response.json({observations: []}));
             if (path.endsWith('/notebooks')) return Promise.resolve(Response.json({notebooks: []}));
@@ -9915,6 +9920,13 @@ def verify_knowledge_graph_keyboard(page, url):
     print('PASS: Knowledge graph text view lists nodes and connections, and a keyboard node selection opens its details without losing focus')
     edge_btn = text_view.locator('.kn-graph-edge-btn', has_text='From Alpha note to Beta document')
     edge_btn.press('Enter')
+    # Let the previous node's pending registry request finish after the
+    # connection opens. Its response must leave the active detail intact.
+    page.evaluate('''async () => {
+        window.finishEnrichers();
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+    }''')
     expect(page.locator('#knDetail')).to_contain_text('Connection')
     expect(page.locator('#knDetail')).to_contain_text('INFERRED')
     expect(page.locator('#knDetail')).to_contain_text('keyword_match')

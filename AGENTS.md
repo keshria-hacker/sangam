@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+Graph nodes and connections share the detail panel. Check delayed responses
+with verify_knowledge_graph_keyboard when editing that panel.
+
 Pushes to development run both CI and the security gate even without an open PR.
 
 Use the HTTP request fixture in tests/route_request.py for direct calls to

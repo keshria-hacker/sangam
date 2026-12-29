@@ -1,5 +1,8 @@
 # Sangam — current state (single source of truth)
 
+Reproduced the graph keyboard failure from 71fd0f830 with a delayed registry
+response. The three focused knowledge browser checks pass after the fix.
+
 PR #26 is closed. Use the development push runs for current verification.
 
 CI follow-up to ee812be41. The workspace tab suite passed in local Chromium.
