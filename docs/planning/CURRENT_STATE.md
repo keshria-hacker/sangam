@@ -1,5 +1,9 @@
 # Sangam — current state (single source of truth)
 
+Routing conflict, discard and stale-list checks passed five consecutive
+Chromium runs. The coverage notice preserved exit codes for both a passing
+fixture and a failing fixture.
+
 Browser release, MiniLM ranking and both security checks passed on 2e2c07a40.
 After isolating workflow fetches, scoping media assertions to result cards
 and measuring sort CPU on the calling thread, 68 focused tests passed locally.

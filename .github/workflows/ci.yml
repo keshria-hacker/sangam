@@ -75,7 +75,11 @@ jobs:
       - name: Enforce combined coverage gate
         run: |
           python -m coverage combine coverage-data/coverage-*
-          python -m coverage report --fail-under=66
+          set -o pipefail
+          python -m coverage report --fail-under=66 | awk '
+            { print }
+            $1 == "TOTAL" { print "::notice::Combined Python coverage " $NF " (minimum 66%)" }
+          '
       - name: Validate browser scripts
         run: find mainfiles/frontend/js -name "*.js" -print0 | xargs -0 -n1 node --check
       - name: Validate frontend module graph (parse + link)

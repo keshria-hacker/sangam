@@ -4,6 +4,7 @@ Synchronize pause and cancel tests with the workflow node's get_capped call.
 A global HTTP client mock also intercepts unrelated background work.
 Check lexical and embedding ranking together when changing tool selection.
 
+Confirm discarding unsaved route edits before activating the next control.
 The native dialog close event is queued. Preserve a newer keyboard focus
 target in the sidebar. See verify_sidebar_archive_menu.
 

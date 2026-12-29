@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Verified the unsaved routing rule confirmation before testing stale actions.
+  Added combined coverage to the GitHub check summary.
+
 - Reduced allocations when ranking models by remaining quota. Isolated
   workflow requests and checked the rendered media result and keyboard focus
   directly in browser tests.

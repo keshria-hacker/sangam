@@ -11101,6 +11101,13 @@ def verify_routing_rule_edits(page, url):
     expect(keywords).to_have_value('My unsaved keyword')
     expect(rows.first).to_contain_text('independent update')
     form.get_by_role('button', name='Cancel').press('Enter')
+    # Cancel opens a lazy confirmation for the unsaved conflict. Finish
+    # that interaction before sending keys to the stale list controls.
+    discard = page.get_by_role('alertdialog', name='Discard your unsaved words?')
+    expect(discard).to_be_visible()
+    discard.get_by_role('button', name='Discard changes').press('Enter')
+    expect(form).to_have_count(0)
+    expect(routes.locator('#routeAdd')).to_be_focused()
     page.evaluate('routing.setRoutes(routing.getRoutes().reverse())')
     rows.first.get_by_role('button', name='Delete rule').press('Enter')
     expect(routes.locator('[data-route-list-status]')).to_contain_text('Review the refreshed list')

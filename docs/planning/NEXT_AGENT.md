@@ -1,7 +1,8 @@
 # Sangam — next agent handover
 
 Check the development push for workflow controls, the media browser test
-and routing performance. The last hosted MiniLM and browser checks passed.
+and routing performance. Check the routing confirmation in the browser run.
+The verify job reports combined coverage in its annotations.
 The local network cannot download the Chroma archive.
 
 The graph keyboard fixture now resolves node metadata after opening a
