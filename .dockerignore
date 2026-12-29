@@ -96,9 +96,12 @@ mainfiles/acp_server.py
 mainfiles/lsp_server.py
 mainfiles/sangam_client.py
 mainfiles/sangam_client.ts
-mainfiles/config/
 mainfiles/extensions/
 *.md
+mainfiles/config/*
+!mainfiles/config/skills/
+!mainfiles/config/skills/**
+mainfiles/config/skills/.pack_state.json
 LICENSE
 NOTICE
 start.bat
