@@ -23,6 +23,7 @@ runs:
       env:
         SANGAM_URL: ${{ inputs.url }}
         SANGAM_TOKEN: ${{ inputs.token }}
+        SANGAM_CHECKS: ${{ inputs.checks }}
       run: >-
         python mainfiles/cli.py gate
-        --checks "${{ inputs.checks }}" --json
+        --checks "$SANGAM_CHECKS" --json

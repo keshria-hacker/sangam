@@ -63,9 +63,19 @@ def test_dockerignore_excludes_nested_user_data():
     assert "!mainfiles/config/skills/" in patterns
     assert "!mainfiles/config/skills/**" in patterns
     assert patterns.index("!mainfiles/config/skills/**") > patterns.index("*.md")
-    assert patterns.index("mainfiles/config/skills/.pack_state.json") > patterns.index(
-        "!mainfiles/config/skills/**"
+    skills_include = patterns.index("!mainfiles/config/skills/**")
+    assert patterns.index("mainfiles/config/skills/.pack_state.json",
+                          skills_include + 1) > skills_include
+    assert "!mainfiles/backend/skills/**/SKILL.md" in patterns
+    assert "!mainfiles/backend/teams/personas/**/*.md" in patterns
+    assert patterns.index("!mainfiles/backend/skills/**/SKILL.md") > patterns.index(
+        "*.md"
     )
+    assert patterns.index("!mainfiles/backend/teams/personas/**/*.md") > patterns.index(
+        "*.md"
+    )
+    assert "mainfiles/backend/skills/**/references/**/*.md" in patterns
+    assert "mainfiles/backend/skills/**/templates/**/*.md" in patterns
     for excluded in ("tests/", "docs/", "desktop/", "scripts/",
                      "integration-program/"):
         assert excluded in patterns

@@ -37,17 +37,28 @@ jobs:
       - name: Changed Python/JS files
         id: changed
         run: |
+          set -euo pipefail
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             BASE="${{ github.event.pull_request.base.sha }}"
           else
             BASE="${{ github.event.before }}"
           fi
-          git diff --name-only --diff-filter=AM "$BASE" "${{ github.sha }}" -- '*.py' '*.js' '*.mjs' '*.cjs' '*.ts' > changed.txt || true
-          echo "changed files:"; cat changed.txt
+          if [[ "$BASE" =~ ^0+$ ]]; then
+            echo "::error::The push has no prior commit; refusing to skip the security scan."
+            exit 1
+          fi
+          git diff --find-renames --find-copies-harder --name-only -z --diff-filter=ACMR \
+            "$BASE" "${{ github.sha }}" -- '*.py' '*.js' '*.mjs' '*.cjs' '*.ts' > changed.txt
+          mapfile -d '' CHANGED_FILES < changed.txt
+          printf 'changed files:\n'
+          if ((${#CHANGED_FILES[@]})); then
+            printf '  %s\n' "${CHANGED_FILES[@]}"
+          fi
       - name: PoC-validated security gate
         run: |
-          if [ -s changed.txt ]; then
-            python scripts/security_poc_gate.py --out security-poc-report.json $(cat changed.txt)
+          mapfile -d '' CHANGED_FILES < changed.txt
+          if ((${#CHANGED_FILES[@]})); then
+            python scripts/security_poc_gate.py --out security-poc-report.json -- "${CHANGED_FILES[@]}"
           else
             echo "No Python/JS files changed; gate passes vacuously."
           fi

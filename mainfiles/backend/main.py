@@ -759,10 +759,27 @@ def create_app() -> FastAPI:
         # API key under the old provider id; migrate it once so the
         # renamed gateway module keeps working.
         try:
+            from sqlalchemy import update
+
             from .database import AsyncSessionLocal
-            from .models import ProviderKey
+            from .models import ProviderKey, ProviderModelLockout
             from .provider_keys import delete_provider_key_row, get_legacy_provider_key_row
             async with AsyncSessionLocal() as _s:
+                # Owned keys are account-scoped and are not covered by
+                # the ownerless-row migration below. Keep every key in
+                # each account's pool under the canonical provider id.
+                await _s.execute(
+                    update(ProviderKey)
+                    .where(ProviderKey.provider_id == "omniroute",
+                           ProviderKey.user_id.is_not(None))
+                    .values(provider_id="gateway")
+                )
+                await _s.execute(
+                    update(ProviderModelLockout)
+                    .where(ProviderModelLockout.provider_id == "omniroute",
+                           ProviderModelLockout.user_id.is_not(None))
+                    .values(provider_id="gateway")
+                )
                 row = await get_legacy_provider_key_row(_s, "omniroute")
                 if row is not None:
                     _enc = row.api_key_encrypted
@@ -775,7 +792,7 @@ def create_app() -> FastAPI:
                     # key stays unattributed, never guessed-owned.
                     if await get_legacy_provider_key_row(_s, "gateway") is None:
                         _s.add(ProviderKey(provider_id="gateway", user_id=None, api_key_encrypted=_enc))
-                    await _s.commit()
+                await _s.commit()
         except Exception as exc:  # noqa: BLE001
             logger.debug(f"Gateway key migration skipped: {exc}")
         # SWARM-B: extension registration off the readiness path
