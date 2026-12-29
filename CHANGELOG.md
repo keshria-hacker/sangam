@@ -1,5 +1,7 @@
 # Sangam changelog
 
+- Enabled CI and the security gate on direct pushes to development.
+
 - Matched media and folder buttons to their screen-reader labels. Fixed
   IPv6 approval previews and checked sensitive parent folders in workflows.
   Updated the requirements registry to cover all 125 supplied entries.

@@ -1,5 +1,7 @@
 # Sangam — current state (single source of truth)
 
+PR #26 is closed. Use the development push runs for current verification.
+
 CI follow-up to ee812be41. The workspace tab suite passed in local Chromium.
 The hosted smoke check failed on file deletion. The next run reports the HTTP
 status and uses its own vector store. Hosted verification is still pending.

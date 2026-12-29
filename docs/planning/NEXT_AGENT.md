@@ -1,13 +1,13 @@
 # Sangam — next agent handover
 
-Review the newest CI run on PR #26. Check browser file deletion and the
+Check both GitHub workflows for the latest development commit. Check browser file deletion and the
 real MiniLM tests in particular. The local model download was blocked.
 
 The managed local Chromium blocks unpacked extensions. Check hosted zoom results.
 The Python jobs annotate failed test names in batches. Browser failures
 include the last matching verifier frame. Check both on the latest run.
 
-Check PR #26 on the current development SHA. For the history and resize
+For the history and resize
 tests use a 1440px desktop, as the sidebar becomes a drawer below 1380px.
 Keep the combined Python coverage gate at 66%.
 
