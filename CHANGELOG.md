@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Tested the model advisor with three hardware inventories. Isolated the
+  chat pagination database setting and checked the empty-chat HTTP status.
+
 - Shortened the Design command label and verified the Agents retry against
   a working control inside the recovered panel.
 

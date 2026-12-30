@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+Model advisor API tests should supply a known GPU inventory. Hosted
+runners may list a display adapter without reporting any video memory.
+
 In verify_ui_polish_lazy_mounts, open Work once to test its default Agents
 section. Confirm retry by checking the New agent button inside the panel.
 

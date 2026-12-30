@@ -236,15 +236,25 @@ def test_provider_scoring_implausible_measurement_ignored():
 
 # ------------------------------------------------------------ API routes
 
-def test_hardware_api_carries_gpu_inventory(client):
+@pytest.mark.parametrize("gpus,status,vram", [
+    ([], "unknown", None),
+    ([{"name": "Display adapter", "backend": "unknown", "vram_gb": None}], "unknown", None),
+    ([{"name": "Discrete GPU", "backend": "cuda", "vram_gb": 12.0}], "nvidia", 12.0),
+])
+def test_hardware_api_carries_gpu_inventory(client, monkeypatch, gpus, status, vram):
+    # GitHub runners can expose a display adapter even without a VRAM probe.
+    # Control discovery while exercising the real hardware summary and route.
+    monkeypatch.setattr(model_fit.platform, "system", lambda: "Linux")
+    monkeypatch.setattr(model_fit, "_detect_gpus", lambda runner: gpus)
+    monkeypatch.setattr(fit_routes, "_HW_CACHE", {"value": None, "at": 0})
     h = _auth_headers(client)
     r = client.get("/api/models/hardware", headers=h)
     assert r.status_code == 200, r.text
     body = r.json()
-    assert "gpus" in body and "backends" in body
-    assert body["vram_status"] in ("unknown", "nvidia", "rocm", "unified")
-    # This machine: no GPU tool answers, so the honest answer is unknown.
-    assert body["vram_gb"] is None and body["gpus"] == []
+    assert body["gpus"] == gpus
+    assert body["backends"] == sorted({gpu["backend"] for gpu in gpus})
+    assert body["vram_status"] == status
+    assert body["vram_gb"] == vram
 
 
 def test_get_recommend_matches_post(client):

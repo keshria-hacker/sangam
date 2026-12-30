@@ -1,5 +1,9 @@
 # Sangam — current state (single source of truth)
 
+The hardware and pagination checks passed in separate local runs before
+and after fixture changes. The revised modules passed 33 tests. The
+original empty-chat failure on 163e40471 did not reproduce locally.
+
 PR #27 follow-up. The Design command label passed the frontend branding
 check after shortening. All 30 focused tests passed. The Agents lazy-load
 retry check passed five consecutive Chromium runs after removing a second

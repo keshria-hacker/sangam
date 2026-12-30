@@ -1,8 +1,7 @@
 # Sangam — next agent handover
 
-For PR #27 check the runs after 5f7bd2e89. The earlier browser failure
-was at the Retry Agents click and the branding check flagged the old
-Design command label.
+Check both PR #27 workflows after 163e40471. Shards 2 and 6 previously
+reported an empty chat response and a host-dependent hardware assertion.
 
 For the web interface, start with [the refinement prompt](../SANGAM_UI_BRIEF.md).
 Run verify_centered_chat, verify_web_search_palette and

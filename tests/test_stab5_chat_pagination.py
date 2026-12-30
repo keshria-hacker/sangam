@@ -34,15 +34,11 @@ from sqlalchemy.event import listen  # noqa: E402
 MODEL = "ollama::test-model"
 
 
-def _bind_test_engine(tmp_path) -> None:
-    test_db = tmp_path / "test.db"
-    settings.DATABASE_URL = f"sqlite+aiosqlite:///{test_db}"
-    reset_engine_for_testing()
-
-
 @pytest.fixture
-async def client(tmp_path):
-    _bind_test_engine(tmp_path)
+async def client(tmp_path, monkeypatch):
+    test_db = tmp_path / "test.db"
+    monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite+aiosqlite:///{test_db}")
+    reset_engine_for_testing()
     engine = get_engine()
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
@@ -252,8 +248,12 @@ async def test_export_still_streams_whole_history(auth_client):
 
 @pytest.mark.asyncio
 async def test_empty_chat_revision_is_none(auth_client):
-    chat_id, _ = await _seed_chat(await _owner_id(), 0)
-    data = (await auth_client.get(f"/api/chats/{chat_id}")).json()
+    owner_id = await _owner_id()
+    assert owner_id is not None
+    chat_id, _ = await _seed_chat(owner_id, 0)
+    resp = await auth_client.get(f"/api/chats/{chat_id}")
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
     assert data["messages"] == []
     assert data["message_count"] == 0
     assert data["has_more"] is False
