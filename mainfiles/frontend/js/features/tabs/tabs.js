@@ -63,7 +63,7 @@ function resolveTool(tool) {
   return null;
 }
 
-function whenSectionReady(tabId, select) {
+export function whenSectionReady(tabId, select) {
   const tab = openTabs.find((item) => item.id === tabId);
   if (!tab) return;
   clearTimeout(tab.sectionTimer);
@@ -95,7 +95,7 @@ function activateSection(tabId, dest, section) {
       try { activator.fn(section); } catch {}
       return true;
     }
-    for (const attr of ['data-worksection', 'data-createsub', 'data-libtab', 'data-knsection']) {
+    for (const attr of ['data-libtab', 'data-knsection']) {
       const btn = mount.querySelector(`[${attr}="${CSS.escape(section)}"]`);
       if (btn) { btn.click(); return true; }
     }
@@ -105,7 +105,21 @@ function activateSection(tabId, dest, section) {
 
 /** Show a destination and, if given, its section. */
 export function showToolSection(dest, section) {
-  activateSection(showTool(dest), dest, section);
+  if (dest === 'work' || dest === 'create') {
+    const track = dest === 'create' && section === 'media-track';
+    const id = track ? 'media' : dest === 'create' && section === 'pipeline' ? 'studio' : section;
+    const feature = resolveFeature(`${dest}.${id}`);
+    const tabId = showTool(feature?.id || dest);
+    if (track) whenSectionReady(tabId, (mount) => {
+      const gallery = mount.querySelector('[data-mj-gallery]');
+      gallery?.scrollIntoView({ block: 'start' });
+      return Boolean(gallery);
+    });
+    return tabId;
+  }
+  const tabId = showTool(dest);
+  activateSection(tabId, dest, section);
+  return tabId;
 }
 
 const openTabs = []; // [{ id, tool, title, icon, mounted }]
@@ -125,9 +139,6 @@ const splitViews = new Set([
   DOCUMENTS_FEATURE, 'library.templates', 'library.skills', CHAT_WORKSPACE, CHAT_ATTACHMENT_WORKSPACE,
   'knowledge', 'work', 'knowledge.projects', 'knowledge.files', 'knowledge.research',
   'settings.models', 'work.artifacts',
-  // D-P4-A2-2: split works at destination granularity — a destination tab
-  // carries tool=<dest> and no featId, so every destination needs its
-  // own entry here ('work'/'knowledge' were already present).
   'library', 'create', 'settings',
 ]);
 const wideWorkspace = matchMedia('(min-width: 1120px)');
@@ -151,7 +162,7 @@ const panelByDefault = () => getSetting('artifactOpenMode') !== 'tab';
 
 function supportsSplit(tab) {
   if (tab === DEFAULT_CHAT) return Boolean($('#workspaceViews'));
-  return splitViews.has(tab?.featId || tab?.tool);
+  return splitViews.has(tab?.featId || tab?.tool) || Boolean(tab?.featId && splitViews.has(resolveFeature(tab.featId)?.dest));
 }
 
 function splitTab(id) {
@@ -269,10 +280,7 @@ export function restoreWorkspaceSession(username) {
       for (const tab of openTabs) tab.pinned = saved.pinned.includes(tab.id);
     }
   } finally { restoring = false; }
-  // D-P4-A2-2: a saved feature tab restores as its destination tab — map a
-  // saved feat- tab id to the destination tab that now hosts that section.
-  // Tabs that were actually restored (per-document tabs, chat workspaces)
-  // keep their own id; only the missing ones are mapped.
+  // Map older feature ids only when the tab is still a grouped destination.
   const savedTabId = (id) => {
     if (typeof id !== 'string') return id;
     if (id === 'main' || openTabs.some((tab) => tab.id === id)) return id;
@@ -836,13 +844,27 @@ function renderTabStrip() {
   const list = $('#toolTabList');
   if (!list) return;
   const focusedTabId = document.activeElement?.closest('[data-tab-id]')?.dataset.tabId;
-  list.innerHTML = '';
-  for (const t of openTabs) {
-    const el = document.createElement('div');
+  // Retain tab nodes and listeners on switches. Rebuild only when
+  // pinning changes the controls or the visible title changes.
+  for (const [index, t] of openTabs.entries()) {
+    const old = t.stripElement;
+    const reuse = old && t.stripPinned === t.pinned && t.stripTitle === t.title;
+    const el = reuse ? old : document.createElement('div');
+    if (!reuse) {
+      old?.remove();
+      t.stripElement = el;
+      t.stripPinned = t.pinned;
+      t.stripTitle = t.title;
+    }
+    if (list.children[index] !== el) list.insertBefore(el, list.children[index] || null);
     el.className = 'tab' + (t.id === activeTabId ? ' tab-active' : '');
     el.setAttribute('role', 'tab');
     el.setAttribute('aria-selected', t.id === activeTabId || t.id === besideTabId);
     el.setAttribute('tabindex', t.id === activeTabId ? '0' : '-1');
+    if (reuse) {
+      if (el.hasAttribute('data-beside') !== (t.id === besideTabId)) updateTabLabel(t, el);
+      continue;
+    }
     el.dataset.tabId = t.id;
     el.id = `tab-${t.id}`;
     el.setAttribute('aria-controls', `tabbody-${t.id}`);
@@ -902,8 +924,8 @@ function renderTabStrip() {
       delete el.dataset.tabDrop;
       moveTab(source, t.id, isAfter(e));
     });
-    list.appendChild(el);
   }
+  while (list.children.length > openTabs.length) list.lastElementChild.remove();
   const mainTab = $('#mainTab');
   if (mainTab) {
     mainTab.setAttribute('aria-controls', 'chatView');
@@ -1164,28 +1186,13 @@ export function getChatWorkspaceActions(target) {
   return openTabs.find((tab) => tab.id === id)?.chatWorkspace || null;
 }
 
-/** Open (or focus) a tool tab. Feature ids (and legacy versions of them)
- *  open their section inside the destination tab; destination ids open
- *  whole-page tabs; remaining old ids resolve through ALIASES to their
- *  destination + section.
- *
- *  D-P4-A2-2 (F-P1-17) — ONE tab model: grouped sections. A feature is a
- *  section of its destination, never its own tab: opening it focuses the
- *  destination tab (creating it if needed) and activates the section. The
- *  old order-dependent rule (destination tab when one happened to be open,
- *  a new feature tab otherwise) is gone — the same action now has the same
- *  outcome regardless of history. Per-item tabs are unaffected: a document
- *  opened by artifact still gets its own tab via openFeatureTab /
- *  openArtifactWorkspace, as do chat workspaces and attachments.
- *  Session restore uses the same path, so a saved feature tab restores as
- *  its destination tab at that section. Returns the tab id. */
+/** Open the same workspace from the picker, shortcuts, chat or session restore. */
 export function openToolTab(tool) {
   const feat = resolveFeature(tool);
+  if (feat?.dest === 'work' || feat?.dest === 'create') return openFeatureTab(feat);
   if (feat) {
     // The section id is the part after the destination prefix, and it
-    // already matches the destination's own section ids in every case
-    // (work.agents -> agents, create.data -> data, knowledge.files ->
-    // files, library.templates -> templates, settings.models -> models).
+    // (for example knowledge.files -> files).
     const section = feat.id.slice(feat.dest.length + 1);
     const destTab = openTabs.find((t) => t.tool === feat.dest);
     if (destTab) {
@@ -1270,6 +1277,12 @@ export function getActiveViewTool() {
  * Shows the tool, then clicks its sub-tab (polls briefly for async renders).
  */
 export function showToolSub(tool, subAttr, subId) {
+  if (subAttr === 'data-createsub' || subAttr === 'data-worksection') return showToolSection(tool, subId);
+  if (subAttr === 'data-agentsub') {
+    const name = subId === 'prompt-ide' ? 'prompts' : subId === 'runs' ? 'history' : subId;
+    return showToolSection('work', name);
+  }
+  if (subAttr === 'data-codesub') return showToolSection('work', subId === 'spec' ? 'spec' : 'code');
   const tabId = showTool(tool);
   whenSectionReady(tabId, (mount) => {
     const btn = mount.querySelector(`[${CSS.escape(subAttr)}="${CSS.escape(subId)}"]`);
@@ -1331,6 +1344,8 @@ async function closeTabs(requested, keep = 'main') {
     const index = openTabs.indexOf(tab);
     if (index < 0) continue;
     clearTimeout(tab.sectionTimer);
+    cancelAnimationFrame(tab.sectionTimer);
+    savedFocusByTab.delete(tab.id);
     tab.dispose?.();
     if (tab.tool === CHAT_WORKSPACE) discardWorkspaceChatDrafts(tab.id);
     if (tab.tool) sectionActivators.delete(tab.tool);
@@ -1379,6 +1394,7 @@ async function mountTab(tab) {
   container.tabIndex = -1;
   container.setAttribute('aria-labelledby', `tab-${tab.id}`);
   container.dataset.tool = tab.isFeature ? tab.featId : tab.tool;
+  if (tab.isFeature) container.dataset.workspace = resolveFeature(tab.featId).dest;
   const refreshLabel = () => {
     const element = document.getElementById(`tab-${tab.id}`);
     if (element) updateTabLabel(tab, element);

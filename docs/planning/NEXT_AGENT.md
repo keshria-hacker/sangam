@@ -1,7 +1,8 @@
 # Sangam — next agent handover
 
-Mono is local on development. The owner requested no publication.
-Check Settings → Appearance → Ready looks with both Mono and Paper.
+For a quick phone check, open Create, type an Image prompt, then search
+Create for Design and enter a brief. Switch between tabs and check both
+drafts. Run tests/test_independent_tool_tabs.py and tests/test_mono_theme.py.
 The full memory tests need the cached MiniLM archive.
 
 For the web interface, start with [the refinement prompt](../SANGAM_UI_BRIEF.md).

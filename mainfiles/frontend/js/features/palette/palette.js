@@ -129,14 +129,6 @@ function buildActions() {
     { id: 'knowledge', label: 'Open Knowledge', run: () => import('../tabs/tabs.js').then((m) => m.showTool('knowledge')) },
   );
   actions.push({
-    id: 'teams', label: 'Open Agent teams',
-    run: () => import('../tabs/tabs.js').then((m) => m.showToolSub('agents', 'data-agentsub', 'teams')),
-  });
-  actions.push({
-    id: 'compare', label: 'Compare models',
-    run: () => import('../tabs/tabs.js').then((m) => m.showToolSub('agents', 'data-agentsub', 'compare')),
-  });
-  actions.push({
     id: 'runs', label: 'Open Activity', keywords: 'runs run history jobs',
     run: () => import('../tabs/tabs.js').then((m) => m.openToolTab('work.activity')),
   });

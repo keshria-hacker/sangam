@@ -7,8 +7,11 @@ for fresh and cached colours, preset switching and contrast.
 Model advisor API tests should supply a known GPU inventory. Hosted
 runners may list a display adapter without reporting any video memory.
 
-In verify_ui_polish_lazy_mounts, open Work once to test its default Agents
-section. Confirm retry by checking the New agent button inside the panel.
+Work and Create are search directories. Register each tool in
+tabs/features.js and list it in tabs/directory.js. Use its feature ID
+for shortcuts, saved tabs and tests. Check deferred loading, switching,
+independent drafts and close confirmation in verify_workspace_tabs.py
+and tests/test_independent_tool_tabs.py.
 
 When testing rejection of changed input, assert the fixture really changed.
 A constant replacement can match the original.
@@ -193,8 +196,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (421,193 B gz with Mono,
-   33,807 B headroom; never
+   455,000 B gz (421,291 B gz with Mono,
+   33,709 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

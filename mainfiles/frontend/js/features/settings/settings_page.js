@@ -1597,7 +1597,7 @@ export function renderSettingsPage(bodyEl) {
       <aside class="sp-sidebar" aria-label="Settings list">
         <div class="sp-search">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-          <input type="search" id="spSearchInput" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">
+          <input type="search" id="spSearchInput" name="settings-search" autocomplete="off" class="provider-key-input" placeholder="Search settings…" aria-label="Search settings" aria-controls="spList">
           <button type="button" id="spSearchClear" class="sp-search-clear" aria-label="Clear settings search" hidden><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <nav class="sp-cats" id="spCats" aria-label="Settings categories"></nav>
@@ -1709,6 +1709,9 @@ export function renderSettingsPage(bodyEl) {
     }
     syncCatsOverflow();
     syncCatsTabStops();
+    if (window.matchMedia('(max-width:760px)').matches) {
+      catsEl.querySelector('.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   }
 
   // P13-UI6: the settings nav is ONE Tab stop, not 19 on every
@@ -1727,8 +1730,9 @@ export function renderSettingsPage(bodyEl) {
     if (!current) return;
     const items = [...catsEl.querySelectorAll('button.sp-cat')];
     const index = items.indexOf(current);
-    const target = e.key === 'ArrowDown' ? items[index + 1]
-      : e.key === 'ArrowUp' ? items[index - 1]
+    const rtl = document.documentElement.dir === 'rtl';
+    const target = e.key === 'ArrowDown' || e.key === (rtl ? 'ArrowLeft' : 'ArrowRight') ? items[index + 1]
+      : e.key === 'ArrowUp' || e.key === (rtl ? 'ArrowRight' : 'ArrowLeft') ? items[index - 1]
       : e.key === 'Home' ? items[0]
       : e.key === 'End' ? items.at(-1)
       : null;

@@ -165,8 +165,10 @@ checked against the CSS on 2026-12-25.
   shortcuts); notifications from the palette.
 - Tabs: `role="tablist"` / `role="tab"` / `aria-selected`, roving
   tabindex, arrows move, Home/End jump. Main chat is pinned and
-  never closes; every feature entry routes through the one tab
-  opener, and a destination's internal sections are not new tabs.
+  never closes. Work and Create list searchable tools. Enter opens
+  the first match, Arrow Down focuses it and Escape clears the filter.
+  Each tool opens in its own tab. Selecting the tool again restores
+  that tab. At phone widths only the active tab has a close button.
   The tab bar is see-through by default (active tab a clear chip);
   Solid / Soft tint + strength is the user's Appearance choice.
   Scrollable strips get a fade cue at the cut edge, a thin

@@ -9,7 +9,6 @@ import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
 import { copyTextToClipboard, escapeHtml, plainToolName, plainToolSubject, prefersReducedMotion, setWorkspaceDraftStatus, syncRovingTabStops } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
-import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { rememberedCount, rememberCount, skeletonCards } from '../../shared/surface.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
 import { popOverlayHistory, pushOverlayHistory } from '../../shared/focus_trap.js';
@@ -1991,90 +1990,6 @@ async function openRunPanel(bodyEl, target) {
 }
 
 // ---------------------------------------------------------------------------
-// Merged Agents page (Phase 8 B7 + D2).
-//
-// Sub-views: Agents (hub) | Teams | Compare | Runs | Approvals.
-// Teams and Compare were separate tabs; Runs is now only a link to the
-// Runs (no duplicate list); Approvals shows the policy.
-// P4-A4 (F-P2-31): the Runs sub-view is labelled "Agent runs" — Work's
-// Runs tab is the same word for a different destination.
-// ---------------------------------------------------------------------------
-
-const AGENT_SUBVIEWS = [
-  { id: 'agents',    label: 'Your agents', icon: 'fa-robot' },
-  { id: 'tasks',     label: 'Tasks',     icon: 'fa-list-check' },
-  { id: 'teams',     label: 'Teams',     icon: 'fa-users' },
-  { id: 'compare',   label: 'Compare',   icon: 'fa-scale-balanced' },
-  // P3-32: Prompt IDE lives here, next to Compare — it runs through
-  // the compare seam, so it is a sub-view of this page, not a new
-  // feature tab (feature-tab count stays 25).
-  { id: 'prompt-ide', label: 'Prompt studio', icon: 'fa-flask' },
-  { id: 'runs',      label: 'Agent runs', icon: 'fa-clock-rotate-left' },
-  { id: 'approvals', label: 'Approvals', icon: 'fa-shield-halved' },
-];
-
-/** Merged Agents page — the rail 'Agents' entry renders this. */
-export async function renderAgentsPage(bodyEl) {
-  bodyEl.innerHTML = `
-    <div class="agents-page">
-      <div class="library-tabs" role="tablist" aria-label="Agents sections">
-        ${AGENT_SUBVIEWS.map((t, i) => `
-          <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
-            data-agentsub="${t.id}" aria-selected="${i === 0}">
-            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
-          </button>`).join('')}
-      </div>
-      <div class="agents-subbody" id="agentsSubBody"></div>
-    </div>`;
-  const subBody = bodyEl.querySelector('#agentsSubBody');
-  const loads = new Map();
-  const show = (id) => {
-    tabs.select(id);
-    if (!loads.has(id)) loads.set(id, renderAgentSubview(tabs.panel(id), id));
-    return loads.get(id);
-  };
-  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'agentsub', show);
-  await show('agents');
-}
-
-async function renderAgentSubview(container, id) {
-  container.setAttribute('aria-busy', 'true');
-  container.innerHTML = '<p class="settings-hint">Loading…</p>';
-  try {
-    if (id === 'agents') {
-      await renderAgentHub(container);
-    } else if (id === 'tasks') {
-      await renderTasksView(container);
-    } else if (id === 'teams') {
-      const { renderTeamsTab } = await import('../teams/teams.js');
-      if (!container.isConnected) return;
-      await renderTeamsTab(container);
-    } else if (id === 'compare') {
-      const { renderCompareTab } = await import('../compare/compare.js');
-      if (!container.isConnected) return;
-      await renderCompareTab(container);
-    } else if (id === 'prompt-ide') {
-      const { renderPromptIdeTab } = await import('../work/prompt-ide.js');
-      if (!container.isConnected) return;
-      await renderPromptIdeTab(container);
-    } else if (id === 'runs') {
-      await renderRunsHistory(container);
-    } else if (id === 'approvals') {
-      renderApprovalsView(container);
-    }
-  } catch (err) {
-    container.innerHTML = `<p class="team-error" role="alert">Could not load: ${escapeHtml(err?.message || String(err))}</p>`;
-    const retry = document.createElement('button');
-    retry.type = 'button';
-    retry.className = 'btn-secondary btn-sm';
-    retry.textContent = `Retry ${AGENT_SUBVIEWS.find((view) => view.id === id).label}`;
-    retry.addEventListener('click', () => renderAgentSubview(container, id));
-    container.appendChild(retry);
-  } finally {
-    container.setAttribute('aria-busy', 'false');
-  }
-}
-
 // --- Tasks sub-view (SG-0092, D-WS2-4) ---
 //
 // The "Tasks" half of the Agents/Tasks workspace: the caller's own
@@ -2098,7 +2013,7 @@ const GOAL_STATUSES = ['planned', 'active', 'done', 'cancelled'];
 const GOAL_STATUS_LABELS = { planned: 'Planned', active: 'Being worked on',
   done: 'Done', cancelled: 'Cancelled' };
 
-async function renderTasksView(container) {
+export async function renderTasksView(container) {
   container.innerHTML = `
     <div class="hub-tasks">
       <h3 class="sp-section-title"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Tasks</h3>
@@ -2661,7 +2576,7 @@ async function renderTasksView(container) {
  *  Runs tab's history uses (kind=agent), so the state shown here can
  *  never drift from Runs. The full history lives in Runs; this view
  *  links there. */
-async function renderRunsHistory(container) {
+export async function renderRunsHistory(container) {
   container.innerHTML = `
     <h3>Agent runs</h3>
     <p class="settings-hint">Agent activity only. The full history lives in Work › Activity.</p>
@@ -2695,7 +2610,7 @@ The tray is the the approvals tray pattern on Sangam's approval backend: a risky
 call waits here while its run continues with independent work, and it
 can be approved from here or from a paired device — it no longer has
 to block inside the chat stream. */
-function renderApprovalsView(container) {
+export function renderApprovalsView(container) {
   container.innerHTML = `
     <div class="sp-custom-section">
       <h3 class="sp-section-title"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Approval policy</h3>

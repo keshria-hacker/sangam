@@ -1,9 +1,11 @@
 # Sangam — current state (single source of truth)
 
 Mono is the default web appearance. Existing saved themes still apply.
-The first load measures 421,193 compressed bytes against the 455,000-byte
-budget. The workspace browser suite reported 409 passes. Two separate
-memory tests lacked the MiniLM archive and passed with local test vectors.
+The web shell measures 421,291 compressed bytes against the 455,000-byte
+budget. Create lists 11 tools and Work lists 19. Each tool opens in a
+separate workspace tab and loads on first use. The same tab opens from
+the directory, palette or a deep link. Settings categories scroll within
+a single row on narrow screens.
 
 The hardware and pagination checks passed in separate local runs before
 and after fixture changes. The revised modules passed 33 tests. The

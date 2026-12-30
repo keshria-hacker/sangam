@@ -52,7 +52,7 @@ def test_composer_44px_until_340_and_accessibility_always():
 
 
 def test_design_token_literals_migrated():
-    assert ".tab-active span{padding-right:var(--space-9)}" in CSS
+    assert ".tab-active span{padding-inline-end:var(--space-9)}" in CSS
     assert "padding-right:18px" not in CSS
     assert ".sp-jump-links{display:flex;flex-wrap:wrap;" \
         "gap:var(--space-3);margin:var(--space-3) 0}" in SURFACES

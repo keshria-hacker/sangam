@@ -830,10 +830,10 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .tab[data-tab-drop="after"]{box-shadow:inset -2px 0 var(--accent);}
 :is(.td-tight,.td-compact) .tab{padding-inline:var(--space-2)}
 :is(.td-tight,.td-compact) .tab>i{display:none}
-.td-tight .tab{min-width:40px}
+.td-tight .tab{min-width:96px}
 .td-tight .tab:not(.tab-active) .tab-close{display:none}
 .td-tight .tab-active{min-width:124px}
-.tab-active span{padding-right:var(--space-9)}
+.tab-active span{padding-inline-end:var(--space-9)}
 .tab .tab-close{
   display:flex; align-items:center; justify-content:center;
   position:absolute; right:4px; top:50%; transform:translateY(-50%); width:20px; height:20px; border:none; border-radius:50%;
@@ -5896,4 +5896,22 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 }
 .welcome-screen .suggestion-card:active:not(:disabled,[aria-disabled="true"]){
   border-color:var(--accent);background:var(--bg-active);
+}
+
+[data-mono] .tool-view{background:var(--bg-base)}
+/* Keep the title and close target separate even in crowded tab strips. */
+.tab-list .tab{gap:var(--space-4);padding-inline:var(--space-5);flex:0 0 auto;min-width:96px}
+.tab-list .tab>span{flex:1;text-align:start;padding:0}
+@media(min-width:761px){
+  .tab-list:not(.td-tight) .tab>i{display:inline-block}
+}
+.tab-list .tab-close{position:relative;inset:auto;transform:none;flex:none}
+.tab-list .tab-close::after{inset:-2px}
+.tab-list .tab-active{background:var(--bg-elevated);border-color:var(--border);color:var(--text-primary)}
+@media(max-width:760px){
+  .tab-list .tab{max-width:46vw;gap:var(--space-2);padding-inline:var(--space-4)}
+  .tab-list .tab>i:first-child{display:none}
+  .tab-list .tab-active{min-width:min(116px,46vw)}
+  .tab-list .tab:not(.tab-active){min-width:76px}
+  .tab-list .tab:not(.tab-active) .tab-close{display:none}
 }

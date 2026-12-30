@@ -182,7 +182,8 @@ export function renderDesignTab(bodyEl) {
       <h3 class="sr-only">Design a page</h3>
       <div class="ds-main">
         <div class="ds-brief-row">
-          <textarea id="dsBrief" rows="2" placeholder="Describe the page, e.g. a coffee subscription site" aria-label="Design brief"></textarea>
+          <label for="dsBrief">Design brief</label>
+          <textarea id="dsBrief" name="brief" rows="4" placeholder="Describe the page, e.g. a coffee subscription site" aria-label="Design brief"></textarea>
           <div class="ds-brief-actions">
             <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus" aria-hidden="true"></i> New design</button>
             <button class="btn-secondary hidden" id="dsStop" type="button" aria-label="Stop generating this design"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
@@ -190,13 +191,13 @@ export function renderDesignTab(bodyEl) {
           </div>
         </div>
         <div class="ds-examples" role="group" aria-label="Try an example brief">
-          <span class="settings-hint">Try an example:</span>
+          <span class="settings-hint">Example briefs</span>
           <button class="btn-secondary btn-sm" type="button" data-ds-example="A landing page for a coffee subscription with pricing tiers">Coffee subscription landing page</button>
           <button class="btn-secondary btn-sm" type="button" data-ds-example="A dashboard for a small bakery showing today's orders and stock">Bakery dashboard</button>
           <button class="btn-secondary btn-sm" type="button" data-ds-example="A portfolio page for a photographer with a gallery and contact section">Photographer portfolio</button>
         </div>
         <details class="ds-guide" id="dsGuide">
-          <summary>Design guide — bring your own style rules</summary>
+          <summary>Design guide</summary>
           <p class="settings-hint">Paste a design guide (a Markdown file naming colours, type, spacing and do/do-not rules), or pick the file. Sangam checks it here, without AI, and can save it as your design system to download as CSS, colour tokens or a guide.</p>
           <textarea id="dsGuideText" rows="6" aria-label="Design guide text" placeholder="# My style&#10;&#10;## Colour roles&#10;- \`accent\`: #b7791f&#10;- \`background\`: #fffaf0&#10;- \`text\`: #2b2118"></textarea>
           <div class="ds-guide-row">
@@ -213,7 +214,7 @@ export function renderDesignTab(bodyEl) {
             <button class="btn-secondary btn-sm" type="button" data-ds-export="markdown">Design guide</button>
           </div>
         </details>
-        <div class="ds-log" id="dsLog"><div class="no-results">Describe a page above and press Generate. The preview appears below on a phone, beside this form on a wide screen.</div></div>
+        <div class="ds-log" id="dsLog"></div>
         <p class="sr-only" id="dsRunStatus" role="status"></p>
         <div class="ds-refine-row hidden" id="dsRefineRow">
           <input type="text" id="dsRefine" class="provider-key-input" aria-label="Refinement request" placeholder="Refine — e.g. 'make the header sticky and darker'…">
@@ -237,11 +238,11 @@ export function renderDesignTab(bodyEl) {
             <button class="icon-btn" id="dsDownload" title="Generate a design first" aria-label="Download HTML" disabled><i class="fa-solid fa-download" aria-hidden="true"></i></button>
           </div>
         </div>
-        <p class="settings-hint">Download gives one HTML file you own, with the design's own style, script and pictures packed into it. Pictures or fonts the design loads from the internet stay as links in that file, so it needs internet for those parts.</p>
+        <p class="settings-hint ds-export-note">Download gives one HTML file you own, with the design's own style, script and pictures packed into it. Pictures or fonts the design loads from the internet stay as links in that file, so it needs internet for those parts.</p>
         <p class="settings-hint" id="dsPreviewStatus" role="status" hidden></p>
         <p class="settings-hint" id="dsDownloadStatus" role="status" hidden></p>
         <div class="ds-preview-viewport" role="region" aria-label="Design preview viewport" data-empty="true">
-          <div class="ds-preview-empty" id="dsPreviewEmpty">Your design preview appears here once you generate one — or pick an example brief above.</div>
+          <div class="ds-preview-empty" id="dsPreviewEmpty">Generate a design to preview it here.</div>
           <iframe id="dsFrame" class="ds-frame" sandbox="allow-scripts" title="Design preview"></iframe>
         </div>
       </div>
@@ -313,7 +314,7 @@ export function renderDesignTab(bodyEl) {
   // Round V-C: watch each preview load until the document itself
   // reports ready/visible or a plain failure is named — a blank,
   // broken or never-loading preview must never read as success.
-  const defaultEmptyText = 'Your design preview appears here once you generate one — or pick an example brief above.';
+  const defaultEmptyText = 'Generate a design to preview it here.';
   let previewWatch = null;
   let lastGoodPreview = null;
   function previewProblemWords(errors) {
@@ -1119,7 +1120,7 @@ export function renderDesignTab(bodyEl) {
   }
   account?.signal.addEventListener('abort', dispose, { once: true });
   if (savedProject) {
-    logEl.querySelector('.no-results').textContent = 'Refine the saved prototype or start a new design.';
+    logEl.textContent = 'Refine the saved prototype or start a new design.';
     showCompletedPreview();
   }
   // FIX2-SCREENS: fine pointer only (phone keyboard would cover the tab).

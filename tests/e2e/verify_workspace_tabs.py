@@ -301,7 +301,7 @@ def verify_agent_stream_outcomes(page, url):
     page.set_content('<style>.hidden{display:none}</style><div id="team-run"></div><div id="code-run"></div>')
     page.evaluate('''async () => {
         const {renderTeamsTab} = await import('/js/features/teams/teams.js');
-        const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+        const {renderCodeAgentView} = await import('/js/features/code-agent/code-agent.js');
         window.jobs = await import('/js/core/jobs.js');
         window.streamEvents = [];
         window.fetch = (url, options) => {
@@ -325,7 +325,7 @@ def verify_agent_stream_outcomes(page, url):
             return Promise.resolve(new Response(payload));
         };
         await renderTeamsTab(document.querySelector('#team-run'));
-        await renderCodePage(document.querySelector('#code-run'));
+        await renderCodeAgentView(document.querySelector('#code-run'));
     }''')
     for scope, input_name, run_name, events, success in [
         ('#team-run', 'Team task', 'Run team', [{'type': 'team_start', 'run_id': 'run'}], [{'type': 'team_done'}]),
@@ -1602,10 +1602,8 @@ def verify_centered_chat(page, url):
     expect(page.locator('#messageInput')).to_have_value(draft)
     for tool in ('create.documents', 'create.image', 'work.code', 'create.design', 'work.automations'):
         page.locator(f'[data-welcome-tool="{tool}"]').click()
-        destination, section = tool.split('.')
-        assert page.evaluate('tabs.getActiveTabId()') == 'tool-' + destination
-        attribute = 'data-createsub' if destination == 'create' else 'data-worksection'
-        expect(page.locator(f'[{attribute}="{section}"]')).to_have_attribute('aria-selected', 'true')
+        assert page.evaluate('tabs.getActiveTabId()') == 'feat-' + tool
+        expect(page.locator(f'[data-tab-id="feat-{tool}"]')).to_have_attribute('aria-selected', 'true')
         page.evaluate("tabs.switchTab('main')")
         expect(page.locator('#messageInput')).to_have_value(draft)
     _check_tool_navigation(page, draft)
@@ -1672,12 +1670,9 @@ def _check_tool_navigation(page, draft):
         field = page.locator('#messageInput')
         field.fill(f'{draft} /{command}')
         field.press('Enter')
-        # A previously selected section can remain selected on a hidden
-        # tab. Wait for navigation before switching back to the draft.
-        page.wait_for_function("id => tabs.getActiveTabId() === id",
-                               arg='tool-create' if command == 'design' else 'tool-work')
-        attr = 'data-createsub' if command == 'design' else 'data-worksection'
-        expect(page.locator(f'[{attr}="{command}"]')).to_have_attribute('aria-selected', 'true')
+        tool = ('create.' if command == 'design' else 'work.') + command
+        page.wait_for_function("id => tabs.getActiveTabId() === id", arg='feat-' + tool)
+        expect(page.locator(f'[data-tab-id="feat-{tool}"]')).to_have_attribute('aria-selected', 'true')
         page.evaluate("tabs.switchTab('main')")
         expect(field).to_have_value(draft + ' ')
     print('PASS: ranked tool search, mobile resizing, clear, IME and focus restoration')
@@ -2687,13 +2682,7 @@ def verify_artifact_write_protection(page, url):
             return Promise.resolve(response({runs:[],jobs:[],workflows:[]}));
         };
         tabs.initTabs();
-        // D-P4-A2-2: the Artifacts section lives in the Work destination
-        // tab now, so this minimal shell must register its renderer
-        // (like app.js) before opening it.
-        tabs.registerTabRenderer('work', async (bodyEl) => {
-            const {renderWorkPage} = await import('/js/features/work/work.js');
-            renderWorkPage(bodyEl);
-        });
+        // Saved outputs loads directly from the feature registry.
         // REF-9 (D-REF-17): prune and the artifact list live in the
         // Artifacts tab now, not in Runs — open the canonical home.
         tabs.openToolTab('work.artifacts');
@@ -2860,7 +2849,7 @@ def verify_ref9_canonical_lists(page, url):
     _ref9_open_shell(page, url, True)
     body = page.locator('#toolViewBody')
     page.evaluate("tabs.openToolTab('work.activity')")
-    expect(body.get_by_role('tab', name='Activity')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(page.locator('[data-tab-id="feat-work.activity"]')).to_have_attribute('aria-selected', 'true')
     page.wait_for_timeout(800)
     # Runs shows run history only — no mirrored artifact/media/workflow lists.
     assert body.locator('[data-artifact-panel]').count() == 0
@@ -2873,20 +2862,20 @@ def verify_ref9_canonical_lists(page, url):
         expect(body.get_by_role('button', name=label, exact=True)).to_be_visible()
     # The links land in the canonical home showing the same state.
     body.get_by_role('button', name='See saved outputs', exact=True).click()
-    expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true')
+    expect(page.locator('[data-tab-id="feat-work.artifacts"]')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('REF-9 probe document')
     page.evaluate("tabs.openToolTab('work.activity')")
     body.get_by_role('button', name='See media jobs', exact=True).click()
     # P7-UI-2: media jobs' canonical home is Create > Media gallery.
-    expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true')
+    expect(page.locator('[data-tab-id="feat-create.media"]')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('Fixture image failure')
     page.evaluate("tabs.openToolTab('work.activity')")
     body.get_by_role('button', name='See workflow runs', exact=True).click()
-    expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true')
+    expect(page.locator('[data-tab-id="feat-work.workflows"]')).to_have_attribute('aria-selected', 'true')
     expect(body).to_contain_text('REF-9 probe workflow')
     # Artifacts: each probe artifact listed exactly once, with prune here.
     page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(page.locator('[data-tab-id="feat-work.artifacts"]')).to_have_attribute('aria-selected', 'true')
     page.wait_for_timeout(600)
     assert body.inner_text().count('REF-9 probe document') == 1
     assert body.inner_text().count('REF-9 probe diagram') == 1
@@ -2894,7 +2883,7 @@ def verify_ref9_canonical_lists(page, url):
     # P7-UI-2 Media lane: prompt-first composer, gallery below (no
     # inner Create/Track tab row).
     page.evaluate("tabs.openToolTab('create.media')")
-    expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(page.locator('[data-tab-id="feat-create.media"]')).to_have_attribute('aria-selected', 'true')
     expect(body.get_by_role('heading', name='Gallery')).to_be_visible()
     assert 'Track all jobs in Work' not in body.inner_text()
     page.wait_for_timeout(600)
@@ -2903,7 +2892,7 @@ def verify_ref9_canonical_lists(page, url):
     assert 'Fixture image failure' in body.inner_text()
     # Workflows: runs live per workflow.
     page.evaluate("tabs.openToolTab('work.workflows')")
-    expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(page.locator('[data-tab-id="feat-work.workflows"]')).to_have_attribute('aria-selected', 'true')
     body.get_by_role('button', name='Activity').first.click()
     expect(body).to_contain_text('Workflow runs · REF-9 probe workflow', timeout=10000)
     # Documents: the grid is gone — a link to Artifacts, templates kept.
@@ -2924,7 +2913,7 @@ def verify_ref9_empty_states(page, url):
     _ref9_open_shell(page, url, False)
     body = page.locator('#toolViewBody')
     page.evaluate("tabs.openToolTab('work.activity')")
-    expect(body.get_by_role('tab', name='Activity')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(page.locator('[data-tab-id="feat-work.activity"]')).to_have_attribute('aria-selected', 'true')
     page.wait_for_timeout(800)
     assert 'No run history yet' in body.inner_text()
     assert 'Nothing has run yet.' not in body.inner_text()
@@ -2932,17 +2921,17 @@ def verify_ref9_empty_states(page, url):
     expect(body.get_by_role('button', name='Run your first agent')).to_be_visible()
     expect(body.get_by_role('button', name='Create your first workflow')).to_be_visible()
     page.evaluate("tabs.openToolTab('work.artifacts')")
-    expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(page.locator('[data-tab-id="feat-work.artifacts"]')).to_have_attribute('aria-selected', 'true')
     page.wait_for_timeout(600)
     assert 'Nothing saved yet. Make something in Create, or ask an agent, and it will land here.' in body.inner_text()
     page.evaluate("tabs.openToolTab('create.media')")
-    expect(body.get_by_role('tab', name='Media')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(page.locator('[data-tab-id="feat-create.media"]')).to_have_attribute('aria-selected', 'true')
     page.wait_for_timeout(600)
     assert 'No media jobs yet. Your results will collect here.' in body.inner_text()
     body.get_by_role('button', name='Create a media job').click()
     expect(body.get_by_role('button', name='Create job')).to_be_visible()
     page.evaluate("tabs.openToolTab('work.workflows')")
-    expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
+    expect(page.locator('[data-tab-id="feat-work.workflows"]')).to_have_attribute('aria-selected', 'true')
     page.wait_for_timeout(600)
     assert 'No workflows yet. Start from a ready-made template below, or describe one above and let Sangam draft it.' in body.inner_text()
     page.evaluate("tabs.openToolTab('work.agents')")
@@ -3000,7 +2989,7 @@ def verify_ref9_one_confirmation(page, url):
             overlay.get_by_role('button', name='Cancel').click()
 
         page.evaluate("tabs.openToolTab('work.artifacts')")
-        expect(body.locator('[data-worksection="artifacts"]')).to_have_attribute('aria-selected', 'true', timeout=10000)
+        expect(page.locator('[data-tab-id="feat-work.artifacts"]')).to_have_attribute('aria-selected', 'true')
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete artifact REF-9 probe document').click()
         dismiss_overlay(['REF-9 probe document', 'You can undo this'])
@@ -3020,7 +3009,7 @@ def verify_ref9_one_confirmation(page, url):
         dismiss_overlay(['REF-9 probe agent', 'You can undo this'])  # fix23 agent delete undoable
         assert page.evaluate('ref9Calls.filter(c => c.method === "DELETE" && c.path.includes("/agents/")).length') == 0
         page.evaluate("tabs.openToolTab('work.workflows')")
-        expect(body.get_by_role('tab', name='Workflows')).to_have_attribute('aria-selected', 'true', timeout=10000)
+        expect(page.locator('[data-tab-id="feat-work.workflows"]')).to_have_attribute('aria-selected', 'true')
         page.wait_for_timeout(600)
         page.get_by_role('button', name='Delete workflow').first.click()
         dismiss_overlay(['You can undo this', 'runs will be permanently removed'])
@@ -4323,14 +4312,15 @@ def verify_design_draft_ownership(page, url):
         page.evaluate('''async () => {
             disposeDesign();
             designOwner('design-account');
-            const {renderCreateHub} = await import('/js/features/create/hub.js');
-            window.disposeCreate = await renderCreateHub(document.getElementById('designTest'));
+            const {getFeatureRenderer} = await import('/js/features/tabs/features.js');
+            const render = await getFeatureRenderer('create.design');
+            window.disposeCreate = await render(document.getElementById('designTest'));
         }''')
-        design.get_by_role('tab', name='Design', exact=True).press('Enter')
+        expect(design.locator('#dsBrief')).to_be_visible()
         expect(design.frame_locator('iframe').get_by_role('heading', name='Fixture design')).to_be_visible()
         page.evaluate('disposeCreate()')
         expect(design.locator('iframe')).to_have_attribute('src', 'about:blank')
-        print('PASS: closing the Create hub disposes its nested Design preview')
+        print('PASS: disposing the independent Design tab releases its preview')
     finally:
         page.unroute(run_route)
         page.unroute(asset_route)
@@ -7635,6 +7625,7 @@ def verify_zoom_beyond_chat_projects(page, url):
                 overflowing: Array.from(document.querySelectorAll('body *'))
                     .filter(el => { const r = el.getBoundingClientRect();
                         return r.width && (r.right > innerWidth + 1 || r.left < -1)
+                            && !el.parentElement.closest('.sp-cats')
                             && getComputedStyle(el).position !== 'fixed'
                             && getComputedStyle(el).visibility !== 'hidden'; })
                     .slice(0, 5).map(el => (el.tagName + '.' + String(el.className.baseVal ?? el.className).split(' ')[0]
@@ -7798,6 +7789,13 @@ def verify_zoom_beyond_chat_projects(page, url):
         assert_fits_right(reset_all, 'Settings Reset all settings button')
         reset_all.focus()
         expect(reset_all).to_be_focused()
+        # Categories scroll within their own row. Both ends must come into view by keyboard.
+        categories = page.locator('#spCats .sp-cat')
+        categories.first.press('End')
+        expect(categories.last).to_be_focused()
+        expect(categories.last).to_be_in_viewport(ratio=0.99)
+        categories.last.press('Home')
+        expect(categories.first).to_be_in_viewport(ratio=0.99)
         assert_no_page_overflow('Settings at 640px')
         print('PASS: Settings fits at 200% zoom width with Reset all settings reachable by keyboard')
 
@@ -8857,14 +8855,14 @@ def verify_running_workspace_close(page, url):
         window.$ = selector => document.querySelector(selector);
         window.tabs = await import('/js/features/tabs/tabs.js');
         window.jobs = await import('/js/core/jobs.js');
-        const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+        const {renderCodeAgentView} = await import('/js/features/code-agent/code-agent.js');
         window.fetch = (url, options) => new Promise((resolve, reject) => {
             options.signal.addEventListener('abort', () => reject(options.signal.reason), {once:true});
             window.codePending = true;
         });
         tabs.initTabs();
-        tabs.registerTabRenderer('work', renderCodePage);
-        tabs.openToolTab('work');
+        tabs.registerTabRenderer('work', renderCodeAgentView);
+        tabs.openToolTab('work.code');
         window.otherJob = jobs.startJob({kind:'other',title:'Unrelated run'});
     }''')
     page.get_by_role('textbox', name='Coding task').fill('Hold a coding run')
@@ -8882,7 +8880,7 @@ def verify_running_workspace_close(page, url):
     close.click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Close').click()
-    expect(page.locator('#tabbody-tool-work')).to_have_count(0)
+    expect(page.locator('[id="tabbody-feat-work.code"]')).to_have_count(0)
     assert page.evaluate("jobs.getJobs().find(j => j.kind === 'code-agent').status") == 'stopped'
     assert page.evaluate("jobs.getJobs().find(j => j.id === otherJob).status") == 'running'
     print('PASS: closing a running workspace confirms and stops only its own job')
@@ -8897,11 +8895,11 @@ def verify_code_workspace_recovery(page, url):
         </div>''')
     page.evaluate('''async () => {
       window.$ = selector => document.querySelector(selector);
-      const tabs = await import('/js/features/tabs/tabs.js');
-      const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+      window.tabs = await import('/js/features/tabs/tabs.js');
+      const {renderCodeAgentView} = await import('/js/features/code-agent/code-agent.js');
       tabs.initTabs();
-      tabs.registerTabRenderer('work', renderCodePage);
-      tabs.openToolTab('work');
+      tabs.registerTabRenderer('work', renderCodeAgentView);
+        tabs.openToolTab('work.code');
       const realFetch = window.fetch;
       window.codeFixture = [];
       window.fetch = (url, options) => {
@@ -8926,8 +8924,8 @@ def verify_code_workspace_recovery(page, url):
     try:
         task = page.locator('#caTask')
         task.fill('Keep this coding task')
-        page.get_by_role('tab', name='Spec Wizard').click()
-        spec = page.get_by_role('tabpanel', name='Spec Wizard')
+        page.evaluate("tabs.openToolTab('work.spec')")
+        spec = page.locator('[id="tabbody-feat-work.spec"]')
         spec.get_by_role('textbox', name='Title').fill('Fixture specification')
         tasks = spec.get_by_role('textbox', name='Tasks')
         tasks.fill('Normalize labels\n\n Review keyboard order ')
@@ -8986,11 +8984,11 @@ def verify_code_workspace_recovery(page, url):
         target.fill('outdatedSymbol')
         target.press('Enter')
         assert get_request(3)['target'] == 'outdatedSymbol'
-        page.get_by_role('tab', name='Spec Wizard').click()
-        page.locator('.tab-active .tab-close').click()
+        page.evaluate("tabs.openToolTab('work.spec')")
+        page.locator('[data-tab-id="feat-work.code"] .tab-close').click()
         cancel_close()
         assert 'leave submitted server requests running' in prompts[-1]
-        page.get_by_role('tab', name='Code Agent').click()
+        page.evaluate("tabs.openToolTab('work.code')")
         target.fill('currentSymbol')
         reply(3, {'symbol': 'outdatedSymbol'})
         expect(page.locator('#caMapStatus')).to_contain_text('The lookup changed.')
@@ -9237,8 +9235,8 @@ def verify_media_job_close(page, url):
           tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.media');
         }''')
-        body = page.locator('#tabbody-tool-create')
-        section = page.locator('[data-media-host="single"]')
+        body = page.locator('[id="tabbody-feat-create.media"]')
+        section = page.locator('[data-tool="create.media"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
@@ -9259,17 +9257,17 @@ def verify_media_job_close(page, url):
         prompts.append(overlay.inner_text())
         overlay.get_by_role('button', name='Cancel').click()
         assert 'submitted server requests running' in prompts[0]
-        expect(page.locator('#tabbody-tool-create')).to_have_count(1)
+        expect(page.locator('[id="tabbody-feat-create.media"]')).to_have_count(1)
         expect(section).to_have_attribute('data-workspace-pending-action', '')
         poll_status[0] = 'succeeded'
         page.wait_for_function(
-            "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-tool=\"create.media\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # No dialog is expected now: nothing is dirty or pending, so
         # do NOT pre-register a dialog handler here — a leftover
         # handler would accept the next check's dialog instead.
         page.locator('.tab-active .tab-close').click()
-        expect(page.locator('#tabbody-tool-create')).to_have_count(0)
+        expect(page.locator('[id="tabbody-feat-create.media"]')).to_have_count(0)
         print('PASS: closing a Media tab warns while its job runs, keeps the tab on cancel, and closes once the job finishes')
     finally:
         page.unroute(route_pattern, route_media)
@@ -9307,8 +9305,8 @@ def verify_media_job_completion_announced(page, url):
           tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.media');
         }''')
-        body = page.locator('#tabbody-tool-create')
-        section = page.locator('[data-media-host="single"]')
+        body = page.locator('[id="tabbody-feat-create.media"]')
+        section = page.locator('[data-tool="create.media"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
@@ -9319,7 +9317,7 @@ def verify_media_job_completion_announced(page, url):
         assert poll_count[0] >= 1
         poll_status[0] = 'succeeded'
         page.wait_for_function(
-            "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-tool=\"create.media\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # P7-UI-2: composer + gallery on one surface; status visible.
         # Media history has its own status region, so scope to the
@@ -9369,8 +9367,8 @@ def verify_media_job_failure_announced(page, url):
           tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.media');
         }''')
-        body = page.locator('#tabbody-tool-create')
-        section = page.locator('[data-media-host="single"]')
+        body = page.locator('[id="tabbody-feat-create.media"]')
+        section = page.locator('[data-tool="create.media"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
@@ -9382,7 +9380,7 @@ def verify_media_job_failure_announced(page, url):
         poll_status[0] = 'failed'
         poll_error[0] = 'Fixture transcription failed'
         page.wait_for_function(
-            "() => !document.querySelector('[data-media-host=\"single\"]')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-tool=\"create.media\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # P7-UI-2: composer + gallery on one surface; status visible.
         # Media history has its own status region, so scope to the
@@ -9432,8 +9430,8 @@ def verify_media_job_awaiting_approval_announced(page, url):
           tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.media');
         }''')
-        body = page.locator('#tabbody-tool-create')
-        section = page.locator('[data-media-host="single"]')
+        body = page.locator('[id="tabbody-feat-create.media"]')
+        section = page.locator('[data-tool="create.media"]')
         input_field = body.get_by_role('textbox', name='Media job input')
         create = body.get_by_role('button', name='Create job', exact=True)
         input_field.fill('First media script')
@@ -9444,7 +9442,7 @@ def verify_media_job_awaiting_approval_announced(page, url):
         assert poll_count[0] >= 1
         poll_status[0] = 'awaiting_approval'
         page.wait_for_function(
-            "() => document.querySelector('[data-media-host=\"single\"] #mjCreateStatus')?.textContent.includes('waiting for your approval')",
+            "() => document.querySelector('[data-tool=\"create.media\"] #mjCreateStatus')?.textContent.includes('waiting for your approval')",
             timeout=15000)
         # P7-UI-2: composer + gallery on one surface; status visible.
         # Media history has its own status region, so scope to the
@@ -9667,7 +9665,7 @@ def verify_workflow_run_close(page, url):
           tabs.registerTabRenderer('work', renderWorkPage);
           tabs.openToolTab('work.workflows');
         }''')
-        body = page.locator('#tabbody-tool-work')
+        body = page.locator('[id="tabbody-feat-work.workflows"]')
         first_row = body.get_by_role('group', name='First workflow')
         run_btn = first_row.get_by_role('button', name='Run First workflow', exact=True)  # FIX13 named row controls
         run_input = first_row.get_by_role('textbox', name='Input for running First workflow')
@@ -9695,7 +9693,7 @@ def verify_workflow_run_close(page, url):
         page.locator('.tab-active .tab-close').click()
         cancel_close()
         assert 'submitted server requests running' in prompts[0]
-        expect(page.locator('#tabbody-tool-work')).to_have_count(1)
+        expect(page.locator('[id="tabbody-feat-work.workflows"]')).to_have_count(1)
         pending_runs[0].fulfill(json={'status': 'succeeded'})
         expect(list_root).not_to_have_attribute('data-workspace-pending-action', '')
         expect(run_btn).to_be_enabled()
@@ -9703,7 +9701,7 @@ def verify_workflow_run_close(page, url):
         # do NOT pre-register a dialog handler here — a leftover
         # handler would accept the next check's dialog instead.
         page.locator('.tab-active .tab-close').click()
-        expect(page.locator('#tabbody-tool-work')).to_have_count(0)
+        expect(page.locator('[id="tabbody-feat-work.workflows"]')).to_have_count(0)
         print('PASS: closing a Workflows tab warns while a run is submitted, keeps the tab on cancel, and closes once the run finishes')
     finally:
         page.unroute(route_pattern, route_workflows)
@@ -9743,7 +9741,7 @@ def verify_section_deep_links(page, url):
 
 def verify_nested_workspaces(page, url):
     goto_fixture(page, url)
-    page.set_content('<style>.hidden{display:none}</style><div id="agents"></div><div id="code"></div><div id="work"></div>')
+    page.set_content(_TAB_SHELL)
     page.route('**/js/features/teams/teams.js', lambda route: route.fulfill(
         content_type='text/javascript', body='''export async function renderTeamsTab(el) {
             window.teamMounts = (window.teamMounts || 0) + 1;
@@ -9763,70 +9761,58 @@ def verify_nested_workspaces(page, url):
             ? Promise.resolve(new Response(String(url).endsWith('/agents') ? '[]'
                 : String(url).endsWith('/spec/to-task') ? JSON.stringify({task:'Generated task'}) : '{}'))
             : original(url, options);
-        const {renderAgentsPage} = await import('/js/features/agents/hub.js');
-        const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
-        await renderAgentsPage(document.querySelector('#agents'));
-        await renderCodePage(document.querySelector('#code'));
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
+        tabs.openToolTab('work.agents');
+        tabs.openToolTab('work.tasks');
+        tabs.showToolSub('agents', 'data-agentsub', 'teams');
     }''')
-    agents, code = page.locator('#agents'), page.locator('#code')
-    agents.get_by_role('tab', name='Your agents', exact=True).press('ArrowRight')
-    # The Tasks tab now sits between Agents and Teams (workspace
-    # completeness batch d60f31c), so two ArrowRights reach Teams.
-    agents.get_by_role('tab', name='Tasks', exact=True).press('ArrowRight')
-    teams_tab = agents.get_by_role('tab', name='Teams', exact=True)
-    expect(teams_tab).to_be_focused()
-    teams_tab.press('Space')
-    expect(agents.get_by_role('tabpanel', name='Teams')).to_be_visible()
+    agents = code = page.locator('#toolViewBody')
+    expect(page.locator('[data-tab-id="feat-work.teams"]')).to_have_attribute('aria-selected', 'true')
     page.wait_for_function('typeof window.finishTeams === "function"')
-    agents.locator('[data-agentsub="runs"]').click()
+    page.evaluate("tabs.openToolTab('work.history')")
     page.evaluate('finishTeams()')
     page.wait_for_function('window.teamsFinished === true')
     expect(agents.get_by_role('button', name='See all runs')).to_be_visible()
     expect(agents.get_by_role('textbox', name='Team draft')).to_be_hidden()
-    agents.locator('[data-agentsub="teams"]').click()
+    page.evaluate("tabs.openToolTab('work.teams')")
     agents.get_by_role('textbox', name='Team draft').fill('Keep team draft')
-    agents.locator('[data-agentsub="runs"]').click()
-    agents.locator('[data-agentsub="teams"]').click()
+    page.evaluate("tabs.openToolTab('work.history')")
+    page.evaluate("tabs.openToolTab('work.teams')")
     expect(agents.get_by_role('textbox', name='Team draft')).to_have_value('Keep team draft')
     assert page.evaluate('teamMounts') == 1
     # FIX26: one Automations home in Work; Agents has no duplicate.
-    expect(agents.locator('[data-agentsub="automations"]')).to_have_count(0)
-    page.evaluate('''async () => {
-        const {renderWorkPage} = await import('/js/features/work/work.js');
-        await renderWorkPage(document.querySelector('#work'));
-    }''')
-    work = page.locator('#work')
-    work.locator('[data-worksection="automations"]').click()
-    expect(work.get_by_role('alert')).to_contain_text('<img src=x')
+    expect(agents.locator('[data-agentsub]')).to_have_count(0)
+    page.evaluate("tabs.openToolTab('work.automations')")
+    work = page.locator('[id="tabbody-feat-work.automations"]')
+    expect(work.get_by_role('alert')).to_contain_text('Could not load Automations')
     expect(work.get_by_role('alert').locator('img')).to_have_count(0)
     work.get_by_role('button', name='Retry Automations').click()
     expect(work.get_by_text('Automations recovered', exact=True)).to_be_visible()
     pending_compare = []
     page.route('**/js/features/compare/compare.js', _route_collector(pending_compare))
     with page.expect_request('**/js/features/compare/compare.js'):
-        agents.locator('[data-agentsub="compare"]').click()
-    agents.evaluate('(el) => el.remove()')
+        page.evaluate("tabs.openToolTab('work.compare')")
+    page.evaluate("async () => { await tabs.closeTab('feat-work.compare'); }")
     pending_compare[0].fulfill(content_type='text/javascript', body='''
         export function renderCompareTab(el) { window.closedAgentsRendered = true; }
     ''')
     page.evaluate("async () => { await import('/js/features/compare/compare.js'); }")
     assert not page.evaluate('Boolean(window.closedAgentsRendered)')
-    print('PASS: Agents section ownership, retained drafts, safe retry and closed-import suppression')
+    print('PASS: independent agent tabs retain drafts, recover and ignore closed imports')
+    page.evaluate("tabs.openToolTab('work.code')")
 
     code.locator('#caTask').fill('Keep coding draft')
     code.locator('#caIters').select_option('20')
     code.locator('#caTdd').check()
-    code.get_by_role('tab', name='Code Agent').press('End')
-    spec_tab = code.get_by_role('tab', name='Spec Wizard')
-    expect(spec_tab).to_be_focused()
-    spec_tab.press('Enter')
-    expect(code.get_by_role('tabpanel', name='Spec Wizard')).to_be_visible()
+    page.evaluate("tabs.openToolTab('work.spec')")
+    expect(page.locator('[id="tabbody-feat-work.spec"]')).to_be_visible()
     code.locator('[data-spec="title"]').fill('Keep spec draft')
-    code.locator('[data-codesub="agent"]').click()
+    page.evaluate("tabs.openToolTab('work.code')")
     expect(code.locator('#caTask')).to_have_value('Keep coding draft')
     expect(code.locator('#caIters')).to_have_value('20')
     expect(code.locator('#caTdd')).to_be_checked()
-    code.locator('[data-codesub="spec"]').click()
+    page.evaluate("tabs.openToolTab('work.spec')")
     expect(code.locator('[data-spec="title"]')).to_have_value('Keep spec draft')
     code.locator('[data-spec-task]').click()
     expect(code.locator('[data-spec-output]')).to_contain_text('Generated task')
@@ -9836,7 +9822,7 @@ def verify_nested_workspaces(page, url):
     code.locator('[data-spec-run]').click()
     expect(overlay).to_be_visible()
     overlay.get_by_role('button', name='Cancel').click()
-    expect(code.locator('[data-codesub="spec"]')).to_have_attribute('aria-selected', 'true')
+    expect(page.locator('[data-tab-id="feat-work.spec"]')).to_have_attribute('aria-selected', 'true')
     expect(code.locator('#caTask')).to_have_value('Keep coding draft')
     code.locator('[data-spec-run]').click()
     expect(overlay).to_be_visible()
@@ -9846,7 +9832,7 @@ def verify_nested_workspaces(page, url):
     expect(code.locator('#caRun')).to_be_visible()
     expect(code.locator('[data-workspace-draft="true"]')).to_have_count(2)
     code.locator('#caTask').fill('')
-    code.locator('[data-codesub="spec"]').click()
+    page.evaluate("tabs.openToolTab('work.spec')")
     code.locator('[data-spec="title"]').fill('')
     expect(code.locator('[data-workspace-draft="true"]')).to_have_count(0)
     print('PASS: Code Agent and Spec Wizard retain independent drafts and controls across navigation')
@@ -11436,11 +11422,11 @@ def verify_library_isolation(page, url):
 
 def verify_work_sections(page, url):
     goto_fixture(page, url)
-    page.set_content('<style>.hidden{display:none}</style><div id="work"></div>')
+    page.set_content(_TAB_SHELL)
     page.route('**/js/features/agents/hub.js', lambda route: route.fulfill(
-        content_type='text/javascript', body='export function renderAgentsPage(el) { el.textContent = "Agents ready"; }'))
+        content_type='text/javascript', body='export function renderAgentHub(el) { el.textContent = "Agents ready"; }'))
     page.route('**/js/features/code-agent/code-agent.js', lambda route: route.fulfill(
-        content_type='text/javascript', body='''export async function renderCodePage(el) {
+        content_type='text/javascript', body='''export async function renderCodeAgentView(el) {
             window.codeMounts = (window.codeMounts || 0) + 1;
             await new Promise(resolve => { window.finishCode = resolve; });
             el.innerHTML = '<input aria-label="Code draft">';
@@ -11453,32 +11439,41 @@ def verify_work_sections(page, url):
             el.textContent = 'Workflows ready';
         }'''))
     page.evaluate('''async () => {
+        window.tabs = await import('/js/features/tabs/tabs.js');
+        tabs.initTabs();
         const {renderWorkPage} = await import('/js/features/work/work.js');
-        await renderWorkPage(document.querySelector('#work'));
+        tabs.registerTabRenderer('work', renderWorkPage);
+        tabs.openToolTab('work');
     }''')
-    agents_tab = page.locator('[data-worksection="agents"]')
-    code_tab = page.locator('[data-worksection="code"]')
-    agents_tab.press('ArrowRight')
+    search = page.get_by_role('searchbox', name='Search Work tools')
+    expect(page.locator('[data-open-tool]')).to_have_count(19)
+    search.fill('unknownxyz')
+    expect(page.get_by_text('No matching tools', exact=True).last).to_be_visible()
+    search.press('Escape')
+    expect(search).to_have_value('')
+    search.fill('Code')
+    search.press('ArrowDown')
+    code_tab = page.locator('[data-open-tool="work.code"]')
     expect(code_tab).to_be_focused()
-    expect(agents_tab).to_have_attribute('aria-selected', 'true')
+    expect(page.locator('[data-tab-id="tool-work"]')).to_have_attribute('aria-selected', 'true')
     assert page.evaluate('window.codeMounts || 0') == 0
     code_tab.press('Enter')
     expect(page.get_by_role('tabpanel', name='Code')).to_be_visible()
     page.wait_for_function('typeof window.finishCode === "function"')
-    page.locator('[data-worksection="agents"]').click()
+    page.evaluate("tabs.openToolTab('work.agents')")
     page.evaluate('finishCode()')
     page.wait_for_function('window.codeFinished === true')
     expect(page.get_by_text('Agents ready', exact=True)).to_be_visible()
     expect(page.get_by_role('textbox', name='Code draft')).to_be_hidden()
-    expect(page.locator('[data-worksection="agents"]')).to_have_attribute('aria-selected', 'true')
-    page.locator('[data-worksection="code"]').click()
+    expect(page.locator('[data-tab-id="feat-work.agents"]')).to_have_attribute('aria-selected', 'true')
+    page.evaluate("tabs.openToolTab('work.code')")
     page.get_by_role('textbox', name='Code draft').fill('Keep code state')
-    page.locator('[data-worksection="agents"]').click()
-    page.locator('[data-worksection="code"]').click()
+    page.evaluate("tabs.openToolTab('work.agents')")
+    page.evaluate("tabs.openToolTab('work.code')")
     expect(page.get_by_role('textbox', name='Code draft')).to_have_value('Keep code state')
     assert page.evaluate('codeMounts') == 1
-    page.locator('[data-worksection="workflows"]').click()
-    expect(page.get_by_role('alert')).to_contain_text('<img src=x')
+    page.evaluate("tabs.openToolTab('work.workflows')")
+    expect(page.get_by_role('alert')).to_contain_text('Could not load Workflows')
     expect(page.locator('[role="alert"] img')).to_have_count(0)
     page.get_by_role('button', name='Retry Workflows').click()
     expect(page.get_by_text('Workflows ready', exact=True)).to_be_visible()
@@ -11486,8 +11481,8 @@ def verify_work_sections(page, url):
     pending_security = []
     page.route('**/js/features/security/security.js', _route_collector(pending_security))
     with page.expect_request('**/js/features/security/security.js'):
-        page.locator('[data-worksection="security"]').click()
-    page.locator('#work').evaluate('(el) => el.remove()')
+        page.evaluate("tabs.openToolTab('work.security')")
+    page.evaluate("async () => { await tabs.closeTab('feat-work.security'); }")
     pending_security[0].fulfill(content_type='text/javascript', body='''
         export function renderSecurityPage(el) { window.closedWorkMounted = true; }
     ''')
@@ -12143,10 +12138,10 @@ def verify_studio_pipeline_job_close(page, url):
           tabs.registerTabRenderer('create', renderCreateHub);
           tabs.openToolTab('create.studio');
         }''')
-        body = page.locator('#tabbody-tool-create')
+        body = page.locator('[id="tabbody-feat-create.studio"]')
         # P7-UI-2: Pipeline merged into the Media lane; the pending
         # marker lives on the pipeline host inside the media panel.
-        section = page.locator('[data-media-host="pipeline"]')
+        section = page.locator('[data-tool="create.studio"]')
         # D-POL-5 (R-20): the pipeline form sits above the jobs list now —
         # no longer hidden in a collapsed <details>.
         expect(body.get_by_role('button', name='Start creating')).to_be_visible()
@@ -12168,17 +12163,17 @@ def verify_studio_pipeline_job_close(page, url):
         prompts.append(overlay.inner_text())
         overlay.get_by_role('button', name='Cancel').click()
         assert 'submitted server requests running' in prompts[0]
-        expect(page.locator('#tabbody-tool-create')).to_have_count(1)
+        expect(page.locator('[id="tabbody-feat-create.studio"]')).to_have_count(1)
         expect(section).to_have_attribute('data-workspace-pending-action', '')
         poll_status[0] = 'succeeded'
         page.wait_for_function(
-            "() => !document.querySelector('[data-media-host=\"pipeline\"]')?.hasAttribute('data-workspace-pending-action')",
+            "() => !document.querySelector('[data-tool=\"create.studio\"]')?.hasAttribute('data-workspace-pending-action')",
             timeout=15000)
         # No dialog is expected now: nothing is dirty or pending, so do
         # NOT pre-register a dialog handler here — a leftover handler
         # would accept the next check's dialog instead.
         page.locator('.tab-active .tab-close').click()
-        expect(page.locator('#tabbody-tool-create')).to_have_count(0)
+        expect(page.locator('[id="tabbody-feat-create.studio"]')).to_have_count(0)
         print('PASS: closing a Studio tab warns while its pipeline job runs, keeps the tab on cancel, and closes once the job finishes')
     finally:
         page.unroute(route_pattern, route_media)
@@ -12351,9 +12346,9 @@ def verify_data_analysis_workspace(page, url):
             tabs.registerTabRenderer('create', async (el) => renderCreateHub(el));
             tabs.showToolSection('create', 'data');
         }''')
-        expect(page.locator('[data-createsub="data"]')).to_have_attribute('aria-selected', 'true')
+        expect(page.locator('[data-tab-id="feat-create.data"]')).to_have_attribute('aria-selected', 'true')
         expect(page.locator('#daCsv')).to_be_visible()
-        print('PASS: the Data section opens inside the Create hub')
+        print('PASS: the Data workspace opens from a Create deep link')
     finally:
         page.unroute('**/api/artifacts**')
 
@@ -12459,12 +12454,7 @@ def verify_chat_import_picker_no_tab_draft(page, url):
 
 
 def verify_all_registered_tabs_open(page, url):
-    # SG-0017: every registered feature leads to functional content — an
-    # enabled destination tab button, a body with real content, and the
-    # feature's own section active in that destination (D-P4-A2-2: one
-    # tab per destination, sections switch inside it). A failed loader
-    # renders an in-tab error plus a Retry button (tabs.js renderTool),
-    # never a dead tab.
+    # Verify each active panel has real content and an enabled tab after its lazy mount.
     goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     page.evaluate('''async () => {
@@ -12501,32 +12491,22 @@ def verify_all_registered_tabs_open(page, url):
     }''')
     feature_ids = page.evaluate('window.__featureIds')
     feature_dests = page.evaluate('window.__featureDests')
-    # REF-10 (D-REF-16-B / OQ-3): 23 -> 24 — Data analysis is a registry
-    # tab now (create.data), so the SG-0017 audit covers it too.
-    # D-TAB-4: 24 -> 25 — Reference catalogue moved Knowledge -> Library
-    # as library.reference, so the SG-0017 audit covers it too.
-    # P7-8/P7-9: 25 -> 27 — work.calendar + work.email registered.
-    # P9-EXIST: 27 -> 28 — work.automations registered.
-    assert len(feature_ids) == 30, feature_ids  # P49-NIGHT work.night tab (29 at P10-DESIGN poster)
-    # Section ids match the feature suffix in every hub; the attribute
-    # carrying the section tab differs per destination (Settings hosts
-    # its sections instead of a tablist).
-    section_attr = {'work': 'data-worksection', 'create': 'data-createsub',
-                    'knowledge': 'data-knsection', 'library': 'data-libtab'}
+    assert len(feature_ids) == len(set(feature_ids)) == 39, feature_ids
+    section_attr = {'knowledge': 'data-knsection', 'library': 'data-libtab'}
     dead = []
     for feature_id, dest in zip(feature_ids, feature_dests, strict=True):
         section = feature_id.split('.', 1)[1]
-        # P7-UI-2: create.studio deep-links into the Media lane
-        # (Pipeline mode); the active section tab is media.
-        if feature_id == 'create.studio':
-            section = 'media'
-        tab_id = f'tool-{dest}'
+        tab_id = f'feat-{feature_id}' if dest in ('work', 'create') else f'tool-{dest}'
         page.evaluate('(id) => window.tabs.openToolTab(id)', feature_id)
         # Renderers are async: wait until the body has text (real content
         # or the in-tab load error) instead of asserting immediately.
         try:
             page.wait_for_function(
-                "(tabId) => (document.getElementById('tabbody-' + tabId)?.textContent.trim().length || 0) > 0",
+                """tabId => {
+                    const el = document.getElementById('tabbody-' + tabId);
+                    return el && !el.hasAttribute('aria-busy') && el.textContent.trim()
+                        && !el.querySelector(':scope > .team-error[role=alert] + button');
+                }""",
                 arg=tab_id, timeout=20000)
         except Exception:
             dead.append(f'{feature_id}: body stayed empty')
@@ -12559,14 +12539,12 @@ def verify_all_registered_tabs_open(page, url):
     assert not dead, dead
     # The main Chat tab is still there alongside the feature tabs.
     expect(page.locator('#mainTab')).to_be_visible()
-    print(f'PASS: all {len(feature_ids)} registered features open their destination tab at their section with functional content and enabled tab buttons')
+    print(f'PASS: all {len(feature_ids)} registered features open with functional content and enabled tab buttons')
 
 
 def verify_ref10_one_navigation(page, url):
     # REF-10 (D-REF-16-C/D): one navigation model — focus, never duplicate.
-    # Opening a feature whose destination tab is already open focuses the
-    # destination at its section instead of opening a second tab; legacy
-    # ids resolve the same way; closing a tab says what it does.
+    # Legacy and current tool names should activate the same workspace.
     page.set_viewport_size({'width': 1440, 'height': 900})
     goto_fixture(page, url)
     page.set_content(_TAB_SHELL + '<div id="toastContainer" role="status"></div>')
@@ -12591,59 +12569,50 @@ def verify_ref10_one_navigation(page, url):
 
     assert strip() == ['Chat'], strip()
     page.evaluate("tabs.openToolTab('work')")
-    page.wait_for_selector('[data-worksection="agents"]', timeout=20000)
-    assert strip() == ['Chat', 'Work'], strip()
-    # A feature whose destination is open focuses the destination section.
-    page.evaluate("tabs.openToolTab('work.agents')")
-    expect(page.locator('[data-worksection="agents"]')).to_have_attribute('aria-selected', 'true')
-    assert strip() == ['Chat', 'Work'], strip()
-    assert page.locator('[data-tab-id="feat-work.agents"]').count() == 0
+    page.locator('[data-open-tool="work.agents"]').click()
+    assert strip() == ['Chat', 'Work', 'Agents'], strip()
     page.evaluate("tabs.openToolTab('work.code')")
-    expect(page.locator('[data-worksection="code"]')).to_have_attribute('aria-selected', 'true')
-    assert strip() == ['Chat', 'Work'], strip()
-    # Legacy ids resolve through LEGACY_MAP to the same focus behaviour.
+    expect(page.locator('[data-tab-id="feat-work.code"]')).to_have_attribute('aria-selected', 'true')
     page.evaluate("tabs.openToolTab('agents')")
-    expect(page.locator('[data-worksection="agents"]')).to_have_attribute('aria-selected', 'true')
-    assert strip() == ['Chat', 'Work'], strip()
+    expect(page.locator('[data-tab-id="feat-work.agents"]')).to_have_attribute('aria-selected', 'true')
     page.evaluate("tabs.showToolSection('work', 'activity')")
-    expect(page.locator('[data-worksection="activity"]')).to_have_attribute('aria-selected', 'true')
-    assert strip() == ['Chat', 'Work'], strip()
-    # D-P4-A2-2: a feature whose destination is NOT open opens the
-    # destination tab at its section — never a feature tab of its own.
+    expect(page.locator('[data-tab-id="feat-work.activity"]')).to_have_attribute('aria-selected', 'true')
+    tools = ['Chat', 'Work', 'Agents', 'Code', 'Activity']
+    assert strip() == tools, strip()
     page.evaluate("tabs.openToolTab('knowledge.files')")
     page.wait_for_selector('[data-knsection="files"]', timeout=20000)
     expect(page.locator('[data-knsection="files"]')).to_have_attribute('aria-selected', 'true')
-    assert strip() == ['Chat', 'Work', 'Knowledge'], strip()
+    assert strip() == tools + ['Knowledge'], strip()
     assert page.locator('[data-tab-id="feat-knowledge.files"]').count() == 0
     # Opening the destination after its feature focuses the same tab.
     page.evaluate("tabs.openToolTab('knowledge')")
     # P7-UI-2: Research sits behind Knowledge's More group (hidden
     # until selected) — attached is the right wait here.
     page.wait_for_selector('[data-knsection="research"]', state='attached', timeout=20000)
-    assert strip() == ['Chat', 'Work', 'Knowledge'], strip()
+    assert strip() == tools + ['Knowledge'], strip()
     page.evaluate("tabs.openToolTab('knowledge.research')")
     expect(page.locator('[data-knsection="research"]')).to_have_attribute('aria-selected', 'true')
-    assert strip() == ['Chat', 'Work', 'Knowledge'], strip()
+    assert strip() == tools + ['Knowledge'], strip()
     assert page.locator('[data-tab-id="feat-knowledge.research"]').count() == 0
     # The promoted Data section (D-REF-16-B) opens with real content, once.
     page.evaluate("tabs.openToolTab('create.data')")
-    data_body = page.locator('#tabbody-tool-create')
+    data_body = page.locator('[id="tabbody-feat-create.data"]')
     expect(data_body.locator('#daCsv')).to_be_visible()
-    expect(page.locator('[data-createsub="data"]')).to_have_attribute('aria-selected', 'true')
-    assert strip() == ['Chat', 'Work', 'Knowledge', 'Create'], strip()
+    expect(page.locator('[data-tab-id="feat-create.data"]')).to_have_attribute('aria-selected', 'true')
+    assert strip() == tools + ['Knowledge', 'Data'], strip()
     page.evaluate("tabs.openToolTab('create.data')")
-    assert strip() == ['Chat', 'Work', 'Knowledge', 'Create'], strip()
+    assert strip() == tools + ['Knowledge', 'Data'], strip()
     # Close controls state their meaning; split view is advertised where
     # the tab supports it (Work is split-capable at this width).
-    close_title = page.locator('[data-tab-id="tool-create"] .tab-close').get_attribute('title')
+    close_title = page.locator('[data-tab-id="feat-create.data"] .tab-close').get_attribute('title')
     assert close_title and 'closes this view' in close_title, close_title
     work_title = page.locator('[data-tab-id="tool-work"]').get_attribute('title')
     assert work_title and 'split the view' in work_title, work_title
-    expect(page.locator('[data-tab-id="tool-create"] .tab-close')).to_have_attribute('aria-label', 'Close Create tab')
+    expect(page.locator('[data-tab-id="feat-create.data"] .tab-close')).to_have_attribute('aria-label', 'Close Data tab')
     # Closing says what happened and where to reopen.
-    page.evaluate("tabs.closeTab('tool-create')")
-    expect(page.locator('#toastContainer')).to_contain_text('Closed Create.')
-    assert strip() == ['Chat', 'Work', 'Knowledge'], strip()
+    page.evaluate("tabs.closeTab('feat-create.data')")
+    expect(page.locator('#toastContainer')).to_contain_text('Closed Data.')
+    assert strip() == tools + ['Knowledge'], strip()
     print('PASS: focus-never-duplicate across rail, feature, legacy and section entry points; close states its meaning')
 
 
@@ -12679,9 +12648,8 @@ def verify_app_shell_tabs_topbar(page, url):
         });
         tabs.openToolTab('create.media');
     }''')
-    # D-P4-A2-2: create.media opens the Create destination tab at its
-    # Media jobs section; the strip tab is 'Create'.
-    body = page.locator('#tabbody-tool-create')
+    # Media jobs opens directly and keeps global actions visible.
+    body = page.locator('[id="tabbody-feat-create.media"]')
     expect(body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
     topbar = page.locator('.mobile-topbar')
     expect(topbar).to_be_visible()
@@ -12690,7 +12658,7 @@ def verify_app_shell_tabs_topbar(page, url):
     expect(page.locator('#tabStrip')).to_be_visible()
     # 'Create' is also the Media jobs page's own sub-tab, so scope the
     # strip-tab lookup to the tab list.
-    expect(page.locator('#toolTabList').get_by_role('tab', name='Create')).to_be_visible()
+    expect(page.locator('#toolTabList').get_by_role('tab', name='Video & audio')).to_be_visible()
     # Switch back to Chat: the draft survives, the tool tab stays mounted.
     page.locator('#mainTab').click()
     expect(page.locator('#chatView textarea')).to_have_value('keep my draft')
@@ -12701,7 +12669,7 @@ def verify_app_shell_tabs_topbar(page, url):
     # Click the tab's title text, not the tab itself — the tab's centre
     # falls on its close button (the 'Create' label is short), and
     # clicking there closes the tab instead of switching to it.
-    page.locator('#toolTabList').get_by_role('tab', name='Create').locator('span').click()
+    page.locator('#toolTabList').get_by_role('tab', name='Video & audio').locator('span').click()
     expect(body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
     # A second destination tab: the top bar keeps the same controls there too.
     page.evaluate("(id) => window.tabs.openToolTab(id)", 'knowledge.files')
@@ -12715,10 +12683,7 @@ def verify_app_shell_tabs_topbar(page, url):
 
 
 def verify_no_duplicate_nav_destinations(page, url):
-    # SG-0022: opening the same destination's sections twice yields one
-    # tab (no duplicate tab buttons), and a single view has exactly one
-    # primary action per form (one Send in Chat, one Create per Studio
-    # form). D-P4-A2-2: media and studio are sections of one Create tab.
+    # Reopening a tool keeps one tab and one primary action per form.
     goto_fixture(page, url)
     page.set_content(_TAB_SHELL)
     page.evaluate('''async () => {
@@ -12734,20 +12699,15 @@ def verify_no_duplicate_nav_destinations(page, url):
         tabs.openToolTab('create.studio');
         tabs.openToolTab('create.studio');
     }''')
-    create_tabs = page.evaluate(
-        "() => document.querySelectorAll(`[aria-controls='tabbody-tool-create']`).length")
-    assert create_tabs == 1, create_tabs
-    # get_by_role reads the accessibility tree, which excludes the hidden
-    # (inactive) tab panel — switch to each section (openToolTab reuses the
-    # existing tab) before counting its buttons. Clicking the tab-strip
-    # button itself is ambiguous: its centre can be the close button.
-    # Renders are async, so wait for each primary button before counting.
+    for feature in ('create.media', 'create.studio'):
+        expect(page.locator(f'[data-tab-id="feat-{feature}"]')).to_have_count(1)
+    expect(page.locator('[data-tab-id="tool-create"]')).to_have_count(0)
     page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.media')
-    media_body = page.locator('#tabbody-tool-create')
+    media_body = page.locator('[id="tabbody-feat-create.media"]')
     expect(media_body.get_by_role('button', name='Create job', exact=True)).to_be_visible()
     assert media_body.get_by_role('button', name='Create job', exact=True).count() == 1
     page.evaluate("(id) => window.tabs.openToolTab(id)", 'create.studio')
-    studio_body = page.locator('#tabbody-tool-create')
+    studio_body = page.locator('[id="tabbody-feat-create.studio"]')
     # D-POL-5 (R-20): the pipeline form is visible without opening a disclosure.
     expect(studio_body.get_by_role('button', name='Start creating')).to_be_visible()
     assert studio_body.get_by_role('button', name='Start creating').count() == 1
@@ -12874,10 +12834,11 @@ def verify_responsive_workspace_sweep(page, url):
             for feature_id in features:
                 dest = feature_id.split('.', 1)[0]
                 page.evaluate('(id) => window.tabs.openToolTab(id)', feature_id)
-                body = page.locator(f'#tabbody-tool-{dest}')
+                tab_id = f'feat-{feature_id}' if dest == 'create' else f'tool-{dest}'
+                body = page.locator(f'[id="tabbody-{tab_id}"]')
                 page.wait_for_function(
                     "(tabId) => (document.getElementById('tabbody-' + tabId)?.textContent.trim().length || 0) > 0",
-                    arg=f'tool-{dest}', timeout=20000)
+                    arg=tab_id, timeout=20000)
                 expect(body).to_be_visible()
                 kind, name = primary[feature_id]
                 if kind == 'button':
@@ -12905,7 +12866,7 @@ def verify_responsive_workspace_sweep(page, url):
                         }
                     }
                     return bad;
-                }''', f'tool-{dest}')
+                }''', tab_id)
                 assert not small, (width, feature_id, small)
             # The tab strip itself stays usable at this width. (chatView is
             # an empty div here, so assert the hidden class, not visibility.)
@@ -12933,7 +12894,7 @@ def verify_responsive_workspace_sweep(page, url):
             tabs.openToolTab('create.media');
         }''')
         touch_page.wait_for_function(
-            "() => (document.getElementById('tabbody-tool-create')?.textContent.trim().length || 0) > 0",
+            "() => (document.getElementById('tabbody-feat-create.media')?.textContent.trim().length || 0) > 0",
             timeout=20000)
         touch_page.locator('#mainTab').tap()
         expect(touch_page.locator('#toolView')).to_have_class(re.compile('hidden'))
@@ -13638,13 +13599,16 @@ def verify_ui_polish_lazy_mounts(page, url):
     # D-P4-A2-2: a feature mounts as a section inside its destination
     # tab, so the loading / busy state lives on the destination body and
     # the section is identified by its section tab.
-    section_attr = {'library': 'data-libtab', 'work': 'data-worksection'}
+    section_attr = {'library': 'data-libtab'}
 
     def panel(feature):
         dest = feature.split('.', 1)[0]
-        return page.locator(f'[id="tabbody-tool-{dest}"]')
+        tab_id = 'feat-' + feature if dest == 'work' else 'tool-' + dest
+        return page.locator(f'[id="tabbody-{tab_id}"]')
 
     def section_panel(feature):
+        if feature.startswith('work.'):
+            return panel(feature)
         dest, section = feature.split('.', 1)
         controls = page.locator(f'[{section_attr[dest]}="{section}"]').get_attribute('aria-controls')
         return page.locator(f'#{controls}')
@@ -13654,7 +13618,10 @@ def verify_ui_polish_lazy_mounts(page, url):
         page.wait_for_function('''([id]) => {
           const el = document.getElementById(id);
           return el && !el.hasAttribute('aria-busy') && el.textContent.trim().length > 0;
-        }''', arg=[f'tabbody-tool-{dest}'], timeout=timeout_ms)
+        }''', arg=[panel(feature).get_attribute('id')], timeout=timeout_ms)
+        if dest == 'work':
+            expect(panel(feature)).to_be_visible()
+            return
         page.wait_for_function('''([attr, section]) => {
           const tab = document.querySelector(`[${attr}="${section}"]`);
           return tab && tab.getAttribute('aria-selected') === 'true';
@@ -13722,22 +13689,16 @@ def verify_ui_polish_lazy_mounts(page, url):
     # A failed module load shows an error + Retry, and Retry recovers.
     page.route('**/js/features/agents/hub.js',
                lambda route: route.fulfill(status=500, body='fixture module error'))
-    # Work loads Agents by default. Also requesting the section schedules
-    # a second activation, which can retry a failed load before the click.
-    page.evaluate("tabs.openToolTab('work')")
+    page.evaluate("tabs.openToolTab('work.agents')")
     agents = panel('work.agents')
-    # The Work hub's section error names the section (work.js
-    # loadSection: 'Could not load Agents: ...'), unlike the tab-level
-    # 'Could not load: ...' the old feature-tab path showed.
-    expect(agents.get_by_role('alert')).to_contain_text('Could not load Agents:')
+    expect(agents.get_by_role('alert')).to_contain_text('Could not load Agents.')
     expect(agents.get_by_role('button', name='Retry Agents')).to_be_visible()
     page.unroute('**/js/features/agents/hub.js')
     agents.get_by_role('button', name='Retry Agents').click()
     wait_mounted('work.agents')
     expect(agents.get_by_role('button', name='Retry Agents')).to_have_count(0)
-    # The outer Work navigation already says Agents even on failure.
     expect(section_panel('work.agents').locator('#hubNew')).to_be_visible()
-    expect(section_panel('work.agents')).to_have_attribute('aria-busy', 'false')
+    expect(agents).not_to_have_attribute('aria-busy', 'true')
     print('PASS: failed lazy mount shows an error with a Retry button that recovers')
 
 
@@ -13771,8 +13732,8 @@ def verify_engineering_advance_close(page, url):
           tabs.registerTabRenderer('work', renderWorkPage);
           tabs.openToolTab('work.engineering');
         }''')
-        body = page.locator('#tabbody-tool-work')
-        section = page.locator('[data-work-panel="engineering"]')
+        body = page.locator('[id="tabbody-feat-work.engineering"]')
+        section = body
         first = body.locator('[data-pipe="eng-one"]')
         expect(first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage'))).to_be_visible()
         with page.expect_request('**/engineering/eng-one/advance'):
@@ -13793,7 +13754,7 @@ def verify_engineering_advance_close(page, url):
         page.locator('.tab-active .tab-close').click()
         cancel_close()
         assert 'submitted server requests running' in prompts[0]
-        expect(page.locator('#tabbody-tool-work')).to_have_count(1)
+        expect(page.locator('[id="tabbody-feat-work.engineering"]')).to_have_count(1)
         pipelines[0]['next_stage'] = 'review-spec'
         running[0].fulfill(json={'stage': 'subagent'})
         expect(section).not_to_have_attribute('data-workspace-pending-action', '')
@@ -13802,7 +13763,7 @@ def verify_engineering_advance_close(page, url):
         # No dialog is expected now: nothing is dirty or pending, so
         # do NOT pre-register a dialog handler here.
         page.locator('.tab-active .tab-close').click()
-        expect(page.locator('#tabbody-tool-work')).to_have_count(0)
+        expect(page.locator('[id="tabbody-feat-work.engineering"]')).to_have_count(0)
         print('PASS: closing an Engineering tab warns while a stage advance runs, names the stage, and closes once it finishes')
     finally:
         page.unroute(route_pattern, route_engineering)
@@ -13922,11 +13883,9 @@ def verify_teams_debate_close(page, url):
         tabs.registerTabRenderer('work', renderWorkPage);
         // 'teams' is an alias for the Agents hub (features.js), so the
         // debate section is reached through the hub's Teams section tab.
-        tabs.openToolTab('work.agents');
+        tabs.openToolTab('work.teams');
     }''')
-    agents = page.locator('#tabbody-tool-work')
-    agents.locator('[data-agentsub="teams"]').click()
-    body = agents.get_by_role('tabpanel', name='Teams')
+    body = page.locator('[id="tabbody-feat-work.teams"]')
     form = body.locator('#teamsDebateForm')
     expect(form.get_by_role('textbox', name='Debate topic')).to_be_visible()
     expect(body.locator('#teamsDebatePersonas option')).to_have_count(2)
@@ -13964,7 +13923,7 @@ def verify_teams_debate_close(page, url):
     expect(body.locator('[data-debate-result]')).to_contain_text('A warning saves work.')
     expect(form).not_to_have_attribute('data-workspace-pending-action', '')
     page.locator('.tab-active .tab-close').click()
-    expect(page.locator('#tabbody-tool-work')).to_have_count(0)
+    expect(page.locator('[id="tabbody-feat-work.teams"]')).to_have_count(0)
     print('PASS: closing a Teams tab warns while a debate runs and renders the synthesis when it finishes')
 
 
@@ -13984,7 +13943,7 @@ def _open_code_tab(page, url):
     page.evaluate('''async () => {
       window.$ = selector => document.querySelector(selector);
       const tabs = await import('/js/features/tabs/tabs.js');
-      const {renderCodePage} = await import('/js/features/code-agent/code-agent.js');
+      const {renderCodeAgentView} = await import('/js/features/code-agent/code-agent.js');
       window.codeFixture = [];
       window.codeStream = null;
       const realFetch = window.fetch;
@@ -14000,7 +13959,7 @@ def _open_code_tab(page, url):
         return realFetch(url, options);
       };
       tabs.initTabs();
-      tabs.registerTabRenderer('work', renderCodePage);
+      tabs.registerTabRenderer('work', renderCodeAgentView);
       tabs.openToolTab('work');
     }''')
     expect(page.locator('#caTask')).to_be_visible()
@@ -14405,7 +14364,7 @@ def verify_feedback_states_matrix(page, url):
           tabs.registerTabRenderer('work', renderWorkPage);
           tabs.openToolTab('work.engineering');
         }''')
-        body = page.locator('#tabbody-tool-work')
+        body = page.locator('[id="tabbody-feat-work.engineering"]')
         first = body.locator('[data-pipe="eng-one"]')
         with page.expect_request('**/engineering/eng-one/advance'):
             first.get_by_role('button', name=re.compile(r'Advance: .*next pipeline stage')).click()
@@ -15708,7 +15667,7 @@ def verify_runs_history_kind_filter(page, url):
 
 
 def verify_agents_tasks_view(page, url):
-    # D-WS2-4 (SG-0092): the Agents page has a Tasks sub-view — the
+    # D-WS2-4 (SG-0092): the Tasks workspace — the
     # caller's tasks with a status filter, per-row status advance via
     # PATCH /tasks/{id}, and a new-task form creating into a project.
     # REF-12 (D-REF-11, M-P10): the same sub-view carries the minimal
@@ -15787,11 +15746,10 @@ def verify_agents_tasks_view(page, url):
     page.route('**/api/**', route_tasks)
     try:
         page.evaluate('''async () => {
-            const {renderAgentsPage} = await import('/js/features/agents/hub.js');
-            await renderAgentsPage(document.querySelector('#agentsTest'));
+            const {renderTasksView} = await import('/js/features/agents/hub.js');
+            await renderTasksView(document.querySelector('#agentsTest'));
         }''')
         root = page.locator('#agentsTest')
-        root.get_by_role('tab', name='Tasks').click()
         expect(root.get_by_role('heading', name='Tasks')).to_be_visible()
         task_list = root.locator('[data-task-list]')
         expect(task_list).to_contain_text('Write the test')
@@ -17207,27 +17165,20 @@ def main():
             page.evaluate('''async () => {
                 const {renderCreateHub} = await import('/js/features/create/hub.js');
                 tabs.registerTabRenderer('create', renderCreateHub);
-                tabs.openToolTab('create');
+                tabs.openToolTab('create.documents');
             }''')
             # REF-9 (D-REF-17): the hub's Documents view has no grid
             # any more — the editor opens by creating a blank document.
+            create = page.locator('[id="tabbody-feat-create.documents"]')
             create.get_by_role('button', name='New blank').click()
             create.get_by_role('menuitem', name='Document', exact=True).click()
             expect(create.locator('#ceContent')).to_be_visible()
             create.locator('#ceContent').fill('Keep when switching sections')
-            documents_section = create.get_by_role('tab', name='Documents', exact=True)
-            image_section = create.get_by_role('tab', name='Image', exact=True)
-            # P7-UI-2 de-nest: Diagrams lives under More; Documents ->
-            # Image is the first arrow step now.
-            documents_section.press('ArrowRight')
-            expect(image_section).to_be_focused()
-            expect(documents_section).to_have_attribute('aria-selected', 'true')
-            # REF-9 (D-REF-20): leaving a dirty document for another
-            # section confirms through the styled overlay — Cancel stays.
-            image_section.press('Enter')
-            expect(overlay).to_be_visible()
-            overlay.get_by_role('button', name='Cancel').click()
-            expect(create.locator('[data-createsub="documents"]')).to_have_attribute('aria-selected', 'true')
+            page.evaluate("tabs.openToolTab('create.image')")
+            expect(overlay).to_be_hidden()
+            expect(create).to_be_hidden()
+            page.locator('[data-tab-id="feat-create.documents"]').click()
+            expect(create).to_be_visible()
             expect(create.locator('#ceContent')).to_have_value('Keep when switching sections')
             page.once('dialog', lambda dialog: dialog.dismiss())
             with page.expect_event('dialog') as warning:
@@ -17244,10 +17195,9 @@ def main():
             pending_import = []
             page.route('**/js/features/create/motion.js', _route_collector(pending_import))
             with page.expect_request('**/js/features/create/motion.js'):
-                page.evaluate("() => document.querySelector('[data-createsub=\"motion\"]').click()")
-                expect(overlay).to_be_visible()
-                overlay.get_by_role('button', name='Discard changes').click()
-            create.locator('[data-createsub="documents"]').click()
+                page.evaluate("tabs.openToolTab('create.motion')")
+                expect(overlay).to_be_hidden()
+            page.evaluate("tabs.openToolTab('create.documents')")
             pending_import[0].fulfill(content_type='text/javascript', body="""
                 export async function renderMotionSection(container) {
                     window.imageRenderCount = (window.imageRenderCount || 0) + 1;
@@ -17259,24 +17209,21 @@ def main():
             page.unroute('**/js/features/create/motion.js')
             page.evaluate("async () => { await import('/js/features/create/motion.js'); }")
             page.wait_for_function('window.imageRenderCount === 1')
-            expect(create.locator('#createNewBtn')).to_be_visible()
-            page.evaluate("() => document.querySelector('[data-createsub=\"motion\"]').click()")
-            create.locator('[data-createsub="documents"]').click()
-            # REF-9 (D-REF-17): no grid — a blank document opens the editor.
-            create.get_by_role('button', name='New blank').click()
-            create.get_by_role('menuitem', name='Document', exact=True).click()
-            expect(create.locator('#ceContent')).to_be_visible()
+            expect(create.locator('#ceContent')).to_have_value('Keep when switching sections')
+            page.evaluate("tabs.openToolTab('create.motion')")
+            page.evaluate("tabs.openToolTab('create.documents')")
+            assert page.evaluate('imageRenderCount') == 1
             create.locator('#ceContent').fill('Draft after quick section switch')
             page.evaluate('finishImageRender()')
             page.wait_for_function('window.imageRenderFinished === true')
             expect(create.locator('#ceContent')).to_have_value('Draft after quick section switch')
-            expect(create.locator('[data-createsub="documents"]')).to_have_attribute('aria-selected', 'true')
-            expect(create.get_by_text('Late image result')).to_be_hidden()
+            expect(page.locator('[data-tab-id="feat-create.documents"]')).to_have_attribute('aria-selected', 'true')
+            expect(page.get_by_text('Late image result')).to_be_hidden()
             print('PASS: delayed section import and render stay hidden behind the selected document')
             # REF-9 (D-REF-20): closing the Create tab with its draft
             # confirms through the styled overlay. closeTab is async
             # now, so the evaluate must not await it.
-            page.evaluate("() => { void tabs.closeTab('tool-create'); }")
+            page.evaluate("() => { void tabs.closeTab('feat-create.documents'); }")
             expect(overlay).to_be_visible()
             overlay.get_by_role('button', name='Close').click()
             pipeline_requests = []
@@ -17290,10 +17237,8 @@ def main():
 
             page.route(media_route, route_media_studio)
             try:
-                page.evaluate("tabs.openToolTab('create')")
-                create.locator('[data-createsub="media"]').click()
-                create.locator('[data-media-mode="pipeline"]').click()
-                studio = create.locator('[data-media-host="pipeline"]')
+                page.evaluate("tabs.openToolTab('create.studio')")
+                studio = page.locator('[id="tabbody-feat-create.studio"]')
                 script = studio.get_by_role('textbox', name='Words to turn into voice, image or audiobook')
                 script.fill('A benign audiobook story')
                 studio.locator('#studioKind').select_option('audiobook')
@@ -17307,25 +17252,25 @@ def main():
                 payload = pipeline_requests[0].request.post_data_json
                 assert payload['pipeline']['stages'][0]['checkpoint_required'] is True
                 script.fill('Keep a newer script')
-                create.locator('[data-createsub="documents"]').click()
+                page.evaluate("tabs.openToolTab('create.documents')")
                 expect(studio).to_be_hidden()
                 pipeline_requests[0].fulfill(json={'id': 'pipeline-fixture', 'status': 'pending'})
-                create.locator('[data-createsub="media"]').click()
+                page.evaluate("tabs.openToolTab('create.studio')")
                 expect(script).to_have_value('Keep a newer script')
                 expect(subtitles).to_have_value('Unfinished subtitle source')
                 expect(studio.get_by_role('button', name='Start creating')).to_be_enabled()
-                expect(create.locator('[data-workspace-draft="true"]')).to_have_count(2)
+                expect(studio.locator('[data-workspace-draft="true"]')).to_have_count(2)
                 # REF-9 (D-REF-20): the workspace-close confirm is the
                 # styled overlay — Cancel keeps the tab, Close closes it.
                 # closeTab is async now, so the evaluates must not await it.
-                page.evaluate("() => { void tabs.closeTab('tool-create'); }")
+                page.evaluate("() => { void tabs.closeTab('feat-create.studio'); }")
                 expect(overlay).to_be_visible()
                 overlay.get_by_role('button', name='Cancel').click()
                 expect(script).to_have_value('Keep a newer script')
-                page.evaluate("() => { void tabs.closeTab('tool-create'); }")
+                page.evaluate("() => { void tabs.closeTab('feat-create.studio'); }")
                 expect(overlay).to_be_visible()
                 overlay.get_by_role('button', name='Close').click()
-                expect(create).to_have_count(0)
+                expect(studio).to_have_count(0)
                 print('PASS: Media Studio keeps distinct drafts when sections switch and a submitted job finishes')
             finally:
                 page.unroute(media_route, route_media_studio)

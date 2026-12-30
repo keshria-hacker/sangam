@@ -92,10 +92,10 @@ def test_saved_outputs_and_skills_have_headings():
     assert "until you click Install" not in LIB
 
 
-def test_media_mode_names_the_screen():
-    assert "label: 'Multi-step media'" in HUB
-    assert "label: 'Media'" in HUB
-    assert '[data-media-mode="pipeline"][aria-pressed="true"]' in HUB
+def test_media_tools_have_distinct_registry_entries():
+    assert "title: 'Multi-step media'" in FEAT
+    assert "title: 'Video & audio'" in FEAT
+    assert 'data-media-mode=' not in HUB
 
 
 def test_devqa_plain_words_and_disabled_reasons():
