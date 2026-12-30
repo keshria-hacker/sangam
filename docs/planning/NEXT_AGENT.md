@@ -1,5 +1,8 @@
 # Sangam — next agent handover
 
+Check PR #27 on the commit after 3517a7c42 for the connector test fix.
+The earlier failure was in the PR run of Python shard 3.
+
 For PR #27, check both push and pull_request workflows. The manual
 notification test failed during quiet hours. Memory consolidation and undo
 passed locally even before fixture isolation. Check shards 3 and 5.

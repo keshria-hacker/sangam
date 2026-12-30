@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Removed random false failures in the connector and artifact verification
+  tests by ensuring each altered sample differs from its original.
+
 - The extension catalogue follows the analytics feature flag. Extension
   toggles cannot change analytics consent. Stabilized the manual notification
   test during quiet hours and isolated SQLite connections in two fixtures.

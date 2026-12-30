@@ -21,8 +21,10 @@ def test_signed_token_roundtrip_tamper_and_expiry():
     payload = verify_artifact_token(token, "test-secret")
     assert payload and payload["artifact_id"] == "art-abc123"
     assert payload["owner_id"] == "user-1"
-    # Tampered body, wrong secret, expired token all fail.
-    assert verify_artifact_token(token[:-2] + "00", "test-secret") is None
+    # A fixed replacement can equal the original suffix.
+    tampered = token[:-1] + ("a" if token[-1] != "a" else "b")
+    assert tampered != token
+    assert verify_artifact_token(tampered, "test-secret") is None
     assert verify_artifact_token(token, "other-secret") is None
     expired = sign_artifact_token("art-abc123", "user-1", "test-secret", -10)
     assert verify_artifact_token(expired, "test-secret") is None

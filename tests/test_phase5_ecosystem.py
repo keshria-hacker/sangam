@@ -33,7 +33,9 @@ def test_connector_state_roundtrip_and_tamper():
     assert verify_state(state) is None  # single-use
     assert verify_state("bogus.state") is None
     state2 = make_state("github", "user-1")
-    tampered = state2[:-2] + "00"
+    # A fixed replacement can equal the original suffix.
+    tampered = state2[:-1] + ("a" if state2[-1] != "a" else "b")
+    assert tampered != state2
     assert verify_state(tampered) is None
 
 

@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+When testing rejection of changed input, assert the fixture really changed.
+A constant replacement can match the original.
+
 For delivery assertions, configure quiet hours on the test account. SQLite fixtures
 that span independent asyncio loops can use SANGAM_DB_POOL=0 to avoid sharing
 connections across loops.

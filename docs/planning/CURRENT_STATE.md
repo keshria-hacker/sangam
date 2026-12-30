@@ -1,5 +1,10 @@
 # Sangam — current state (single source of truth)
 
+PR #27 on 3517a7c42 passed both browser and security checks. The PR
+Python job reported a separate failure in the connector test. The connector
+and artifact tests now guarantee a changed sample. Both modules passed
+locally with 23 tests. Production verification is unchanged.
+
 PR #27 on development. The manual workflow test reproduced a held digest
 entry during UTC quiet hours. The test sets immediate delivery on its own
 account. Undo and memory tests now use separate connections across event
