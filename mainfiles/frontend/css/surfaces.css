@@ -3058,7 +3058,7 @@ details.sg-panel-collapse > summary,
 /* Keep notifications beside the docked inspector so both close buttons work. */
 @media (min-width:901px){
   .app-shell:has(#inspectorPanel.open) ~ .toast-container{
-    margin-inline-end:var(--inspector-width,300px);
+    inset-inline-end:calc(var(--inspector-width,300px) + var(--space-8));
   }
 }
 .inspector-header{display:flex; align-items:center; justify-content:space-between;

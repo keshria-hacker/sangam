@@ -1,8 +1,9 @@
 # Sangam — current state (single source of truth)
 
 Desktop notifications move beside the open inspector using its configured
-width. The stacked mobile view keeps its existing placement. The four
-hosted media browser scenarios and 48 related tests passed locally.
+width. The stacked mobile view keeps its existing placement. The logical inset
+uses the panel width and the standard notification gap. All 30 local layout
+combinations, four hosted media scenarios and both CSS checks passed.
 
 The login replay test keeps the one-time code submitted at enrollment
 and reuses it after the negative login checks. Only the test fixture
