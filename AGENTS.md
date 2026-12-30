@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+For Models, run verify_model_catalog_fit in tests/e2e/verify_workspace_tabs.py.
+Keep the open row and keyboard focus when the advisor responds. The 125 numbered
+given entries have three additional references in ALL_GIVEN_LINKS.md.
+
 For replay tests, retain the exact code used at enrollment. A fresh
 clock read can fall into a different 30-second interval.
 

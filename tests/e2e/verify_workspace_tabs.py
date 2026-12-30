@@ -6345,6 +6345,73 @@ def verify_destructive_confirmations_sn(page, url):
         page.unroute('**/api/**', serve)
 
 
+def verify_model_catalog_fit(page, url):
+    goto_fixture(page, url)
+    page.set_content('''<link rel="stylesheet" href="/css/style.css">
+        <link rel="stylesheet" href="/css/surfaces.css">
+        <main class="tool-tab-body"><div id="catalog"></div></main>
+        <input id="modelSearch" hidden><div id="toastContainer" class="toast-container"></div>''')
+    page.evaluate('''async () => {
+        const {renderModelsWorkspace} = await import('/js/features/models/catalog.js');
+        const {initElements} = await import('/js/features/models/models.js');
+        window.$ = selector => document.querySelector(selector);
+        initElements();
+        const local = name => ({id:'ollama::'+name, provider:'ollama', name});
+        const models = [local('Small'), local('Large'), local('Unknown'),
+            {id:'remote::Cloud', provider:'remote', name:'Cloud'},
+            {id:'mock::Test', provider:'mock', name:'Test'}];
+        window.advice = [];
+        window.fetch = async url => {
+            const path = new URL(url, location.href).pathname;
+            if (path.endsWith('/advisor/providers')) return new Promise(resolve => advice.push(resolve));
+            return Response.json(path.endsWith('/models') ? models : []);
+        };
+        window.finishAdvice = (i, status=200) => advice[i](Response.json({models:models.map((m,n) => ({
+            ...m, local:n!==3, fits:[true,false,null,'remote',true][n],
+            fits_label:['fits on this machine','does not fit','Size unknown','remote','test'][n],
+            est_memory_gb:[4,24][n]
+        }))}, {status}));
+        await renderModelsWorkspace(document.querySelector('#catalog'));
+    }''')
+    catalog = page.locator('#catalog')
+    available = catalog.get_by_role('list', name='Available models')
+    small = available.locator('summary').filter(has_text='Small')
+    small.press('Enter')
+    use = available.get_by_role('button', name='Use Small for chat')
+    use.focus()
+    page.evaluate('finishAdvice(0)')
+    expect(available).to_contain_text('4 GB')
+    expect(use).to_be_focused()
+    expect(catalog.locator('.catalog-controls')).to_have_css('display', 'flex')
+    fits = catalog.get_by_role('checkbox', name='Fits this computer')
+    fits.press('Space')
+    expect(available.locator('li')).to_have_count(1)
+    expect(small).to_be_visible()
+    search = catalog.get_by_role('searchbox')
+    search.fill('Large')
+    expect(catalog.get_by_role('status')).to_contain_text('No matching models')
+    search.fill('')
+    small.press('Enter')
+    use.press('Enter')
+    expect(small).to_be_focused()
+    expect(use).to_be_disabled()
+    refresh = catalog.get_by_role('button', name='Refresh models')
+    refresh.click()
+    page.wait_for_function('advice.length === 2')
+    expect(available.locator('li')).to_have_count(0)
+    refresh.click()
+    page.wait_for_function('advice.length === 3')
+    page.evaluate('finishAdvice(2, 503)')
+    expect(catalog.get_by_role('status')).to_contain_text('unavailable')
+    # A response from the previous refresh cannot restore old fit marks.
+    page.evaluate('finishAdvice(1)')
+    expect(available.locator('li')).to_have_count(0)
+    fits.uncheck()
+    expect(available.locator('li')).to_have_count(5)
+    expect(available).not_to_contain_text('4 GB')
+    print('PASS: Model estimates preserve keyboard focus and filter only matching local models')
+
+
 def verify_model_fit_recovery(page, url):
     goto_fixture(page, url)
     page.set_content('<link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/surfaces.css"><main id="fit-test"></main>')
@@ -17389,6 +17456,7 @@ def main():
             verify_service_settings_actions(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_devices_drafts(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_destructive_confirmations_sn(page, f'http://127.0.0.1:{server.server_port}/package.json')
+            verify_model_catalog_fit(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_model_fit_recovery(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_writing_preview_ordering(page, f'http://127.0.0.1:{server.server_port}/package.json')
             verify_privacy_overview(page, f'http://127.0.0.1:{server.server_port}/package.json')

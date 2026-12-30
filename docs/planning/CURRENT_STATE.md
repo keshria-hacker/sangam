@@ -1,5 +1,12 @@
 # Sangam — current state (single source of truth)
 
+Models can filter the listed Ollama models by estimated memory fit. The
+advisor uses the existing hardware and model catalogue. No new downloads,
+model selection or provider requests occur when filtering. A late estimate
+keeps the open model and keyboard focus. Shared toolbars wrap again.
+The Chromium workspace run passed 410 checks with zero skips or uncaught
+errors. The compressed first load remains 421,181 bytes.
+
 The login replay test keeps the one-time code submitted at enrollment
 and reuses it after the negative login checks. Only the test fixture
 changed. The production authentication code is unchanged.

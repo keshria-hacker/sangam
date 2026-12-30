@@ -20,14 +20,15 @@ const SAMPLING_LABELS = {
 
 export async function renderModelsWorkspace(body) {
   body.innerHTML = `
-    <section class="library">
+    <section class="library model-catalog">
       <details>
         <summary>Provider status</summary>
         <ul aria-label="Connected providers"><li>Checking provider connections…</li></ul>
       </details>
-      <div class="artifact-pages">
+      <div class="artifact-pages catalog-controls">
         <label>Search models <input class="provider-key-input" type="search"></label>
         <label>Provider <select class="provider-key-input"><option value="">All providers</option></select></label>
+        <label class="catalog-fit" hidden><input type="checkbox"> Fits this computer</label>
         <button type="button" class="btn-secondary" data-refresh>Refresh models</button>
       </div>
       <p role="status"></p>
@@ -36,6 +37,7 @@ export async function renderModelsWorkspace(body) {
     </section>`;
   const input = body.querySelector('input');
   const select = body.querySelector('select');
+  const fits = body.querySelector('.catalog-fit input');
   const refresh = body.querySelector('[data-refresh]');
   const more = body.querySelector('[data-more]');
   const status = body.querySelector('[role="status"]');
@@ -47,11 +49,29 @@ export async function renderModelsWorkspace(body) {
   let catalogError = '';
   let partial = false;
   let successfullyLoaded = false;
-  // P3-69 (D-P3-69-3): local-model fit marks from the existing advisor
-  // endpoint, keyed by model id. Empty until/unless the advisor
-  // answers — a failed advisor fetch leaves the catalog unmarked
-  // rather than guessing whether a model fits this machine.
+  // The advisor is independent of the catalogue. Only a positive estimate
+  // for a current local model qualifies, never a gateway or a test model.
   let fitMarks = new Map();
+  let fitState = 'loading';
+  const visibleRows = new Map();
+  function estimate(model) {
+    const row = fitMarks.get(model.id);
+    return !model.catalogStale && model.provider === 'ollama'
+      && row?.provider === model.provider && row.local === true ? row : null;
+  }
+
+  function updateRows() {
+    const selected = getSelectedModel()?.id;
+    for (const [model, { use, fitNote }] of visibleRows) {
+      use.disabled = selected === model.id;
+      use.textContent = use.disabled ? 'Selected for chat' : 'Use this model';
+      const fit = estimate(model);
+      const label = fit?.fits === true ? 'Likely fits' : fit?.fits === false
+        ? 'May need more memory' : fit?.fits_label || '';
+      fitNote.textContent = fit?.est_memory_gb ? `${label} · about ${fit.est_memory_gb} GB` : label;
+    }
+  }
+
   let filterClearedNote = '';
   // P32-UI25: long unbroken model names must not overflow phones.
   list.style.overflowWrap = 'anywhere';
@@ -60,6 +80,7 @@ export async function renderModelsWorkspace(body) {
   function display() {
     const term = input.value.trim().toLowerCase();
     const filtered = models.filter((model) => (!select.value || model.provider === select.value)
+      && (!fits.checked || estimate(model)?.fits === true)
       && `${model.name} ${model.id} ${getProviderInfo(model.provider).label} ${model.provider} ${
         Object.entries(CAPABILITY_LABELS)
           .filter(([key]) => model.capabilities?.[key] === true)
@@ -68,11 +89,16 @@ export async function renderModelsWorkspace(body) {
       ? `${filtered.length.toLocaleString()} listed model${filtered.length === 1 ? '' : 's'}`
         + (filtered.length > limit
           ? ` Showing ${Math.min(limit, filtered.length)} of ${filtered.length.toLocaleString()}.` : '')
-      : term || select.value ? 'No matching models.' : 'No models to choose yet.';
+      : fits.checked && fitState === 'loading' ? 'Checking local model memory…'
+      : fits.checked && fitState === 'unavailable' ? 'Memory estimates unavailable. Clear the fit filter or refresh models.'
+      : term || select.value ? 'No matching models.'
+      : fits.checked ? 'No local models are estimated to fit.'
+      : 'No models to choose yet.';
     status.textContent = (catalogError
       ? successfullyLoaded ? `${catalogError} Showing the last loaded models. ${result}` : catalogError
       : partial ? `Some providers could not refresh. ${result}`
         : successfullyLoaded ? result : 'Loading models…') + filterClearedNote;
+    visibleRows.clear();
     list.replaceChildren();
     more.hidden = filtered.length <= limit;
     for (const model of filtered.slice(0, limit)) {
@@ -85,7 +111,10 @@ export async function renderModelsWorkspace(body) {
       heading.textContent = modelName.toLowerCase().includes(info.label.toLowerCase())
         && model.provider !== 'ollama' ? modelName
         : `${modelName} — ${model.provider === 'ollama'
-          ? 'Ollama · on this computer · free' : info.label}`;
+          ? 'Ollama · on this computer' : info.label}`;
+      const fitNote = document.createElement('span');
+      fitNote.className = 'catalog-estimate';
+      heading.append(fitNote);
       const capabilities = model.capabilities || {};
       const flags = Object.entries(CAPABILITY_LABELS).filter(([key]) => capabilities[key] === true).map(([, label]) => label);
       const plain = document.createElement('p');
@@ -93,10 +122,6 @@ export async function renderModelsWorkspace(body) {
         + (model.catalogStale ? ' Last listed — may no longer be available.' : '');
       // Developer depth one line deeper, never mixed into the plain line.
       const facts = [`Model id: ${model.id}`, `Provider: ${model.provider}`];
-      const fit = fitMarks.get(model.id);
-      if (fit && fit.local && fit.fits_label) {
-        facts.push(fit.est_memory_gb ? `${fit.fits_label} (est. ${fit.est_memory_gb} GB)` : fit.fits_label);
-      }
       if (Number.isFinite(model.context_window)) facts.push(`${model.context_window.toLocaleString()} context tokens`);
       if (Number.isFinite(capabilities.max_output_tokens)) {
         facts.push(`Up to ${capabilities.max_output_tokens.toLocaleString()} reply tokens`);
@@ -109,20 +134,20 @@ export async function renderModelsWorkspace(body) {
       const use = document.createElement('button');
       use.type = 'button';
       use.className = 'btn-secondary btn-sm';
-      const selected = getSelectedModel()?.id === model.id;
-      use.textContent = selected ? 'Selected for chat' : 'Use this model';
-      use.disabled = selected;
+      visibleRows.set(model, { use, fitNote });
       use.setAttribute('aria-label', `Use ${model.name || model.id} for chat`);
       use.addEventListener('click', () => {
         selectModel(model);
         showToast({ type: 'success', title: 'Model selected',
           message: `${model.name || model.id} will answer your next message.` });
-        display();
+        updateRows();
+        heading.focus({ preventScroll: true });
       });
       details.append(heading, plain, use, metadata);
       item.append(details);
       list.append(item);
     }
+    updateRows();
   }
 
   async function loadCatalog() {
@@ -132,16 +157,26 @@ export async function renderModelsWorkspace(body) {
     refresh.title = 'Refreshing models…';
     status.textContent = 'Loading models…';
     const providerRequest = apiFetch('/providers').then((response) => response.json()).catch(() => null);
-    // P3-69: fit marks load alongside the catalog; failure is silent
-    // (unmarked catalog), never a catalog error.
+    fitState = 'loading';
+    fitMarks.clear();
+    if (successfullyLoaded) {
+      if (fits.checked) display();
+      else updateRows();
+    }
     void apiFetch('/models/advisor/providers')
       .then((response) => (response.ok ? response.json() : null))
+      .catch(() => null)
       .then((data) => {
-        if (revision !== refreshRevision || !data || !Array.isArray(data.models)) return;
-        fitMarks = new Map(data.models.map((row) => [row.id, row]));
-        if (successfullyLoaded) display();
-      })
-      .catch(() => {});
+        if (revision !== refreshRevision || !status.isConnected) return;
+        fitState = Array.isArray(data?.models) ? 'ready' : 'unavailable';
+        if (fitState === 'ready') {
+          fitMarks = new Map(data.models.filter(row => row?.id).map(row => [row.id, row]));
+        }
+        if (!successfullyLoaded) return;
+        // Do not collapse details or lose keyboard focus on a late estimate.
+        if (fits.checked) display();
+        else updateRows();
+      });
     void providerRequest.then((statuses) => {
       if (revision !== refreshRevision) return;
       providerList.replaceChildren();
@@ -165,6 +200,7 @@ export async function renderModelsWorkspace(body) {
       catalogError = '';
       const selection = select.value;
       const providers = [...new Set(models.map(({ provider }) => provider).filter(Boolean))].sort();
+      fits.parentElement.hidden = !providers.includes('ollama') && !fits.checked;
       select.replaceChildren(new Option('All providers', ''),
         ...providers.map((id) => new Option(
           id === 'ollama' ? 'Ollama · on this computer' : getProviderInfo(id).label, id)));
@@ -186,6 +222,7 @@ export async function renderModelsWorkspace(body) {
   function filter() { limit = 50; filterClearedNote = ''; display(); }
   input.addEventListener('input', filter);
   select.addEventListener('change', filter);
+  fits.addEventListener('change', filter);
   refresh.addEventListener('click', loadCatalog);
   more.addEventListener('click', () => {
     const firstNewIndex = limit;

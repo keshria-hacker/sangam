@@ -1,5 +1,10 @@
 # Sangam — next agent handover
 
+Check Models with verify_model_catalog_fit, verify_model_fit_recovery and
+verify_model_picker_recovery. Test a delayed estimate, a failed refresh and
+an older response arriving last. Keep the original 125 reference entries
+and the three additional sources together in ALL_GIVEN_LINKS.md.
+
 The two-factor login fixture returns the enrollment response, verification
 response and code it submitted. Use that code for the replay assertion.
 

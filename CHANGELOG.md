@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Models can show only local models likely to fit this computer. Memory
+  estimates appear beside model names without closing open details.
+- Fixed wrapping and spacing in shared toolbars for models, files and artifacts.
+
 - Fixed an intermittent two-factor login test failure when the clock
   crossed a 30-second boundary between enrollment and login.
 

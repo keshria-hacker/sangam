@@ -1,5 +1,9 @@
 # Sangam — complete handover
 
+The reference list now covers 128 numbered entries, including the 125-entry
+source list and three additions. The Models filter uses Sangam's existing
+memory estimates. See ALL_GIVEN_LINKS.md for the review and reuse notes.
+
 Run `.venv-linux/bin/python tests/e2e/no_model_journey.py --port PORT`
 against a fresh disposable backend with no models. It creates a local
 account and saves test data. Keep real accounts and personal data separate.

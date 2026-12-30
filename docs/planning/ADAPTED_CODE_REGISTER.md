@@ -1,10 +1,10 @@
 # Adapted-code register (SG-0119)
 
-Complete per-path map of copied or adapted code (rows A1–A140, 138 rows —
+Complete per-path map of copied or adapted code (rows A1–A141, 139 rows —
 A9/A10 were never assigned; A137 = given #123 method,
 A138 = RAA-F computer controller, A139 = given #124 defensive
 engagement discipline, A140 = given #125 legitimate browser
-mechanisms; earlier rows through
+mechanisms, A141 = local model fit from #127; earlier rows through
 Phase 29 P29-REF; P18-PLAN/P19-PLAN extend A128 and P18/P20/P21-EXTRACT extend
 A129, the remaining Phase 18–51 batches (other than P29-REF) and the
 2026-12-16 verification/Q1–Q3 refinement are Sangam-original with no new row).
@@ -191,6 +191,8 @@ for every file taken from it before it ships.
 | A139 | Defensive engagement discipline (given #124, 2026-12-27, RAA-G) — NEW `mainfiles/backend/security_engagement.py` + hunt-campaign routes `POST /hunt-campaigns/{id}/engagement-plan`, `…/engagement-plan/approve`, `…/fix-verify` + probe-stage gate in `advance` + hunt-panel plan UI: rules-of-engagement confirmation (own/authorised only, no third party, defensive only; exactly-True), allowlisted defensive checks only (static scan / fixed-template PoC validation / taxonomy / scope check over code the owner pastes in), plan born unapproved, approval hash-bound to scope+plan (a changed plan voids it), owner-session only (paired phone/API key refused at route and in the paired-refusal list), blue-team fix-verify before/after record (counts only, code never stored), append-only history audit. **Explicitly not adapted:** autonomous red-teaming of other systems, exploit/C2/lateral-movement/privilege-escalation/credential-theft tooling — none exists in Sangam; boundary in `SECURITY.md` §15. | BitterSecurity/Decepticon — https://github.com/BitterSecurity/Decepticon (parent-verified 2026-12-27: Apache-2.0, operator-approved target/RoE, plan mode, blue investigation, MCP/skill, benchmark). Mechanism only (engagement approval + plan mode + blue-team record), Sangam-original code; installer/scripts never run, no code copied, no name/branding in the product. | Apache-2.0 (parent-verified). Ideas only, no obligation triggered. | `THIRD_PARTY_NOTICES.md` §5 RAA-G row |
 
 | A140 | Legitimate agent-browser mechanisms (given #125, 2026-12-27, RAB-F) — bounded parallel text-first batch reads (`web_extract.extract_urls`: ≤8 pages, ≤4 in flight, one at a time per host spaced by the host's robots Crawl-delay via new `crawl_job.robots_crawl_delay`, one robots read per host, duplicates fetched once, order preserved, per-page honest errors; a stated delay over 30s is reported for later pages, never waited out or ignored), Retry-After surfaced on 429/503 (`ExtractError.retry_after_seconds`), `extract_web_page` tool gains `urls` batch mode (same ask-tier approval; same tool an MCP client sees only when the owner enabled MCP for an agent — born off, per-call approval), tracker/analytics subresource blocking in `browser_driver.mjs` (suffix host list, main-frame navigation exempt, `trackers_blocked` counted, opt-out flag; service-worker fetches in non-guarded mode remain a stated residual), and a `pdf` browser action beside screenshot (`pdfs/` kept by profile cleanup, `pdf_paths` in route/judge trace). Existing SSRF-pinned fetch and private-IP browser guard kept as-is. **Explicitly not adapted:** anti-detect/fingerprint spoofing, stealth evasion, proxy abuse — none exists in Sangam; boundary in `SECURITY.md` §11. | h4ckf0r0day/obscura — https://github.com/h4ckf0r0day/obscura (parent-verified 2026-12-27: Apache-2.0, headless Rust browser for agents/scraping, CDP Playwright/Puppeteer, MCP, screenshot/PDF, parallel fetch, SSRF private-IP block, tracker blocking, stealth). Mechanism only, Sangam-original code; installer/binary never run, no code copied, no name/branding in the product. | Apache-2.0 (parent-verified). Ideas only, no obligation triggered. | `THIRD_PARTY_NOTICES.md` §5 RAB-F row |
+
+| A141 | `mainfiles/frontend/js/features/models/catalog.js` and `tests/e2e/verify_workspace_tabs.py` — show estimated memory fit before model selection. | [51bodila/all-uncensored-ai](https://github.com/51bodila/all-uncensored-ai) at `77f01c89` | MIT, concept only. Original Sangam UI using the existing model advisor. | `THIRD_PARTY_NOTICES.md` §5 |
 
 ## 3. What "adapted" means here
 
