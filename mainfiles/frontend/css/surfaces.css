@@ -3055,6 +3055,12 @@ details.sg-panel-collapse > summary,
 .inspector-panel{position:relative; width:var(--inspector-width,300px); flex:none; border-left:1px solid var(--border);
   background:var(--surface-raised); display:flex; flex-direction:column; min-height:0;}
 .inspector-panel.hidden{display:none;}
+/* Keep notifications beside the docked inspector so both close buttons work. */
+@media (min-width:901px){
+  .app-shell:has(#inspectorPanel.open) ~ .toast-container{
+    margin-inline-end:var(--inspector-width,300px);
+  }
+}
 .inspector-header{display:flex; align-items:center; justify-content:space-between;
   padding:var(--space-6) var(--space-7); border-bottom:1px solid var(--border-soft);}
 .inspector-header h3{margin:0; font-size:var(--text-input-mobile);}

@@ -1,5 +1,9 @@
 # Sangam — current state (single source of truth)
 
+Desktop notifications move beside the open inspector using its configured
+width. The stacked mobile view keeps its existing placement. The four
+hosted media browser scenarios and 48 related tests passed locally.
+
 The login replay test keeps the one-time code submitted at enrollment
 and reuses it after the negative login checks. Only the test fixture
 changed. The production authentication code is unchanged.

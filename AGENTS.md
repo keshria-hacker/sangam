@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+Keep desktop notifications clear of the docked inspector. Run
+verify_app_smoke.py --hosted-media-only with the notification still
+visible when clicking Close inspector.
+
 For replay tests, retain the exact code used at enrollment. A fresh
 clock read can fall into a different 30-second interval.
 

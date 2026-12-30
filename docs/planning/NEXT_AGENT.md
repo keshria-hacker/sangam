@@ -1,5 +1,9 @@
 # Sangam — next agent handover
 
+The hosted media smoke test opens a notification before closing the
+inspector with the pointer. Keep both close buttons usable independently.
+Run tests/e2e/verify_app_smoke.py --hosted-media-only to check this.
+
 The two-factor login fixture returns the enrollment response, verification
 response and code it submitted. Use that code for the replay assertion.
 

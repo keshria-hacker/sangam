@@ -159,18 +159,8 @@ def _open_chat_tools(page):
     raise AssertionError('Chat tools menu did not open')
 
 def _close_inspector(page):
-    """A toast's dismiss button can sit over the inspector close and
-    hovering it pauses auto-dismiss; clear toasts first, as a user
-    dismissing the notification would."""
-    for _ in range(10):
-        toast_closes = page.locator('.toast-close')
-        if not toast_closes.count():
-            break
-        try:
-            toast_closes.first.click(timeout=2000)
-        except Exception:
-            break
     page.get_by_role('button', name='Close inspector').click()
+    expect(page.locator('#inspectorPanel')).to_be_hidden()
 
 
 class SmokeDirectory(tempfile.TemporaryDirectory):
@@ -1019,7 +1009,16 @@ def verify_hosted_media_replies(page):
     expect(inspector).to_contain_text('Reply format')
     expect(inspector).to_contain_text('Provider-reported cost')
     expect(inspector).to_contain_text('$0.0024')
+    # A late notification must leave the inspector's close button clickable.
+    page.evaluate("""async () => {
+        const {showToast} = await import('/js/shared/toast.js');
+        showToast({title: 'Image reply saved', duration: 60000});
+    }""")
+    notification = page.locator('.toast').filter(has_text='Image reply saved')
+    expect(notification).to_be_visible()
     _close_inspector(page)
+    notification.get_by_role('button', name='Dismiss notification').click()
+    expect(notification).to_have_count(0)
     with page.expect_response(is_saved_attachment) as image_read:
         result_button.press('Enter')
     assert image_read.value.ok

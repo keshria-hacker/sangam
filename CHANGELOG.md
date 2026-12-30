@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Fixed a desktop notification covering the inspector’s close button.
+  Both can now be dismissed independently.
+
 - Fixed an intermittent two-factor login test failure when the clock
   crossed a 30-second boundary between enrollment and login.
 
