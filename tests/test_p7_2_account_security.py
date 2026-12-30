@@ -93,13 +93,14 @@ def _enroll_and_enable(client, h):
     r = client.post("/api/security/totp/enroll", json={"password": PASSWORD}, headers=h)
     assert r.status_code == 200, r.text
     enroll = r.json()
+    verified_code = _totp_code(enroll["secret"])
     r = client.post(
         "/api/security/totp/verify",
-        json={"code": _totp_code(enroll["secret"])},
+        json={"code": verified_code},
         headers=h,
     )
     assert r.status_code == 200, r.text
-    return enroll, r.json()
+    return enroll, r.json(), verified_code
 
 
 # ---------------------------------------------------------------------------
@@ -353,7 +354,7 @@ def test_totp_enroll_requires_password_and_verify_enables_with_recovery_codes(tm
 def test_login_requires_totp_when_enabled_and_rejects_replay(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
-    enroll, _ = _enroll_and_enable(client, h)
+    enroll, _, verified_code = _enroll_and_enable(client, h)
     creds = {"username": "p72_user", "password": PASSWORD}
 
     r = client.post("/api/auth/login", json=creds)
@@ -362,10 +363,9 @@ def test_login_requires_totp_when_enabled_and_rejects_replay(tmp_path, monkeypat
     r = client.post("/api/auth/login", json={**creds, "totp_code": _wrong_code(enroll["secret"])})
     assert r.status_code == 401 and r.json()["detail"] != "totp_required", r.text
 
-    # The verify step already consumed the current counter, so the same
-    # code cannot be replayed at login; the next window's code works
-    # (accepted within the ±1 window).
-    r = client.post("/api/auth/login", json={**creds, "totp_code": _totp_code(enroll["secret"])})
+    # Replay the exact value used at enrollment even if a 30-second
+    # boundary passed during the preceding login attempts.
+    r = client.post("/api/auth/login", json={**creds, "totp_code": verified_code})
     assert r.status_code == 401, r.text
     r = client.post(
         "/api/auth/login", json={**creds, "totp_code": _totp_code(enroll["secret"], offset=1)}
@@ -377,7 +377,7 @@ def test_login_requires_totp_when_enabled_and_rejects_replay(tmp_path, monkeypat
 def test_recovery_code_logs_in_once_only(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
-    _, verified = _enroll_and_enable(client, h)
+    _, verified, _ = _enroll_and_enable(client, h)
     code = verified["recovery_codes"][0]
     creds = {"username": "p72_user", "password": PASSWORD, "totp_code": code}
     assert client.post("/api/auth/login", json=creds).status_code == 200
@@ -398,7 +398,7 @@ def test_recovery_code_logs_in_once_only(tmp_path, monkeypatch):
 def test_totp_disable_requires_password_and_code(tmp_path, monkeypatch):
     client = _api_client(tmp_path, monkeypatch)
     h = _auth(client)
-    enroll, _ = _enroll_and_enable(client, h)
+    enroll, _, _ = _enroll_and_enable(client, h)
 
     r = client.post(
         "/api/security/totp/disable",

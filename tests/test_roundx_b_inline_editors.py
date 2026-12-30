@@ -230,7 +230,7 @@ def test_first_load_pin_unchanged_lazy_editors():
         "js/vendor/highlight/github-dark.min.css", "manifest.json")]
     total = sum(len(gzip.compress(p.read_bytes(), 9, mtime=0))
                 for p in files)
-    assert total == 420917, total  # Web layout and buttons, budget 455000
+    assert total == 421181, total  # Web layout and buttons, budget 455000
     assert 455_000 - total >= 600  # 34,427 B headroom
 
 
@@ -322,7 +322,7 @@ def test_browser_back_journeys(width, height):
     posts = []
     with shell(width, height) as page:
         _setup(page, posts)
-        page.evaluate("window.__tabs.showTool('create')")
+        page.evaluate("window.__tabs.showTool('create.documents')")
         page.wait_for_selector("#createNewBtn")
         page.wait_for_timeout(500)
         page.click("#createNewBtn")
@@ -349,7 +349,7 @@ def test_browser_back_journeys(width, height):
         # Studio details close last-opened first, words kept.
         page.evaluate("window.__tabs.showTool('create')")
         page.wait_for_timeout(500)
-        page.click('[data-createsub="media"]')
+        page.click('[data-open-tool="create.media"]')
         page.wait_for_selector("#mjText")
         page.wait_for_timeout(600)
         # Deferred surfaces CSS flips on in the real app after
@@ -373,7 +373,7 @@ def test_browser_back_journeys(width, height):
         sent = [p[1] for p in posts if "media-jobs" in p[0]]
         assert sent and sent[-1]["scenes"] == [
             {"title": "Title", "body": "a | b", "seconds": 3}]
-        page.click('[data-media-mode="pipeline"]')
+        page.evaluate("window.__tabs.showTool('create.studio')")
         page.wait_for_selector("#studioText")
         page.wait_for_timeout(600)
         page.evaluate(

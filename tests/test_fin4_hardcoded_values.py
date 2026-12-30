@@ -306,9 +306,9 @@ def test_tokenised_sites_use_text_primary():
 
 
 def test_hex_total_in_shipped_stylesheets():
-    # Measured on development 0002bbea1. Usage outside tokens is checked separately.
+    # Includes the Mono palette and accent swatch. Usage outside tokens is checked separately.
     total = sum(len(HEX_RE.findall(line)) for line in _lines())
-    assert total == 462, f"{total} hex literals (expected 462)"
+    assert total == 484, f"{total} hex literals (expected 484)"
 
 
 def test_no_hex_outside_token_blocks_except_waived():
@@ -350,9 +350,9 @@ WAIVED_SCRIMS = [
 
 
 def test_rgb_total_in_shipped_stylesheets():
-    # Button feedback consolidation. Usage outside tokens is checked separately.
+    # Includes six Mono surface and shadow values. Usage outside tokens is checked separately.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    assert total == 217, f"{total} rgb()/rgba() occurrences (expected 217)"
+    assert total == 223, f"{total} rgb()/rgba() occurrences (expected 223)"
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():
@@ -423,5 +423,5 @@ def test_card_radius_split_distribution_is_pinned():
     # deleted with the sidebar collapse removal in the 2026-12-09
     # sidebar-minimal round.)
     text = CSS.read_text(encoding="utf-8")
-    assert text.count("var(--radius-10)") == 46  # Search field and welcome tools
+    assert text.count("var(--radius-10)") == 47  # Includes the directory search field
     assert text.count("var(--radius-12)") == 38  # H seam re-pin: +1 tokenised site since 37  # FIX14: +2 tokenised sites (attachment chip, toast)  # FIX13 UI surfaces tokenised radii (was 14)  # P7-19: +3 tokenised P7 surfaces; FIX3 seam re-base: +1 tokenised site in fix rounds, verified by scan

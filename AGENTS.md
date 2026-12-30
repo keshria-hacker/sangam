@@ -1,10 +1,29 @@
 # Sangam — agent entry point (read this first)
 
+For replay tests, retain the exact code used at enrollment. A fresh
+clock read can fall into a different 30-second interval.
+
+Keep the agent list and delegation menu on one response. Check a save
+during the initial load with tests/test_independent_tool_tabs.py.
+
+Keep chat stream measurement opt-in. The lazy analytics module registers
+a factory in core/state.js. Start a sample synchronously on send and
+verify both immediate replies and withdrawn consent.
+
+Mono is the default web theme. Keep the first paint in index.html,
+the manifest and appearance.js in sync. Run tests/test_mono_theme.py
+for fresh and cached colours, preset switching and contrast.
+
 Model advisor API tests should supply a known GPU inventory. Hosted
 runners may list a display adapter without reporting any video memory.
 
-In verify_ui_polish_lazy_mounts, open Work once to test its default Agents
-section. Confirm retry by checking the New agent button inside the panel.
+Work and Create are search directories. Register each tool in
+tabs/features.js and list it in tabs/directory.js. Use its feature ID
+for shortcuts, saved tabs and tests. Check deferred loading, switching,
+independent drafts and close confirmation in verify_workspace_tabs.py
+and tests/test_independent_tool_tabs.py. In restart tests, target the
+saved document by its tab ID. Opening a saved output leaves the initial
+blank Documents tab in place.
 
 When testing rejection of changed input, assert the fixture really changed.
 A constant replacement can match the original.
@@ -189,9 +208,10 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (420,917 B gz after web navigation refinement,
-   34,083 B headroom; never
-   raise it to pass).
+   455,000 B gz (421,181 B gz with Mono,
+   33,819 B headroom). Tests also enforce a tighter 421,262 B
+   regression ceiling. Run test_ras_f.py, test_rat_f.py and
+   test_rat_judge.py before changing boot assets. Keep both limits.
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after
    verification.

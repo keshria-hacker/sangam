@@ -71,6 +71,7 @@ def count_ia() -> dict:
     destinations, destination sections, Settings) — all read off the same
     arrays the UI renders from, so a doc edit never hand-invents them."""
     js = ROOT / "mainfiles" / "frontend" / "js"
+    features = (js / "features/tabs/features.js").read_text(encoding="utf-8")
     destinations = _count_array_ids(js / "core" / "nav.js", "export const NAV_ITEMS = [")
     return {
         # 5 top-level destinations: Overview, Work, Create, Knowledge,
@@ -79,10 +80,8 @@ def count_ia() -> dict:
         # gone — they open from the palette + workspace tabs now — but
         # NAV_ITEMS is still the registry, so the count is unchanged.
         "top_level_destinations": destinations,
-        "work_sections": _count_array_ids(
-            js / "features" / "work" / "work.js", "const SECTIONS = ["),
-        "create_subviews": _count_array_ids(
-            js / "features" / "create" / "hub.js", "const CREATE_SUBVIEWS = ["),
+        "work_sections": features.count("id: 'work."),
+        "create_subviews": features.count("id: 'create."),
         "knowledge_sections": _count_array_ids(
             js / "features" / "knowledge" / "knowledge.js", "const SECTIONS = ["),
         # D-TAB-4: Reference catalogue moved Knowledge -> Library, so

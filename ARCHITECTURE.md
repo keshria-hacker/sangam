@@ -115,7 +115,7 @@ mainfiles/
     middleware/           body limit, gzip, request id
   frontend/               vanilla-JS app (§4)
     index.html            single page shell
-    js/                   204 JS files (2026-12-27, see §4.1)
+    js/                   205 JS files (2026-12-30, see §4.1)
     css/  assets/         styles, fonts, artwork
     sw.js  manifest.json  service worker + PWA manifest
   cli.py                  command-line client
@@ -453,8 +453,8 @@ or failing silently.
 
 The frontend is **vanilla JavaScript with no build step**: ES
 modules served exactly as written, so what is in the repository
-is what runs. On 2026-12-27 there are **204 JS files under
-`mainfiles/frontend/js/`** — 1 entry (`app.js`), 3 core, 123
+is what runs. On 2026-12-30 there are **205 JS files under
+`mainfiles/frontend/js/`** — 1 entry (`app.js`), 3 core, 124
 feature, 70 shared, 7 vendored — plus `sw.js` at the frontend
 root. Third-party libraries are pinned, vendored copies under
 `js/vendor/`; the app loads nothing from a CDN at runtime.
@@ -491,16 +491,13 @@ registered in `js/core/nav.js`, are:
 | **Library** | Saved work: artifacts, media, history |
 | **Settings** | Models and keys, devices, appearance ("Design your Sangam"), security, data |
 
-Destinations open through the top-bar workspace tabs or the
-command palette (Ctrl+P), each as a singleton tab. Removing a
-destination from the sidebar never removes the feature: every
-destination keeps a verified surviving path. Measured shape on
-2026-12-25 (`scripts/count_docs_numbers.py`): 5 top-level
-destinations in the nav registry (Chat and Settings sit outside
-it), 30 feature tabs, 12 Work sections, 10 Create sub-views, 12
-Knowledge sections, 5 Library tabs, 12 Settings categories,
-37 Settings custom sections (RAA-F computer-control section,
-2026-12-27).
+Open a tool from the tab picker, a directory, or the command palette
+(Ctrl+P). The registry has 39 entries. Each of the 19 Work tools and
+11 Create tools owns a tab keyed by feature ID. The directory loads
+descriptions on demand. Tool modules load when opened. Switching back
+reuses the editor, its draft and the tab controls. Documents also
+supports multiple copies and read-only revisions. Knowledge and Library
+continue to group their sections within their respective tabs.
 
 ### 4.3 Streaming and the HTTP client
 

@@ -81,8 +81,8 @@ function markInvalid(field) {
   field.focus();
 }
 
-const THEME_MODE_LABELS = { dark: 'Ink (dark)', light: 'Paper (light)', system: 'System', contrast: 'High contrast', oled: 'OLED black' };
-const ACCENT_PRESET_LABELS = { amber: 'Marigold', blue: 'Blue', teal: 'Teal', leaf: 'Leaf', plum: 'Plum', clay: 'Clay' };
+const THEME_MODE_LABELS = { mono: 'Mono', dark: 'Ink (dark)', light: 'Paper (light)', system: 'System', contrast: 'High contrast', oled: 'OLED black' };
+const ACCENT_PRESET_LABELS = { auto: 'Theme default', amber: 'Marigold', blue: 'Blue', teal: 'Teal', leaf: 'Leaf', plum: 'Plum', clay: 'Clay' };
 const GROUP_LABELS = new Map(THEME_TOKEN_GROUPS.map((g) => [g.id, g.label]));
 // P51B120-C: plain group names for beginners (catalogue ids unchanged).
 const PLAIN_GROUP_LABELS = { surfaces: 'Backgrounds', semantic: 'Meaning colours',
@@ -137,9 +137,11 @@ function slugify(name) {
 // pure #000 surfaces, not a new theme mode, so saved themes, import/
 // export and the contrast guard all keep working unchanged.
 const THEME_PRESETS = [
-  { id: 'paper-light', description: 'Warm paper — the Sangam default, matching the chalk artwork.', label: 'Paper (default)', theme: 'light', accent: 'amber',
+  { id: 'mono', description: 'Charcoal on warm white with soft grey panels.', label: 'Mono (default)', theme: 'mono', accent: 'auto',
+    tokens: {}, swatches: ['#FAFAF8', '#FFFFFF', '#101010', '#191919'] },
+  { id: 'paper-light', description: 'Warm paper with marigold accents and a lotus at dawn.', label: 'Paper', theme: 'light', accent: 'amber',
     tokens: {}, swatches: ['#F3EDE0', '#FCF9F1', '#8A4B12', '#262019'],
-    look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable', composerSize: 'compact', composerRadius: 'soft' } },
+    look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable', composerSize: 'compact', composerRadius: 'soft', chatBackground: 'scene-lotus-dawn', welcomeArt: 'chalk' } },
   { id: 'sangam-dark', description: 'Warm ink paper, for evenings.', label: 'Ink evening', theme: 'dark', accent: 'amber',
     tokens: {}, swatches: ['#1C1A17', '#2A2620', '#DFA66B', '#EFE7D8'],
     look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable' } },
@@ -154,8 +156,7 @@ const THEME_PRESETS = [
     tokens: {}, swatches: ['#000000', '#0A0A0A', '#72DEC8', '#EFE7D8'],
     look: { density: 'comfortable', cornerStyle: 'soft', fontFamily: 'default', fontSize: 14, lineHeight: 'comfortable' } },
   // 2026-12-22 owner order: more themes + pictures. Each ready look
-  // pairs a new empty chalk scene with calm matching colours; the
-  // Krishna welcome heart and lotus-dawn default stay untouched.
+  // pairs a chalk scene with matching colours.
   { id: 'monsoon-courtyard', description: 'Rain-washed stone, banana leaves, one diya — calm grey-green paper.', label: 'Monsoon courtyard', theme: 'light', accent: 'teal',
     tokens: { '--bg-base': '#ECEDE6', '--bg-surface': '#F7F8F2', '--bg-elevated': '#FFFFFF', '--bg-elevated-2': '#DEE3D8' },
     swatches: ['#ECEDE6', '#FFFFFF', '#1F6F5B', '#26302A'],
@@ -367,7 +368,7 @@ export function renderThemeTokensSection(container) {
   function renderAccent() {
     const stored = readStoredMap();
     const isCustom = Object.prototype.hasOwnProperty.call(stored, '--accent');
-    const preset = getSetting('accentColor') || 'amber';
+    const preset = getSetting('accentColor') || getDefault('accentColor');
     const accent = effectiveValue('--accent');
     const soft = effectiveValue('--accent-soft');
     const onAccent = effectiveValue('--on-accent');
@@ -519,7 +520,7 @@ export function renderThemeTokensSection(container) {
   function savedThemeIsCurrent(theme) {
     const stored = readStoredMap();
     const keys = Object.keys(theme.tokens);
-    return (getSetting('theme') || 'light') === theme.theme
+    return (getSetting('theme') || getDefault('theme')) === theme.theme
       && !getSetting('customCssEnabled')
       // P51B95-C: applying never clears the user's banner or
       // message-box words and a saved theme never captures them,
@@ -533,7 +534,7 @@ export function renderThemeTokensSection(container) {
       && Object.keys(stored).length === keys.length
       && keys.every((k) => stored[k] === theme.tokens[k])
       && (theme.accent === undefined
-        || (getSetting('accentColor') || 'amber') === theme.accent)
+        || (getSetting('accentColor') || getDefault('accentColor')) === theme.accent)
       && (theme.tabBar === undefined
         || ((getSetting('tabBarStyle') || 'transparent') === theme.tabBar.style
           && Number(getSetting('tabBarOpacity') ?? 1) === theme.tabBar.opacity))
@@ -614,10 +615,10 @@ export function renderThemeTokensSection(container) {
       }
       const newId = newSavedThemeId();
       const next = { version: SAVED_THEMES_VERSION, themes: [...store.themes, {
-        id: newId, name, theme: getSetting('theme') || 'light',
+        id: newId, name, theme: getSetting('theme') || getDefault('theme'),
         // D-FIN-3-4: capture the accent preset; the custom accent (if
         // any) already rides along in tokens['--accent'].
-        accent: getSetting('accentColor') || 'amber', tokens: readStoredMap(),
+        accent: getSetting('accentColor') || getDefault('accentColor'), tokens: readStoredMap(),
         // P39-UI32-CUSTOM: capture the tab-bar look too (P38-TABBAR
         // leftover), so a saved theme restores the whole top of the app.
         tabBar: { style: getSetting('tabBarStyle') || 'transparent',
@@ -1017,8 +1018,8 @@ export function renderThemeTokensSection(container) {
   function presetIsCurrent(preset) {
     const stored = readStoredMap();
     const keys = Object.keys(preset.tokens);
-    return (getSetting('theme') || 'light') === preset.theme
-      && (getSetting('accentColor') || 'amber') === preset.accent
+    return (getSetting('theme') || getDefault('theme')) === preset.theme
+      && (getSetting('accentColor') || getDefault('accentColor')) === preset.accent
       && (getSetting('tabBarStyle') || 'transparent') === 'transparent'
       && Number(getSetting('tabBarOpacity') ?? 1) === getDefault('tabBarOpacity')
       && !getSetting('customCssEnabled')
@@ -1144,7 +1145,7 @@ export function renderThemeTokensSection(container) {
   // see FRIENDLY_EDITOR_ONLY_KEYS).
   const DESIGN_GROUPS = [
     ['Mode', [
-      ['theme', 'Theme', [['light', 'Paper'], ['dark', 'Ink'], ['system', 'System'], ['contrast', 'High contrast'], ['oled', 'OLED']]],
+      ['theme', 'Theme', [['mono', 'Mono'], ['light', 'Paper'], ['dark', 'Ink'], ['system', 'System'], ['contrast', 'High contrast'], ['oled', 'OLED']]],
       // PPT-C slide 15: colour-blind mode sits with Mode, where the
       // owner looked for it in Appearance — not at the page bottom.
       ['colourVision', 'Colour vision (colour-blind)', [['off', 'Off'],
@@ -1307,8 +1308,8 @@ export function renderThemeTokensSection(container) {
 
   wrap.querySelector('[data-export-current-download]').addEventListener('click', () => {
     const exported = themeExportObject({
-      name: 'My theme', theme: getSetting('theme') || 'light', tokens: readStoredMap(),
-      accent: getSetting('accentColor') || 'amber',
+      name: 'My theme', theme: getSetting('theme') || getDefault('theme'), tokens: readStoredMap(),
+      accent: getSetting('accentColor') || getDefault('accentColor'),
       tabBar: { style: getSetting('tabBarStyle') || 'transparent',
         opacity: Number.isFinite(Number(getSetting('tabBarOpacity')))
           ? Math.min(1, Math.max(0, Number(getSetting('tabBarOpacity')))) : 1 },
@@ -1319,8 +1320,8 @@ export function renderThemeTokensSection(container) {
   });
   wrap.querySelector('[data-export-current-copy]').addEventListener('click', async () => {
     const exported = themeExportObject({
-      name: 'My theme', theme: getSetting('theme') || 'light', tokens: readStoredMap(),
-      accent: getSetting('accentColor') || 'amber',
+      name: 'My theme', theme: getSetting('theme') || getDefault('theme'), tokens: readStoredMap(),
+      accent: getSetting('accentColor') || getDefault('accentColor'),
       tabBar: { style: getSetting('tabBarStyle') || 'transparent',
         opacity: Number.isFinite(Number(getSetting('tabBarOpacity')))
           ? Math.min(1, Math.max(0, Number(getSetting('tabBarOpacity')))) : 1 },

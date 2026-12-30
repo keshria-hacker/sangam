@@ -139,10 +139,10 @@ def test_ia_counts_after_the_move():
     # P49-NIGHT: feature tabs 29 -> 30, Work sections 11 -> 12 (Night work).
     import count_docs_numbers
     numbers = count_docs_numbers.count()
-    assert numbers["feature_tabs"] == 30, numbers["feature_tabs"]
+    assert numbers["feature_tabs"] == 39, numbers["feature_tabs"]
     assert numbers["knowledge_sections"] == 12, numbers["knowledge_sections"]
     assert numbers["library_tabs"] == 5, numbers["library_tabs"]
     assert numbers["top_level_destinations"] == 5
-    assert numbers["work_sections"] == 12
+    assert numbers["work_sections"] == 19
     # P7-UI-2: Media jobs + Pipeline merged into one Media lane.
-    assert numbers["create_subviews"] == 10
+    assert numbers["create_subviews"] == 11

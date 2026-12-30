@@ -1,5 +1,30 @@
 # Sangam — current state (single source of truth)
 
+The login replay test keeps the one-time code submitted at enrollment
+and reuses it after the negative login checks. Only the test fixture
+changed. The production authentication code is unchanged.
+
+Agents now refreshes the list and delegation picker from the same
+response. A save cancels the old read. If a late response still arrives,
+it cannot remove the new agent from either view.
+
+Chat now reads the analytics factory synchronously at send time.
+This keeps opt-in reports for replies that finish before a dynamic
+import could resolve. The analytics module still loads after startup.
+
+Local Chromium passed 409 workspace checks. The targeted Python suite
+passed 238 tests. The restart fixture now pins the saved document and
+restores both editors after a fresh launch. GitHub's browser release
+checks passed on e72a79235, including the zoom extension.
+
+Mono is the default web appearance. Existing saved themes still apply.
+The web shell measures 421,181 compressed bytes, below the 421,262-byte
+regression ceiling and 455,000-byte overall budget. Create lists 11 tools and Work lists 19. Each tool opens in a
+separate workspace tab and loads on first use. Directory search prioritizes
+tool names over matching category headings. The same tab opens from
+the directory, palette or a deep link. Settings categories scroll within
+a single row on narrow screens.
+
 The hardware and pagination checks passed in separate local runs before
 and after fixture changes. The revised modules passed 33 tests. The
 original empty-chat failure on 163e40471 did not reproduce locally.
@@ -23,8 +48,7 @@ provider key migration and Docker structure.
 Web navigation on development. Search in the new-tab menu ranks tool
 names ahead of page descriptions. Chat has direct commands for Design,
 Automations and Calendar. The tablet composer and welcome row share a
-center in both reading directions. Startup measures 420,917 compressed
-bytes against the 455,000-byte budget.
+center in both reading directions.
 
 All 1,309 selected tests passed across the isolated run and the rerun
 of the controls module with shared Chromium discovery. The workspace

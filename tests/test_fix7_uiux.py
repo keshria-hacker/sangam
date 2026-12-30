@@ -77,7 +77,7 @@ def test_voice_plain_words_and_rebind_label_in_name():
 
 
 def test_browser_chrome_follows_theme():
-    assert '<meta name="theme-color" content="#F3EDE0">' in HTML
+    assert '<meta name="theme-color" content="#FAFAF8">' in HTML
     appearance = (ROOT / "mainfiles/frontend/js/features/settings"
                   / "appearance.js").read_text(encoding="utf-8")
     assert "meta[name=\"theme-color\"]" in appearance

@@ -1,3 +1,4 @@
+import { registerStreamMetrics } from '../../core/state.js';
 import { apiFetch, getApiBaseUrl } from '../../shared/http.js';
 import { getFeatures } from '../../shared/features.js';
 import { getSetting, getSettingsAccount } from '../../shared/settings_store.js';
@@ -111,3 +112,5 @@ export function startChatStreamMetrics() {
     },
   };
 }
+
+registerStreamMetrics(startChatStreamMetrics);

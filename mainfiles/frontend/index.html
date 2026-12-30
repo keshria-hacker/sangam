@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="light" data-mono data-accent="auto">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
@@ -28,7 +28,7 @@
 <link rel="icon" type="image/png" href="assets/logo.png">
 <link rel="icon" type="image/png" href="assets/logo-dark.png" media="(prefers-color-scheme: dark)">
 <link rel="apple-touch-icon" href="assets/icon-192.png">
-<meta name="theme-color" content="#F3EDE0">
+<meta name="theme-color" content="#FAFAF8">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -44,12 +44,13 @@ if(k){const s=JSON.parse(localStorage[k]),b=document.body,
  for(const[n,v]of Object.entries(s))
   if(v!=null&&typeof v!=='object')b.setAttribute(
    'data-pref-'+n.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()),v);
- const t=s.theme;
+ const t=s.theme||'mono';
+ r.toggleAttribute('data-mono',t==='mono');
  r.dataset.theme=t==='contrast'?'dark':['dark','oled'].includes(t)?t
   :t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches
    ?'dark':'light';
  r.toggleAttribute('data-high-contrast',t==='contrast');
- r.dataset.accent=s.accentColor||'amber';
+ r.dataset.accent=s.accentColor||'auto';
  r.dataset.fontFamily=s.fontFamily||'default';
  P('--font-scale',(+s.fontSize||14)/15);
  b.setAttribute('data-density',s.density||'comfortable');
@@ -71,7 +72,7 @@ if(k){const s=JSON.parse(localStorage[k]),b=document.body,
     (resolved variant cached by appearance.js; id must match). */
  const eff=r.dataset.theme;
  document.querySelector('meta[name="theme-color"]')?.setAttribute(
-  'content',eff==='light'?'#F3EDE0':eff==='oled'?'#000000':'#1C1A17');
+  'content',t==='mono'?'#FAFAF8':eff==='light'?'#F3EDE0':eff==='oled'?'#000000':'#1C1A17');
  const ct=!s.codeTheme||s.codeTheme==='auto'||t==='contrast'
   ?(eff==='light'?'github':'github-dark'):s.codeTheme;
  if(/^[a-z-]+$/.test(ct)){const h=document.getElementById('hljs-theme');
@@ -887,11 +888,11 @@ window.$$=(s)=>Array.from(document.querySelectorAll(s));
 /* Shell version (handshake with sw.js) + boot watchdog: a failed
    or hung start shows plain words + Reload, never a white screen.
    app.js sets __sangamBooted once the shell is up. */
-window.__sangamShell='20261223a';
+window.__sangamShell='20261223b';
 if(location.protocol!=='file:'){let shown=0;
 const fail=m=>{if(shown||window.__sangamBooted)return;shown=1;
 const d=document.createElement('div');d.setAttribute('role','alert');
-d.style.cssText='position:fixed;inset:0;z-index:9999;background:#F3EDE0;color:#1C1A17;font:16px sans-serif;padding:2rem;line-height:1.5';
+d.style.cssText='position:fixed;inset:0;z-index:9999;background:var(--bg-base,#FAFAF8);color:var(--text-primary,#191919);font:16px sans-serif;padding:2rem;line-height:1.5';
 d.innerHTML='<h1>Sangam did not finish loading</h1><p>Something stopped it starting. Your chats and settings were not changed. Reload Sangam; if it keeps happening, restart Sangam.</p><p></p><button style="padding:.6rem 1rem;font-size:1rem">Reload Sangam</button>';
 document.body.append(d);d.children[2].textContent=m||'';
 const b=d.children[3];b.onclick=()=>location.reload();b.focus();};

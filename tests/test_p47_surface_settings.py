@@ -115,7 +115,7 @@ def test_manifest_pins_registry_modes_and_frontend():
     features_js = (_ROOT / "mainfiles/frontend/js/features/tabs"
                    / "features.js").read_text(encoding="utf-8")
     feature_ids = set(re.findall(r"\{ id: '([a-z.]+)',\s+dest:", features_js))
-    assert len(feature_ids) == 30  # P49-NIGHT: +work.night
+    assert len(feature_ids) == 39
     assert feature_ids <= set(SURFACES)
 
     # Frontend alias mirror equals the backend manifest exactly.
@@ -239,7 +239,7 @@ def test_open_surface_handler_directive():
     one = asyncio.run(st.list_surface_actions_handler("poster"))
     assert one["surface_id"] == "create.poster"
     whole = asyncio.run(st.list_surface_actions_handler())
-    assert whole["ok"] is True and len(whole["surfaces"]) == 38  # +RAA-F settings.computer
+    assert whole["ok"] is True and len(whole["surfaces"]) == 47
     assert "open_surface" in whole["core_actions"]
 
 
@@ -263,9 +263,9 @@ def test_settings_allowlist_and_undo_value(tmp_path, monkeypatch):
     changed = _run_as(owner, st.set_setting_handler("dark mode", "Dark"))
     assert changed["ok"] is True and changed["key"] == "theme"
     assert changed["value"] == "dark"
-    assert changed["previous_value"] == "light"
+    assert changed["previous_value"] == "mono"
     assert changed["undo_action"] == {
-        "kind": "setting", "key": "theme", "value": "light"}
+        "kind": "setting", "key": "theme", "value": "mono"}
     assert changed["visible_action"]["kind"] == "setting_changed"
     assert _run_as(owner, st.get_setting_handler("theme"))["value"] == "dark"
 

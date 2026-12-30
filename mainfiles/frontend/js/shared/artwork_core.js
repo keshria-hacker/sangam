@@ -34,7 +34,7 @@ const ARTWORK_META = {
   "god-lakshmi": ["devotional", 55, 68, [320, 768, 1280]],
 };
 
-export const DEFAULT_BACKGROUND = 'scene-lotus-dawn';
+export const DEFAULT_BACKGROUND = 'none';
 
 export function artworkById(id) {
   const meta = ARTWORK_META[id];

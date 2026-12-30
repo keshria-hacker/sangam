@@ -201,6 +201,40 @@ html,body{overscroll-behavior-x:none;}
   --hljs-variable:#9A4A08;
 }
 
+/* Mono shares Paper's native controls, status and syntax colours. */
+[data-theme="light"][data-mono]{
+  --bg-base:#FAFAF8;
+  --bg-surface:#F2F2EF;
+  --bg-elevated:#FFFFFF;
+  --bg-elevated-2:#EAEAE7;
+  --bg-elevated-3:#DFDFDC;
+  --bg-hover:#EBEBE8;
+  --bg-active:#E4E4E1;
+  --border:#DEDEDA;
+  --border-control:#797976;
+  --border-strong:#C4C4C0;
+  --border-soft:#E6E6E3;
+  --text-primary:#191919;
+  --text-secondary:#494947;
+  --text-tertiary:#60605D;
+  --text-disabled:#656562;
+  --input-bg:#FFFFFF;
+  --user-bubble:#EDEDEA;
+  --glass-bg:rgba(250,250,248,.92);
+  --composer-bg:rgba(255,255,255,.97);
+  --shadow-1:0 1px 2px rgba(0,0,0,.05);
+  --shadow-2:0 4px 16px rgba(0,0,0,.07);
+  --shadow-3:0 16px 44px rgba(0,0,0,.12);
+  --scrollbar:rgba(0,0,0,.22);
+  --code-block-bg:#F0F0ED;
+}
+[data-theme="light"][data-mono][data-accent="auto"]{
+  --accent:#101010;
+  --accent-rgb:16,16,16;
+  --accent-soft:#383838;
+  --on-accent:#FFFFFF;
+}
+
 /* ---------- INK — dark theme ---------- */
 [data-theme="dark"],[data-theme="oled"]{
   /* FIX34-C: native pickers/scrollbars/checkboxes follow the theme
@@ -796,10 +830,10 @@ body[data-pref-tab-bar-style="tint"] .mobile-topbar{
 .tab[data-tab-drop="after"]{box-shadow:inset -2px 0 var(--accent);}
 :is(.td-tight,.td-compact) .tab{padding-inline:var(--space-2)}
 :is(.td-tight,.td-compact) .tab>i{display:none}
-.td-tight .tab{min-width:40px}
+.td-tight .tab{min-width:96px}
 .td-tight .tab:not(.tab-active) .tab-close{display:none}
 .td-tight .tab-active{min-width:124px}
-.tab-active span{padding-right:var(--space-9)}
+.tab-active span{padding-inline-end:var(--space-9)}
 .tab .tab-close{
   display:flex; align-items:center; justify-content:center;
   position:absolute; right:4px; top:50%; transform:translateY(-50%); width:20px; height:20px; border:none; border-radius:50%;
@@ -2461,8 +2495,8 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
 /* P9-WELCOME + P9-FLOW — first screen is pure welcome: empty chalk */
 .auth-overlay{overflow-y:auto}
 .auth-overlay>*{margin:auto;position:relative} /* tall card scrolls from its top, never clipped */
-.auth-overlay--welcome-scene::before{content:'';position:absolute;inset:0;background:url('../assets/welcome/scene-lotus-dawn-768.webp') center/cover no-repeat;opacity:.3;pointer-events:none}
-[data-theme="dark"] .auth-overlay--welcome-scene::before{opacity:.18}
+:root:not([data-mono]) .auth-overlay--welcome-scene::before{content:'';position:absolute;inset:0;background:url('../assets/welcome/scene-lotus-dawn-768.webp') center/cover no-repeat;opacity:.3;pointer-events:none}
+:root[data-theme="dark"] .auth-overlay--welcome-scene::before{opacity:.18}
 .auth-card--welcome{width:min(100%,980px);display:block;padding:var(--space-16)}
 .auth-card--welcome[data-stage="auth"]{width:min(100%,460px)}
 .auth-stage--welcome{display:grid;grid-template-columns:minmax(320px,1.15fr) 1fr;gap:var(--space-14);align-items:center;cursor:pointer}
@@ -2683,13 +2717,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   }
 }
 
-/* Batch 1 UX consolidation: picker descriptions, first-run setup, Work page */
+/* First-run setup */
 .setup-panel { border: 1px solid var(--border); border-radius:var(--radius-12); padding: var(--space-10); margin: var(--space-8) 0; background: var(--bg-secondary); }
 .setup-panel h2 { margin: 0 0 var(--space-4); }
 .setup-banner { display: flex; gap: var(--space-5); align-items: center; border: 1px solid var(--border); border-radius:var(--radius-10); padding: var(--space-5) var(--space-6); margin: var(--space-6) 0; background: var(--bg-secondary); }
 .setup-banner span { flex: 1; }
-.work-page .work-subbody { margin-top: var(--space-6); }
-.work-page .work-section-body.hidden { display: none; }
 
 .lan-banner {
   background: var(--warning);
@@ -2959,8 +2991,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 
 /* One calm content measure inside tabs. */
 .tool-tab-body{--sg-measure:1080px;}
-.tool-tab-body > .work-page,.tool-tab-body > .create-page,
-.tool-tab-body > .agents-page,.tool-tab-body > .calendar-page,
+.tool-tab-body > .calendar-page,
 .tool-tab-body > .email-page{
   max-width:var(--sg-measure); margin-inline:auto; width:100%; box-sizing:border-box;
 }
@@ -5862,4 +5893,22 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 }
 .welcome-screen .suggestion-card:active:not(:disabled,[aria-disabled="true"]){
   border-color:var(--accent);background:var(--bg-active);
+}
+
+[data-mono] .tool-view{background:var(--bg-base)}
+/* Keep the title and close target separate even in crowded tab strips. */
+.tab-list .tab{gap:var(--space-4);padding-inline:var(--space-5);flex:0 0 auto;min-width:96px}
+.tab-list .tab>span{flex:1;text-align:start;padding:0}
+@media(min-width:761px){
+  .tab-list:not(.td-tight) .tab>i{display:inline-block}
+}
+.tab-list .tab-close{position:relative;inset:auto;transform:none;flex:none}
+.tab-list .tab-close::after{inset:-2px}
+.tab-list .tab-active{background:var(--bg-elevated);border-color:var(--border);color:var(--text-primary)}
+@media(max-width:760px){
+  .tab-list .tab{max-width:46vw;gap:var(--space-2);padding-inline:var(--space-4)}
+  .tab-list .tab>i:first-child{display:none}
+  .tab-list .tab-active{min-width:min(116px,46vw)}
+  .tab-list .tab:not(.tab-active){min-width:76px}
+  .tab-list .tab:not(.tab-active) .tab-close{display:none}
 }

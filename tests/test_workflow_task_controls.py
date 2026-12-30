@@ -31,6 +31,13 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from backend.workflows import execute_definition
 
 
+@pytest.fixture(autouse=True)
+def _isolate_workflow_connections(monkeypatch):
+    # Schema setup, TestClient requests and async control tests can all use
+    # different loops. Do not hand a connection back to a closed loop.
+    monkeypatch.setenv("SANGAM_DB_POOL", "0")
+
+
 def _api_client(tmp_path, monkeypatch):
     from backend.config import settings
     from backend.database import Base, get_engine, reset_engine_for_testing

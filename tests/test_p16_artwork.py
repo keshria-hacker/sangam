@@ -3,7 +3,7 @@
 The new empty background (Tulsi plant, lit diya, fireflies at dusk —
 no God figure) goes through the Phase 9/11 responsive pipeline
 (scripts/prepare_artwork.py -> shared/artwork.js manifest -> lazy
-picker/background applier): empty chalk scenes stay the default
+picker/background applier): empty chalk scenes stay an optional
 theme, Devotional stays secondary, and nothing new enters the
 first-load path. These pins keep the four id lists (manifest,
 prepare script, frontend + backend chatBackground options, poster
@@ -51,9 +51,9 @@ def test_tulsi_scene_entry_in_manifest():
     assert [int(w) for w in widths.split(",")] == [320, 768, 1280, 1920]
     scenes = [e[0] for e in _manifest_entries() if e[1] == "scene"]
     assert scenes == ALL_SCENES
-    # Empty scenes stay the main/default theme; Devotional is secondary.
+    # Artwork remains optional. Scenes precede devotional images.
     manifest = _read(JS / "shared" / "artwork_core.js")  # FIX43-D split
-    assert "DEFAULT_BACKGROUND = 'scene-lotus-dawn'" in manifest
+    assert "DEFAULT_BACKGROUND = 'none'" in manifest
     groups = [e[1] for e in _manifest_entries()]
     assert groups.index("devotional") > max(
         i for i, g in enumerate(groups) if g == "scene")
@@ -105,7 +105,7 @@ def test_id_lists_stay_in_sync():
                 if '"chatBackground"' in line)
     for art_id in ALL_SCENES:
         assert f'"{art_id}"' in line
-    assert '"default": "scene-lotus-dawn"' in line  # default unchanged
+    assert '"default": "none"' in line  # default unchanged
     from backend.poster_design import ARTWORK_IDS
     assert frozenset(manifest_ids) == ARTWORK_IDS
 

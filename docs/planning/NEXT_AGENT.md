@@ -1,7 +1,29 @@
 # Sangam — next agent handover
 
-Check both PR #27 workflows after 163e40471. Shards 2 and 6 previously
-reported an empty chat response and a host-dependent hardware assertion.
+The two-factor login fixture returns the enrollment response, verification
+response and code it submitted. Use that code for the replay assertion.
+
+When testing Agents, delay the initial list, create an agent and check
+both the list and delegation menu before and after the old read returns.
+The regression test deliberately simulates a late reply after cancellation.
+
+After changing Chat streaming, run verify_stream_frame_measurements and
+the interrupted reply in verify_app_smoke.py. A fast response can finish
+before an import inside the send handler resolves.
+
+For the boot size check, run tests/test_ras_f.py, tests/test_rat_f.py
+and tests/test_rat_judge.py alongside the exact measurements.
+The Teams loader and Prompt studio label live in tabs/features.js.
+
+In verify_browser_restart, keep the blank Documents tab, saved editor
+and duplicate distinct. The dedicated --zoom-only run seeds a saved file.
+Check both panes after restart before testing the zoom extension.
+
+For a quick phone check, open Create, type an Image prompt, then search
+Create for Design and enter a brief. Switch between tabs and check both
+drafts. Search for Data and Video to check the first keyboard result.
+Run tests/test_independent_tool_tabs.py and tests/test_mono_theme.py.
+The full memory tests need the cached MiniLM archive.
 
 For the web interface, start with [the refinement prompt](../SANGAM_UI_BRIEF.md).
 Run verify_centered_chat, verify_web_search_palette and

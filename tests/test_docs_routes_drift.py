@@ -562,9 +562,9 @@ def test_ia_counts_match_architecture():
         # create_subviews 9 -> 10 (Create > Poster), frontend_js_files
         # 151 -> 152 (features/design/poster-canvas.js);
         # ARCHITECTURE.md §4.2/§4.3 updated in the same batch.
-        "feature_tabs": 30,  # P49-NIGHT Night work tab
-        "work_sections": 12,  # P49-NIGHT Night work section
-        "create_subviews": 10,
+        "feature_tabs": 39,  # P49-NIGHT Night work tab
+        "work_sections": 19,  # P49-NIGHT Night work section
+        "create_subviews": 11,
         "knowledge_sections": 12,
         "library_tabs": 5,
         "settings_categories": 12,
@@ -622,7 +622,7 @@ def test_ia_counts_match_architecture():
         # 203 on the merged tree (1+3+123+69+7).
         # RAI seam re-pin (2026-12-28): measured 204 (shared 70;
         # drift pre-existing on RAH seam, ARCHITECTURE updated).
-        "frontend_js_files": 204,
+        "frontend_js_files": 205,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

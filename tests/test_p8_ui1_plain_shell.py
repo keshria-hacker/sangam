@@ -42,17 +42,17 @@ def test_plain_labels_ids_unchanged():
     assert "bring to life" not in features and "plug things in" not in features
 
 
-def test_work_grouped_primary_and_more():
-    work = _read("features/work/work.js")
-    assert "wireMoreGroup" in work and "data-work-more" in work
-    assert "label: 'Activity'" in work and "label: 'Quality & checks'" in work
-    assert "label: 'Saved outputs'" in work
-    assert "label: 'Runs'" not in work and "Dev & QA" not in work
-    for sid in ("agents", "code", "workflows", "activity", "calendar", "email"):
-        assert re.search(rf"id: '{sid}',\s+group: 'primary'", work), sid
-    for sid in ("artifacts", "security", "engineering", "devqa"):
-        assert re.search(rf"id: '{sid}',\s+group: 'more'", work), sid
-    assert "moreGroup.sync(section.id)" in work
+def test_work_directory_opens_independent_tools():
+    directory = _read("features/tabs/directory.js")
+    registry = _read("features/tabs/features.js")
+    assert 'role="tablist"' not in directory
+    assert 'showTool(row.dataset.openTool)' in directory
+    for label in ('Activity', 'Quality & checks', 'Saved outputs'):
+        assert f"title: '{label}'" in registry
+    for sid in ('agents', 'code', 'workflows', 'activity', 'calendar', 'email',
+                'artifacts', 'security', 'engineering', 'devqa'):
+        assert f"'{sid}'" in directory
+        assert f"id: 'work.{sid}'" in registry
 
 
 def test_knowledge_library_plain_labels():

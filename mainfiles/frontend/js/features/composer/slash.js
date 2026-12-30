@@ -44,10 +44,7 @@ const INSERT_COMMANDS = [
 ];
 
 const NAVIGATION_COMMANDS = [
-  { cmd: 'compare', label: 'Compare models', desc: 'Open side-by-side model replies', run: async () => {
-    const { showToolSub } = await import('../tabs/tabs.js');
-    showToolSub('agents', 'data-agentsub', 'compare');
-  } },
+  { cmd: 'compare', label: 'Compare models', desc: 'Open side-by-side model replies', run: () => openTool('work.compare') },
   { cmd: 'code', label: 'Open Code', desc: 'Open the Code workspace', run: () => openTool('work.code') },
   { cmd: 'write', label: 'Open Documents', desc: 'Draft and revise a document', run: () => openTool('create.documents') },
   { cmd: 'image', label: 'Open Image', desc: 'Generate and edit images', run: () => openTool('create.image') },

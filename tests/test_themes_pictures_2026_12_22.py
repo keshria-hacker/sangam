@@ -30,9 +30,9 @@ def test_new_scenes_everywhere():
         for w in (320, 768, 1280, 1920):
             assert (FE/f"assets/welcome/{art_id}-{w}.webp").is_file()
 
-def test_default_and_heart_unchanged():
+def test_plain_default_and_chalk_art_available():
     core = _read(FE/"js/shared/artwork_core.js")
-    assert "DEFAULT_BACKGROUND = 'scene-lotus-dawn'" in core
+    assert "DEFAULT_BACKGROUND = 'none'" in core
     assert "welcome-krishna-chalk" in core
 
 def test_theme_presets_pair_pictures():

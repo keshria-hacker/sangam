@@ -75,8 +75,10 @@ def test_duplicate_names_named():
     lib = _read("js/features/library/library.js")
     for label in ("All", "Tool servers", "AI patterns", "Notes"):
         assert f'aria-label="Catalogue kind: {label}">{label}<' in lib
-    hub = _read("js/features/agents/hub.js")
-    assert "{ id: 'agents',    label: 'Your agents', icon: 'fa-robot' }," in hub
+    # There is a single Agents tab. No nested tab repeats its accessible name.
+    tools = _read("js/features/tabs/features.js")
+    assert tools.count("title: 'Agents'") == 1
+    assert "data-agentsub" not in _read("js/features/agents/hub.js")
     sp = _read("js/features/settings/settings_page.js")
     assert "chip.setAttribute('aria-label', `${catLabel(activeCategory)}: ${g.label}`);" in sp
 

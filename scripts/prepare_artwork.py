@@ -79,7 +79,7 @@ ARTWORK = [
     ("god-lakshmi", "devotional", "Maa Lakshmi", "god-lakshmi-chalk.webp", (55, 68)),
 ]
 
-DEFAULT_BACKGROUND = "scene-lotus-dawn"  # calmest, most readable scene
+DEFAULT_BACKGROUND = "none"
 
 VARIANTS = {
     "welcome": [(480, 78), (768, 80), (960, 80)],
@@ -128,7 +128,7 @@ def write_manifest(rows: list[dict]) -> None:
  * images then appear in the picker with perfect desktop+mobile variants.
  *
  * Groups: "welcome" (the framed heart), "scene" (empty chalk backgrounds,
- * the main theme — {DEFAULT_BACKGROUND} is the default), "devotional"
+ * optional backgrounds — {DEFAULT_BACKGROUND} is the default), "devotional"
  * (God images, a secondary choice, never the default).
  *
  * FIX43-D: labels/catalogue are lazy-surface only; first load

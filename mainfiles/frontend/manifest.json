@@ -1,5 +1,5 @@
 {
-  "background_color": "#F3EDE0",
+  "background_color": "#FAFAF8",
   "description": "Chat, write, create and automate in one place, with the AI models you choose.",
   "display": "standalone",
   "icons": [
@@ -28,5 +28,5 @@
   "scope": "./",
   "short_name": "Sangam",
   "start_url": "./",
-  "theme_color": "#F3EDE0"
+  "theme_color": "#FAFAF8"
 }

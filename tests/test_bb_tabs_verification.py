@@ -27,15 +27,13 @@ def test_code_open_missing_file_speaks_plainly():
 
 
 def test_theme_presets_tell_the_truth_about_the_default():
-    # BB-TABS D2: Appearance called Sangam Dark "the everyday default"
-    # while Paper Light was the current/default preset — contradicting
-    # the paper-default design law on the very screen that sets it.
+    # The first preset and the settings schema agree on the default.
     tokens = _read("features/settings/theme_tokens.js")
     assert "the everyday default" not in tokens
-    assert "Warm paper — the Sangam default, matching the chalk artwork." in tokens
-    assert "Paper (default)" in tokens
+    assert "id: 'mono', description: 'Charcoal on warm white with soft grey panels.'" in tokens
+    assert "Mono (default)" in tokens
     schema = _read("shared/settings_schema.js")
-    assert "Paper (light) matches the hand-drawn chalk artwork and is the default" in schema
+    assert "default: 'mono', category: 'appearance'" in schema
 
 
 def test_automation_trigger_error_matches_the_validator():

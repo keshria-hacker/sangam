@@ -1,19 +1,19 @@
 /**
- * Feature registry — every tool section, grouped by destination.
- * D-P4-A2-2 (F-P1-17) — ONE tab model: each feature is a section of
- * its destination tab (Work, Create, Knowledge, Library, Settings),
- * not its own tab; opening one focuses that tab and activates the
- * section, reusing the destination page's leaf renderer (one
- * implementation; this module only wires navigation). Per-item tabs
- * stay the exception (artifact documents, chat workspaces,
- * attachments). load() resolves an async (container) => void;
- * renderers mount once and hide/show on switch.
+ * Each Work or Create entry owns one independently loaded workspace.
+ * The other destinations use section navigation. Keep renderer imports
+ * lazy so browsing a directory never starts an editor or a background job.
  */
-
 export const FEATURES = [
   // --- Work ---
-  { id: 'work.agents',      dest: 'work',  title: 'Agents',      icon: 'fa-robot',              load: async () => (await import('../agents/hub.js')).renderAgentsPage },
-  { id: 'work.code',        dest: 'work',  title: 'Code',        icon: 'fa-code',               load: async () => (await import('../code-agent/code-agent.js')).renderCodePage },
+  { id: 'work.agents',      dest: 'work',  title: 'Agents',      icon: 'fa-robot',              load: async () => (await import('../agents/hub.js')).renderAgentHub },
+  { id: 'work.tasks', dest: 'work', title: 'Tasks', icon: 'fa-list-check', load: async () => (await import('../agents/hub.js')).renderTasksView },
+  { id: 'work.teams', dest: 'work', title: 'Teams', icon: 'fa-users', load: async () => (await import('../teams/teams.js')).renderTeamsTab },
+  { id: 'work.compare', dest: 'work', title: 'Compare models', icon: 'fa-scale-balanced', load: async () => (await import('../compare/compare.js')).renderCompareTab },
+  { id: 'work.prompts', dest: 'work', title: 'Prompt studio', icon: 'fa-flask', load: async () => (await import('../work/prompt-ide.js')).renderPromptIdeTab },
+  { id: 'work.history', dest: 'work', title: 'Agent runs', icon: 'fa-clock-rotate-left', load: async () => (await import('../agents/hub.js')).renderRunsHistory },
+  { id: 'work.approvals', dest: 'work', title: 'Approvals', icon: 'fa-clipboard-check', load: async () => (await import('../agents/hub.js')).renderApprovalsView },
+  { id: 'work.spec', dest: 'work', title: 'Spec wizard', icon: 'fa-clipboard-list', load: async () => (await import('../code-agent/code-agent.js')).renderSpecWizard },
+  { id: 'work.code',        dest: 'work',  title: 'Code',        icon: 'fa-code',               load: async () => (await import('../code-agent/code-agent.js')).renderCodeAgentView },
   { id: 'work.workflows',   dest: 'work',  title: 'Workflows',   icon: 'fa-diagram-project',    load: async () => (await import('../workflows/workflows.js')).renderWorkflowsTab },
   { id: 'work.activity',    dest: 'work',  title: 'Activity', icon: 'fa-wave-square',       load: async () => (await import('../runs/runs.js')).renderRunsTab },
   { id: 'work.artifacts',   dest: 'work',  title: 'Saved outputs', icon: 'fa-box-archive',   load: async () => (await import('../runs/runs.js')).renderArtifactsTab },
@@ -27,17 +27,15 @@ export const FEATURES = [
 
   // --- Create ---
   { id: 'create.documents', dest: 'create', title: 'Documents',  icon: 'fa-file-lines',         load: async () => (await import('../create/hub.js')).renderDocumentsView },
+  { id: 'create.writing', dest: 'create', title: 'Writing', icon: 'fa-pen', load: async () => (await import('../create/writing_studio.js')).renderWritingStudio },
+  { id: 'create.motion', dest: 'create', title: 'Motion', icon: 'fa-film', load: async () => (await import('../create/motion.js')).renderMotionSection },
   { id: 'create.diagrams',  dest: 'create', title: 'Diagrams',   icon: 'fa-shapes',             load: async () => (await import('../create/diagrams.js')).renderDiagramsSection },
   { id: 'create.image',     dest: 'create', title: 'Image',      icon: 'fa-image',              load: async () => (await import('../image/image.js')).renderImageTab },
   { id: 'create.voice',     dest: 'create', title: 'Voice',      icon: 'fa-microphone',         load: async () => (await import('../voice/studio.js')).renderVoiceStudio },
   { id: 'create.design',    dest: 'create', title: 'Design',     icon: 'fa-palette',            load: async () => (await import('../design/design-studio.js')).renderDesignTab },
-  { id: 'create.poster',    dest: 'create', title: 'Poster',      icon: 'fa-image',              load: async () => (await import('../design/poster-canvas.js')).renderPosterSection },
+  { id: 'create.poster',    dest: 'create', title: 'Poster',      icon: 'fa-layer-group',              load: async () => (await import('../design/poster-canvas.js')).renderPosterSection },
   { id: 'create.media',     dest: 'create', title: 'Video & audio', icon: 'fa-photo-film',       load: async () => (await import('../media/media.js')).renderMediaTab },
   { id: 'create.studio',    dest: 'create', title: 'Multi-step media', icon: 'fa-clapperboard', load: async () => (await import('../media/studio.js')).renderStudioSection },
-  // REF-10 (D-REF-16-B / OQ-3): Data analysis promoted from a Create
-  // sub-view to a registry tab, so the workbench is palette/slash
-  // reachable. The Create destination keeps its Data sub-view on the same
-  // renderer, exactly like every other feature/destination pair.
   { id: 'create.data',      dest: 'create', title: 'Data',       icon: 'fa-table',               load: async () => (await import('../create/data_analysis.js')).renderDataSection },
 
   // --- Knowledge ---
@@ -68,8 +66,8 @@ const BY_ID = new Map(FEATURES.map((f) => [f.id, f]));
 /** old tab id -> feature id (legacy deep links keep resolving). */
 const LEGACY_MAP = new Map([
   ['agents',  'work.agents'],
-  ['teams',   'work.agents'],
-  ['compare', 'work.agents'],
+  ['teams',   'work.teams'],
+  ['compare', 'work.compare'],
   ['code',    'work.code'],
   ['workflows', 'work.workflows'],
   ['runs',    'work.activity'],

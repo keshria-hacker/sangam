@@ -1,13 +1,9 @@
 /**
  * P9-WELCOME — the welcome before sign-up, and the calm greeting after.
  *
- * Design (restraint is the design): a framed painting panel is the heart
- * of the screen — Sri Krishna teaching the Bhagavad Gita, hand-painted
- * style (Abhishek, 2026-12-12: the dry-chalk version, "Lovely bro, fix
- * this image"). The chalk artwork is the framed heart; an oil version
- * and the diya/lotus motif are Appearance choices. Originals live in
- * ~/workspace/sangam-welcome/; repo copies are optimized (960px wide,
- * <=150 KB) under assets/welcome/.
+ * Mono opens with the line-drawn diya. Paper pairs the chalk
+ * painting with a lotus background. Each user can choose the motif,
+ * chalk or oil painting in Appearance.
  *
  * Around it, quietly: "Namaste" (नमस्ते) with the chosen language's own
  * greeting beside it, a language picker covering English + all 22
@@ -58,7 +54,7 @@ export function storedWelcomeArt() {
     const v = localStorage.getItem(WELCOME_ART_KEY);
     if (v && v in WELCOME_ART) return v;
   } catch { /* ok */ }
-  return 'chalk';
+  return 'motif';
 }
 export const WELCOME_ART_SRC = WELCOME_ART.chalk;
 export const WELCOME_ART_CAPTION_KEY = 'welcome_art_caption';

@@ -5,11 +5,11 @@
  * Pure module: no DOM at import time. A saved theme is
  * `{ id, name, theme, tokens }` — `tokens` is a `customThemeTokens` map
  * (validated by `shared/theme_tokens.js`), `theme` is the stored mode
- * (`dark` / `light` / `system` / `contrast`) captured when the theme was
+ * (see THEME_MODES) captured when the theme was
  * created, so applying a saved theme restores the mode as well as the
  * overrides. Since FIN-3 (D-FIN-3-4) a saved theme may also carry an
  * optional `accent` field — the `accentColor` preset name
- * (`amber` / `blue` / `teal`) active when the theme was saved. A custom
+ * (see ACCENT_PRESETS) active when the theme was saved. A custom
  * accent needs no extra field: it already lives in `tokens['--accent']`
  * and wins over the preset on apply exactly as FIN-1 explicit-wins
  * dictates. A theme without `accent` (every FIN-2 theme) says nothing
@@ -48,8 +48,8 @@ export const SAVED_THEMES_DEFAULT = '{"version":1,"themes":[]}';
 export const SAVED_THEMES_VERSION = 1;
 export const MAX_SAVED_THEMES = 50;
 export const MAX_THEME_NAME_LENGTH = 64;
-export const THEME_MODES = ['dark', 'light', 'system', 'contrast', 'oled'];
-export const ACCENT_PRESETS = ['amber', 'blue', 'teal', 'leaf', 'plum', 'clay'];
+export const THEME_MODES = ['mono', 'dark', 'light', 'system', 'contrast', 'oled'];
+export const ACCENT_PRESETS = ['auto', 'amber', 'blue', 'teal', 'leaf', 'plum', 'clay'];
 // FIX46-L: a saved theme may carry the whole look, not only colours —
 // the plain design choices from "Design your Sangam" (text, spacing,
 // message box, panels, motion, background strength). Same presence
@@ -235,13 +235,13 @@ export function validateSavedThemeObject(value, existingNames = new Set()) {
     return { ok: false, error: `Duplicate saved theme name: ${name}.` };
   }
   if (!THEME_MODES.includes(value.theme)) {
-    return { ok: false, error: 'Saved theme "theme" must be one of dark, light, system, contrast, oled.' };
+    return { ok: false, error: 'Saved theme "theme" must be one of mono, dark, light, system, contrast, oled.' };
   }
   // D-FIN-3-4: the optional accent preset, captured at save time. A
   // missing field is not an error — every FIN-2 theme lacks it, and
   // applying such a theme leaves the current preset untouched.
   if (value.accent !== undefined && !ACCENT_PRESETS.includes(value.accent)) {
-    return { ok: false, error: 'Saved theme "accent" must be one of amber, blue, teal, leaf, plum, clay.' };
+    return { ok: false, error: 'Saved theme "accent" must be one of auto, amber, blue, teal, leaf, plum, clay.' };
   }
   let tabBar;
   if (value.tabBar !== undefined) {

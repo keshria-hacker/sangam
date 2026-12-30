@@ -5,7 +5,7 @@
  * images then appear in the picker with perfect desktop+mobile variants.
  *
  * Groups: "welcome" (the framed heart), "scene" (empty chalk backgrounds,
- * the main theme — scene-lotus-dawn is the default), "devotional"
+ * optional backgrounds — none is the default), "devotional"
  * (God images, a secondary choice, never the default).
  *
  * FIX43-D: labels/catalogue are lazy-surface only; first load

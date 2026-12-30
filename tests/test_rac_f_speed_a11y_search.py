@@ -68,7 +68,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_under_pin_and_budget():
     total = _first_load_gz()
-    assert total == 420_917, total  # Web layout, 455,000 B budget
+    assert total == 421_181, total  # Web layout, 455,000 B budget
     # RAD-F reclaim (appearance lazy + poster CSS deferred);
     # budget unchanged.
     assert 455_000 - total >= 3_000  # 7,287 B headroom
@@ -79,8 +79,8 @@ def test_boot_does_not_import_teams_or_learn():
     assert "features/teams/teams.js" not in app
     assert "features/learn/learn.js" not in app
     # On-demand paths and the Settings toggle re-init still exist.
-    assert "import('../teams/teams.js')" in _read(
-        "js/features/agents/hub.js")
+    assert "load: async () => (await import('../teams/teams.js')).renderTeamsTab" in _read(
+        "js/features/tabs/features.js")
     assert "renderLearnTab" in _read("js/features/knowledge/knowledge.js")
     sections = _read("js/features/settings/sections.js")
     assert "'../teams/teams.js', 'initTeams'" in sections

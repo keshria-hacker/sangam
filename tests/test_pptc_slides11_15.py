@@ -36,7 +36,7 @@ def test_many_tabs_shrink_no_scrollbar():
     # Slides 11-12: shrink Chrome-like, icon/close yield to label,
     # no horizontal or vertical scrollbar on the strip.
     assert "min-width:96px; max-width:200px" in CSS
-    assert ".td-tight .tab{min-width:40px}" in CSS
+    assert ".td-tight .tab{min-width:96px}" in CSS
     assert ".td-tight .tab-active{min-width:124px}" in CSS  # lane-shell: 88px read "Se…" at 390px
     assert ":is(.td-tight,.td-compact) .tab>i{display:none}" in CSS
     assert "overflow-x:auto; overflow-y:hidden; scrollbar-width:none" in CSS

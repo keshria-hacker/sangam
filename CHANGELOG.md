@@ -1,5 +1,35 @@
 # Sangam changelog
 
+- Fixed an intermittent two-factor login test failure when the clock
+  crossed a 30-second boundary between enrollment and login.
+
+- Newly saved agents appear in both My agents and the delegation menu
+  even when the workspace is still loading. Refreshing the list keeps
+  the selected agent when available.
+
+- Fixed missing stream health reports for fast replies when usage analytics
+  is enabled. Analytics remains off by default.
+
+- Routed Compare and Writing shortcuts directly to their workspace tabs.
+  Removed unused Work layout styles and added screen-reader guidance
+  for locating the Design preview on mobile and desktop.
+
+- Updated the browser restart test to verify a saved document and its
+  duplicate reopen side by side while a blank Documents tab stays open.
+
+- Open any of the 11 Create tools or 19 Work tools directly in a tab.
+  Search either directory, keep multiple drafts open and put two tools
+  side by side. Search matches tool names first, then descriptions and
+  keywords such as PowerPoint. The tab strip reuses controls on switches.
+  On phones, tap an inactive tab anywhere to select it. The close
+  button appears on the active tab.
+- Simplified the Design preview and made Settings categories scroll
+  horizontally on narrow screens. Arrow keys, Home and End move focus.
+
+- Made Mono the default web theme with warm white pages, grey panels,
+  charcoal text and a line-drawn welcome motif. Paper remains available
+  with its marigold controls and lotus artwork.
+
 - Tested the model advisor with three hardware inventories. Isolated the
   chat pagination database setting and checked the empty-chat HTTP status.
 

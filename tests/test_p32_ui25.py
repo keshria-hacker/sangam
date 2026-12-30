@@ -100,9 +100,9 @@ def test_model_catalogue_cap_focus_and_filter_truth():
     assert "overflowWrap" in s
 
 
-def test_work_section_loader_retry_and_focus():
-    s = _read("js/features/work/work.js")
-    # A failed section stayed "mounted": switching away and back
-    # never retried; the retry click dropped focus to <body>.
-    assert "failedSections" in s
-    assert "container.focus()" in s
+def test_work_tab_loader_retry_and_focus():
+    tabs = _read("js/features/tabs/tabs.js")
+    assert "await getFeatureRenderer(tab.featId)" in tabs
+    assert "if (document.activeElement === retry) container.focus(" in tabs
+    assert "void renderTool();" in tabs
+    assert "rendererCache.delete(featureId)" in _read("js/features/tabs/features.js")

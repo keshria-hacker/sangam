@@ -60,16 +60,17 @@ function applyThemeTokensLazy() {
 
 /** Apply current appearance settings to the document. */
 export function applyAppearance() {
-  const theme = getSetting('theme') || 'light';
+  const theme = getSetting('theme') || 'mono';
   const root = document.documentElement;
   const effective = theme === 'system'
     ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
+    : theme === 'mono' ? 'light' : theme;
+  root.toggleAttribute('data-mono', theme === 'mono');
   root.setAttribute('data-theme', effective === 'contrast' ? 'dark' : effective); // oled keeps its own token set
   root.toggleAttribute('data-high-contrast', effective === 'contrast');
-  // Browser chrome follows the paper/ink ground.
+  // Keep the browser frame in sync with the pre-paint script.
   document.querySelector('meta[name="theme-color"]')?.setAttribute(
-    'content', effective === 'light' ? '#F3EDE0' : effective === 'oled' ? '#000000' : '#1C1A17');
+    'content', theme === 'mono' ? '#FAFAF8' : effective === 'light' ? '#F3EDE0' : effective === 'oled' ? '#000000' : '#1C1A17');
   root.dataset.accent = getSetting('accentColor');
   root.dataset.colourVision = getSetting('colourVision') || 'off';
   root.dataset.fontFamily = getSetting('fontFamily');
@@ -307,17 +308,13 @@ async function checkVersionNotices() {
   } catch { /* offline: no notice, honestly */ }
 }
 
-// REF-4 (D-REF-13): the toggle cycles all four themes in stored-value
-// order — Dark → Light → System → High contrast — and names the new theme
-// in a toast. The old implementation read the *effective* data-theme
-// attribute and wrote only 'light'/'dark', silently destroying a stored
-// 'system'/'contrast' choice on the first click (plan §8 S3).
-const THEME_CYCLE = ['dark', 'light', 'system', 'contrast', 'oled'];
-const THEME_LABELS = { dark: 'Dark', light: 'Light', system: 'System', contrast: 'High contrast', oled: 'OLED black' };
+// Cycle the saved mode. System and Mono can both resolve to light.
+const THEME_CYCLE = ['mono', 'dark', 'light', 'system', 'contrast', 'oled'];
+const THEME_LABELS = { mono: 'Mono', dark: 'Dark', light: 'Light', system: 'System', contrast: 'High contrast', oled: 'OLED black' };
 
-/** Toggle theme (header button + Ctrl+Shift+T): cycle all four themes. */
+/** Toggle theme (header button + Ctrl+Shift+T): cycle all themes. */
 export function toggleTheme() {
-  const cur = getSetting('theme') || 'light';
+  const cur = getSetting('theme') || 'mono';
   const next = THEME_CYCLE[(THEME_CYCLE.indexOf(cur) + 1) % THEME_CYCLE.length];
   setSetting('theme', next);
   showToast({ type: 'info', title: `Theme: ${THEME_LABELS[next]}` });

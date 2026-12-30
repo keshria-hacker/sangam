@@ -845,21 +845,17 @@ async function init() {
     const { renderKnowledgeTab } = await import('./features/knowledge/knowledge.js');
     renderKnowledgeTab(bodyEl);
   });
-  registerTabRenderer('agents', async (bodyEl) => {
-    const { renderAgentsPage } = await import('./features/agents/hub.js');
-    renderAgentsPage(bodyEl);
-  });
   registerTabRenderer('create', async (bodyEl) => {
-    const { renderCreateHub } = await import('./features/create/hub.js');
-    renderCreateHub(bodyEl);
+    const { renderCreateHub } = await import('./features/tabs/directory.js');
+    return renderCreateHub(bodyEl);
   });
   registerTabRenderer('library', async (bodyEl) => {
     const { renderLibrary } = await import('./features/library/library.js');
     renderLibrary(bodyEl);
   });
   registerTabRenderer('work', async (bodyEl) => {
-    const { renderWorkPage } = await import('./features/work/work.js');
-    renderWorkPage(bodyEl);
+    const { renderWorkPage } = await import('./features/tabs/directory.js');
+    return renderWorkPage(bodyEl);
   });
 
 

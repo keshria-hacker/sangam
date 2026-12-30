@@ -5,7 +5,6 @@
 import { apiFetch, apiPost, parseSSE, plainApiMessage } from '../../shared/http.js';
 import * as jobsMod from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
-import { wireSectionTabs } from '../../shared/section_tabs.js';
 import { setWorkspaceDraftStatus, plural } from '../../shared/utils.js';
 import { showConfirmDialog } from '../../shared/confirm.js';
 import { appendStep, clearLog } from '../../shared/runlog.js';
@@ -25,26 +24,41 @@ function markInvalid(field) {
 }
 
 
-// Pending task for the Chat escalation (SG-0469): set by
-// openCodeAgentWithTask() before the tab opens; consumed once by
-// renderCodeAgentView() into #caTask.
-let pendingCodeTask = null;
-
-/**
- * Open the Code tab with a task prefilled (Chat "Open in Code Agent"
- * escalation, SG-0469). The task is not submitted — the user reviews it
- * and presses Run.
- */
+// Both chat and the spec wizard can hand off to an already open editor.
+// Confirm before replacing a draft and never submit the task automatically.
 export async function openCodeAgentWithTask(task) {
-  pendingCodeTask = typeof task === 'string' ? task : '';
-  const { showToolSection } = await import('../tabs/tabs.js');
-  showToolSection('work', 'code');
+  if (typeof task !== 'string' || !task.trim()) return;
+  const { showTool, whenSectionReady, getActiveTabId, switchTab } = await import('../tabs/tabs.js');
+  const from = getActiveTabId();
+  const tabId = showTool('work.code');
+  whenSectionReady(tabId, (panel) => {
+    const field = panel.querySelector('#caTask');
+    if (!field) return false;
+    const before = field.value;
+    const fill = () => {
+      if (!field.isConnected || getActiveTabId() !== tabId || field.value !== before) return;
+      field.value = task;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      field.focus();
+    };
+    if (before.trim() && before !== task) {
+      showConfirmDialog({
+        title: 'Replace the coding task draft?',
+        message: 'Your current task will be replaced. You can review the new task before running it.',
+        confirmLabel: 'Replace',
+        danger: false,
+      }).then((approved) => {
+        if (approved) fill();
+        else if (getActiveTabId() === tabId && from !== tabId) {
+          switchTab(from);
+        }
+      });
+    } else fill();
+    return true;
+  });
 }
 
-/**
- * Render the Code Agent into a tab body.
- */
-async function renderCodeAgentView(bodyEl) {
+export async function renderCodeAgentView(bodyEl) {
   bodyEl.innerHTML = `
     <div class="code-agent">
       <section class="ca-human" aria-label="Write code yourself">
@@ -551,11 +565,6 @@ async function renderCodeAgentView(bodyEl) {
   wireFormDraft(bodyEl.querySelector('.ca-input-row'), 'code-task', {
     only: '#caTask',
   });
-  if (pendingCodeTask) {
-    taskEl.value = pendingCodeTask;
-    pendingCodeTask = null;
-    taskEl.dispatchEvent(new Event('input', { bubbles: true }));
-  }
   const signature = () => JSON.stringify([taskEl.value.trim(), iterationsEl.value, tddEl.checked, modeEl.value, ponytailEl.value, lifecycleEl.checked, selectedGates()]);
   let completedSignature = null;
   // P33-AUTO-AGENT: one idempotency key per run intent (the form
@@ -1275,47 +1284,8 @@ function wireCodeLookup(explorer) {
 }
 
 // ---------------------------------------------------------------------------
-// Merged Code page (Phase 8 B7 + D1).
-//
-// Sub-views: Code Agent | Spec Wizard.
-// The spec wizard (POST /spec/build, POST /spec/to-task) had no frontend;
-// it now lives here instead of a new tab.
-// ---------------------------------------------------------------------------
-
-const CODE_SUBVIEWS = [
-  { id: 'agent', label: 'Code Agent',  icon: 'fa-code' },
-  { id: 'spec',  label: 'Spec Wizard', icon: 'fa-list-check' },
-];
-
-/** Merged Code page — the rail 'Code' entry renders this. */
-export async function renderCodePage(bodyEl) {
-  bodyEl.innerHTML = `
-    <div class="code-page">
-      <div class="library-tabs" role="tablist" aria-label="Code sections">
-        ${CODE_SUBVIEWS.map((t, i) => `
-          <button class="library-tab${i === 0 ? ' active' : ''}" role="tab"
-            data-codesub="${t.id}" aria-selected="${i === 0}">
-            <i class="fa-solid ${t.icon}" aria-hidden="true"></i> ${t.label}
-          </button>`).join('')}
-      </div>
-      <div class="code-subbody" id="codeSubBody"></div>
-    </div>`;
-  const subBody = bodyEl.querySelector('#codeSubBody');
-  const loads = new Map();
-  const show = (id) => {
-    tabs.select(id);
-    if (!loads.has(id)) {
-      const panel = tabs.panel(id);
-      loads.set(id, id === 'agent' ? renderCodeAgentView(panel) : Promise.resolve(renderSpecWizard(panel)));
-    }
-    return loads.get(id);
-  };
-  const tabs = wireSectionTabs(bodyEl.querySelector('[role="tablist"]'), subBody, 'codesub', show);
-  await show('agent');
-}
-
 /** D1: spec wizard — build a spec doc, optionally convert to a Code Agent task. */
-function renderSpecWizard(container) {
+export function renderSpecWizard(container) {
   container.innerHTML = `
     <div class="spec-wizard">
       <p class="settings-hint">Describe the feature and enter each goal, constraint, plan step and task on its own line. The wizard builds a spec document — and can turn it into Code Agent tasks.</p>
@@ -1423,23 +1393,7 @@ function renderSpecWizard(container) {
     openTask.textContent = 'Open in Code Agent';
     openTask.addEventListener('click', async () => {
       if (pending || shown !== JSON.stringify(readSpec())) return;
-      const page = container.closest('.code-page');
-      const taskEl = page?.querySelector('#caTask');
-      if (!taskEl) return;
-      const task = preview.textContent;
-      if (taskEl.value.trim() && taskEl.value !== task) {
-        const approvedReplace = await showConfirmDialog({
-          title: 'Replace the coding task draft?',
-          message: 'Replace the current coding task draft with this spec task?',
-          confirmLabel: 'Replace',
-          danger: false,
-        });
-        if (!approvedReplace) return;
-      }
-      page.querySelector('[data-codesub="agent"]').click();
-      taskEl.value = task;
-      taskEl.dispatchEvent(new Event('input', { bubbles: true }));
-      taskEl.focus();
+      await openCodeAgentWithTask(preview.textContent);
     });
     out.append(openTask);
   }

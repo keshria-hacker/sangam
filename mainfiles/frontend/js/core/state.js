@@ -43,6 +43,11 @@ export const [getProviders, setProviders, subscribeProviders] = createSignal([])
 export const [getModels, setModels, subscribeModels] = createSignal([]);
 export const [getChats, setChats] = createSignal([]);
 
+// Analytics registers its factory after startup. Read this live binding
+// at send time, so even a reply completed in one frame can be measured.
+export let startStreamMetrics;
+export function registerStreamMetrics(start) { startStreamMetrics = start; }
+
 export function createChatWorkspaceState() {
   const [getActiveChatId, setActiveChatId, subscribeActiveChatId] = createSignal(null);
   const [getChatHistoryLoad, setChatHistoryLoad] = createSignal({ status: 'ready' });
