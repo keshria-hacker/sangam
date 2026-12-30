@@ -1,6 +1,7 @@
 # Docker build context — only what the Dockerfiles COPY may enter:
 #   requirements.txt, start.py, supervisord.conf,
-#   mainfiles/backend/ (both images), mainfiles/frontend/ (Dockerfile.all)
+#   mainfiles/backend/ and mainfiles/config/skills/ (both images),
+#   mainfiles/frontend/ (Dockerfile.all)
 # Everything else is excluded so user data, history and the planning
 # record can never leak into a build context. Note: unlike .gitignore,
 # a bare name here matches only at the context root, so nested runtime
@@ -96,9 +97,16 @@ mainfiles/acp_server.py
 mainfiles/lsp_server.py
 mainfiles/sangam_client.py
 mainfiles/sangam_client.ts
-mainfiles/config/
 mainfiles/extensions/
 *.md
+mainfiles/config/*
+!mainfiles/config/skills/
+!mainfiles/config/skills/**
+mainfiles/config/skills/.pack_state.json
+!mainfiles/backend/skills/**/SKILL.md
+!mainfiles/backend/teams/personas/**/*.md
+mainfiles/backend/skills/**/references/**/*.md
+mainfiles/backend/skills/**/templates/**/*.md
 LICENSE
 NOTICE
 start.bat

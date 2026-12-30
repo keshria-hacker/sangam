@@ -407,6 +407,55 @@ def test_gateway_config_stores_owned_row(client):
     assert _resolve("gateway", _user_id("bob")) is None
 
 
+def test_startup_migrates_owned_omniroute_keys_to_gateway(tmp_path, monkeypatch):
+    from backend.auth import _hash_password
+    from backend.models import ProviderKey, User
+    from backend.provider_keys import list_pool_rows
+    from sqlalchemy import select
+
+    client = _api_client(tmp_path, monkeypatch)
+
+    async def _seed():
+        async with AsyncSessionLocal() as db:
+            owners = []
+            for username in ("legacy-alice", "legacy-bob"):
+                salt = secrets.token_hex(16)
+                owner = User(username=username, password_salt=salt,
+                             password_hash=_hash_password("StrongPass123!", salt))
+                db.add(owner)
+                owners.append(owner)
+            await db.flush()
+            db.add_all([
+                ProviderKey(provider_id="omniroute", user_id=owners[0].id,
+                            api_key=ALICE_KEY),
+                ProviderKey(provider_id="omniroute", user_id=owners[0].id,
+                            api_key=BOB_KEY),
+                ProviderKey(provider_id="omniroute", user_id=owners[1].id,
+                            api_key=ENV_KEY),
+            ])
+            await db.commit()
+            return [owner.id for owner in owners]
+
+    alice_id, bob_id = asyncio.run(_seed())
+    with client as started:
+        assert started.get("/health").status_code == 200
+
+    async def _read():
+        async with AsyncSessionLocal() as db:
+            alice = await list_pool_rows(db, "gateway", alice_id)
+            bob = await list_pool_rows(db, "gateway", bob_id)
+            old = await db.execute(
+                select(ProviderKey).where(
+                    ProviderKey.provider_id == "omniroute"
+                )
+            )
+            return len(alice), len(bob), len(old.scalars().all())
+
+    assert asyncio.run(_read()) == (2, 1, 0)
+    assert _resolve("gateway", alice_id) in {ALICE_KEY, BOB_KEY}
+    assert _resolve("gateway", bob_id) == ENV_KEY
+
+
 # ---------------------------------------------------------------------------
 # OAuth: callback stores the user from the verified state token
 # ---------------------------------------------------------------------------

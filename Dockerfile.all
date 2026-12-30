@@ -42,6 +42,9 @@ WORKDIR /app
 # Copy backend code
 COPY mainfiles/backend/ /app/backend/
 
+# Copy bundled skills
+COPY mainfiles/config/skills/ /app/config/skills/
+
 # Copy frontend code
 COPY mainfiles/frontend/ /app/frontend/
 

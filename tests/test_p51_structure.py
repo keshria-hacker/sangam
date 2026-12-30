@@ -59,6 +59,23 @@ def test_dockerignore_excludes_nested_user_data():
     for nested in ("**/uploads/", "**/history/", "**/logs/", "**/.chromadb/",
                    "**/__pycache__/", "**/*.db"):
         assert nested in patterns, f"{nested} missing: nested data leaks into context"
+    assert "mainfiles/config/*" in patterns
+    assert "!mainfiles/config/skills/" in patterns
+    assert "!mainfiles/config/skills/**" in patterns
+    assert patterns.index("!mainfiles/config/skills/**") > patterns.index("*.md")
+    skills_include = patterns.index("!mainfiles/config/skills/**")
+    assert patterns.index("mainfiles/config/skills/.pack_state.json",
+                          skills_include + 1) > skills_include
+    assert "!mainfiles/backend/skills/**/SKILL.md" in patterns
+    assert "!mainfiles/backend/teams/personas/**/*.md" in patterns
+    assert patterns.index("!mainfiles/backend/skills/**/SKILL.md") > patterns.index(
+        "*.md"
+    )
+    assert patterns.index("!mainfiles/backend/teams/personas/**/*.md") > patterns.index(
+        "*.md"
+    )
+    assert "mainfiles/backend/skills/**/references/**/*.md" in patterns
+    assert "mainfiles/backend/skills/**/templates/**/*.md" in patterns
     for excluded in ("tests/", "docs/", "desktop/", "scripts/",
                      "integration-program/"):
         assert excluded in patterns
@@ -71,6 +88,7 @@ def test_dockerignore_never_excludes_dockerfile_copy_inputs():
         "start.py",
         "supervisord.conf",
         "mainfiles/backend/",
+        "mainfiles/config/skills/",
         "mainfiles/frontend/",
     ]
     for path in copy_inputs:
