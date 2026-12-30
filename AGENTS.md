@@ -196,8 +196,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (421,291 B gz with Mono,
-   33,709 B headroom; never
+   455,000 B gz (421,300 B gz with Mono,
+   33,700 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

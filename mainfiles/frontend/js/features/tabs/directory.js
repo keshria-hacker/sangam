@@ -5,9 +5,10 @@ import { getOpenWorkspaceTabs, showTool } from './tabs.js';
 
 const groups = {
   create: [
-    ['Write & analyze', 'documents', 'writing', 'data', 'diagrams'],
+    ['Documents & data', 'documents', 'writing', 'data'],
     ['Visuals', 'image', 'design', 'poster'],
-    ['Audio & video', 'voice', 'media', 'motion', 'studio'],
+    ['Visual planning', 'diagrams', 'motion'],
+    ['Audio & video', 'voice', 'media', 'studio'],
   ],
   work: [
     ['Organize', 'tasks', 'calendar', 'email', 'artifacts'],
@@ -66,10 +67,13 @@ async function renderDirectory(host, dest) {
     [f.id, `${f.title} ${heading} ${f.desc || ''} ${f.keywords || ''}`.toLowerCase()])));
   const filter = () => {
     const terms = search.value.toLowerCase().trim().split(/\s+/);
+    // Match tool names first so "data" does not launch the first entry
+    // in Documents & data. Fall back to headings, descriptions and aliases.
+    const matches = text => terms.every(term => text.includes(term));
+    const named = rows.filter(row => matches(row.getAttribute('aria-label').toLowerCase()));
     let count = 0;
     for (const row of rows) {
-      const text = searchable.get(row.dataset.openTool);
-      row.hidden = !terms.every(term => text.includes(term));
+      row.hidden = named.length ? !named.includes(row) : !matches(searchable.get(row.dataset.openTool));
       if (!row.hidden) count++;
     }
     for (const group of host.querySelectorAll('section')) {

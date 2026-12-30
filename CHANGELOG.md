@@ -2,7 +2,8 @@
 
 - Open any of the 11 Create tools or 19 Work tools directly in a tab.
   Search either directory, keep multiple drafts open and put two tools
-  side by side. The tab strip reuses existing controls on switches.
+  side by side. Search matches tool names first, then descriptions and
+  keywords such as PowerPoint. The tab strip reuses controls on switches.
   On phones, tap an inactive tab anywhere to select it. The close
   button appears on the active tab.
 - Simplified the Design preview and made Settings categories scroll

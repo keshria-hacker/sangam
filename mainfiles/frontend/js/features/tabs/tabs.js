@@ -1191,7 +1191,7 @@ export function openToolTab(tool) {
   const feat = resolveFeature(tool);
   if (feat?.dest === 'work' || feat?.dest === 'create') return openFeatureTab(feat);
   if (feat) {
-    // The section id is the part after the destination prefix, and it
+    // The section id follows the destination prefix
     // (for example knowledge.files -> files).
     const section = feat.id.slice(feat.dest.length + 1);
     const destTab = openTabs.find((t) => t.tool === feat.dest);

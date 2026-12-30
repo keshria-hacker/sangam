@@ -43,7 +43,7 @@ def _first_load_gz():
 
 def test_first_load_reclaimed_within_budget():
     # Was 454,841 (159 B headroom); reclaim must be real, not a repin.
-    assert _first_load_gz() == 421_291  # Web layout, 455,000 B budget
+    assert _first_load_gz() == 421_300  # Web layout, 455,000 B budget
 
 
 def test_moved_surface_rules_live_in_deferred_sheet():

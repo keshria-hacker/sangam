@@ -29,6 +29,12 @@ def test_create_switches_without_replacing_editors():
         create_tab.click()
         expect(launcher.locator('[data-open-tool="create.image"]')).to_have_attribute('data-open', '')
         search = launcher.get_by_role("searchbox")
+        # A heading may include a tool name. ArrowDown and Enter should still
+        # lead to the matching tool, e.g. Data instead of Documents.
+        for term, name in (("data", "data"), ("video", "media"), ("PowerPoint", "documents")):
+            search.fill(term)
+            search.press("ArrowDown")
+            expect(launcher.locator(f'[data-open-tool="create.{name}"]')).to_be_focused()
         search.fill("Design")
         search.press("Enter")
         brief = page.locator('#dsBrief')
