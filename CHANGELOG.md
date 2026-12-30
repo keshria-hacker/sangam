@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Fixed missing stream health reports for fast replies when usage analytics
+  is enabled. Analytics remains off by default.
+
 - Routed Compare and Writing shortcuts directly to their workspace tabs.
   Removed unused Work layout styles and added screen-reader guidance
   for locating the Design preview on mobile and desktop.

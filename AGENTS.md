@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+Keep chat stream measurement opt-in. The lazy analytics module registers
+a factory in core/state.js. Start a sample synchronously on send and
+verify both immediate replies and withdrawn consent.
+
 Mono is the default web theme. Keep the first paint in index.html,
 the manifest and appearance.js in sync. Run tests/test_mono_theme.py
 for fresh and cached colours, preset switching and contrast.
@@ -198,8 +202,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (421,225 B gz with Mono,
-   33,775 B headroom). Tests also enforce a tighter 421,262 B
+   455,000 B gz (421,181 B gz with Mono,
+   33,819 B headroom). Tests also enforce a tighter 421,262 B
    regression ceiling. Run test_ras_f.py, test_rat_f.py and
    test_rat_judge.py before changing boot assets. Keep both limits.
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG

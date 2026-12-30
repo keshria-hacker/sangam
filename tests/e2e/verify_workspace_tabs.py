@@ -8592,11 +8592,13 @@ def verify_stream_frame_measurements(page, url):
         with page.expect_response(telemetry_route):
             page.evaluate('''async () => {
                 const {initSettingsAccount, setSetting} = await import('/js/shared/settings_store.js');
-                const {refreshAnalyticsAvailability, startChatStreamMetrics} =
-                    await import('/js/features/analytics/stream_metrics.js');
+                const state = await import('/js/core/state.js');
+                const {refreshAnalyticsAvailability} = await import('/js/features/analytics/stream_metrics.js');
                 initSettingsAccount('frame-fixture');
                 setSetting('analyticsOptIn', true);
                 await refreshAnalyticsAvailability();
+                // Chat must be able to sample synchronously before the first delta.
+                const {startStreamMetrics} = state;
                 const nativeRaf = window.requestAnimationFrame;
                 const nativeNow = performance.now;
                 const callbacks = [];
@@ -8606,7 +8608,7 @@ def verify_stream_frame_measurements(page, url):
                 try {
                     const reply = document.getElementById('reply');
                     const response = {terminal: true, sawNumberedEvent: true, missingEventCount: 0};
-                    const sample = startChatStreamMetrics();
+                    const sample = startStreamMetrics();
                     const quick = sample.startRender(reply);
                     clock += 8;
                     sample.finishRender(quick, reply);
@@ -8620,7 +8622,7 @@ def verify_stream_frame_measurements(page, url):
                     clock += 18;
                     callbacks.shift()();
 
-                    const withdrawn = startChatStreamMetrics();
+                    const withdrawn = startStreamMetrics();
                     const started = withdrawn.startRender(reply);
                     withdrawn.finishRender(started, reply);
                     withdrawn.report(response, false);

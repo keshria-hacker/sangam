@@ -1,12 +1,16 @@
 # Sangam — current state (single source of truth)
 
+Chat now reads the analytics factory synchronously at send time.
+This keeps opt-in reports for replies that finish before a dynamic
+import could resolve. The analytics module still loads after startup.
+
 Local Chromium passed 409 workspace checks. The targeted Python suite
 passed 238 tests. The restart fixture now pins the saved document and
 restores both editors after a fresh launch. GitHub's browser release
 checks passed on e72a79235, including the zoom extension.
 
 Mono is the default web appearance. Existing saved themes still apply.
-The web shell measures 421,225 compressed bytes, below the 421,262-byte
+The web shell measures 421,181 compressed bytes, below the 421,262-byte
 regression ceiling and 455,000-byte overall budget. Create lists 11 tools and Work lists 19. Each tool opens in a
 separate workspace tab and loads on first use. Directory search prioritizes
 tool names over matching category headings. The same tab opens from

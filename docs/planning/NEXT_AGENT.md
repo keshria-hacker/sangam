@@ -1,5 +1,9 @@
 # Sangam — next agent handover
 
+After changing Chat streaming, run verify_stream_frame_measurements and
+the interrupted reply in verify_app_smoke.py. A fast response can finish
+before an import inside the send handler resolves.
+
 For the boot size check, run tests/test_ras_f.py, tests/test_rat_f.py
 and tests/test_rat_judge.py alongside the exact measurements.
 The Teams loader and Prompt studio label live in tabs/features.js.

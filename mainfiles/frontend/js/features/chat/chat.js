@@ -15,7 +15,7 @@ import { clearPendingSubmittedDraft, clearPendingSubmittedDraftsForChat, getDraf
   clearExplicitNewChatMarker,
   serialiseInterruptedRecovery } from './draft_recovery.js';
 import {
-  createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
+  startStreamMetrics, createChatWorkspaceState, pinnedChatWorkspaceState, getSelectedModel, selectModel, getModels, subscribeModels, getProviders, subscribeProviders,
   subscribeSelectedModel, getMaxTokens, subscribeMaxTokens, getReasoningEffort, subscribeReasoningEffort, getTemperature, getThinkingDisplay,
   getChats,
 } from '../../core/state.js';
@@ -4825,15 +4825,8 @@ export function createChatWorkspace(state, findRoot, tabId = 'main', {
    let responseRequestId = null; // Request correlation ID (Phase 2)
    let aborted = false;
    let responseController;
-    // FIX9-SPEED: opt-in stream metrics (off by default) loads
-    // lazily — its static import dragged it and shared/features.js
-    // into the first-load graph even though app.js already
-    // lazy-loads analytics after start. Best-effort: metrics
-    // attach when the module lands, generation never waits on it.
-    let streamMetrics = null;
-    import('../analytics/stream_metrics.js')
-      .then((m) => { streamMetrics = m.startChatStreamMetrics(); })
-      .catch(() => {});
+    // Never wait for analytics or attach consent retroactively.
+    const streamMetrics = startStreamMetrics?.();
     let toolCalls = [];
     let citations = [];
     let artifacts = [];
