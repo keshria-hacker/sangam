@@ -1,5 +1,10 @@
 # Sangam changelog
 
+- Work and Create now offer 23 step-by-step guides. Open the tools you
+  need and check off each step as you finish it.
+- Find tools by task and move between results with the arrow keys.
+  Model search accepts a mix of names, IDs and capabilities in any order.
+
 - Models can show only local models likely to fit this computer. Memory
   estimates appear beside model names without closing open details.
 - Fixed wrapping and spacing in shared toolbars for models, files and artifacts.

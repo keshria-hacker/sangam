@@ -1,5 +1,8 @@
 # Sangam — all given links/projects (125) plus three additions
 
+See [reference workflows](REFERENCE_WORKFLOWS.md) for the task guides,
+engineering checks and scope decisions for all 128 entries.
+
 **128 numbered references as of 2026-12-30.** The original 125 entries
 retain their source numbering. [Read the three additions and two repeat
 reviews](#additional-references). The separate OpenUltron link is under

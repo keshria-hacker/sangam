@@ -80,6 +80,12 @@ jobs:
             { print }
             $1 == "TOTAL" { print "::notice::Combined Python coverage " $NF " (minimum 66%)" }
           '
+      - name: Type-check the browser modules and verify their committed output
+        run: |
+          npm ci --prefix scripts/frontend --ignore-scripts --no-audit --no-fund
+          npm run build --prefix scripts/frontend
+          git diff --exit-code -- mainfiles/frontend/js/shared
+          test -z "$(git ls-files --others --exclude-standard mainfiles/frontend/js/shared)"
       - name: Validate browser scripts
         run: find mainfiles/frontend/js -name "*.js" -print0 | xargs -0 -n1 node --check
       - name: Validate frontend module graph (parse + link)

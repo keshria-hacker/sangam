@@ -367,6 +367,10 @@ The full capability map, with evidence, is in
 
 ### Models
 
+In the model catalogue, combine part of the name with a capability such as
+`vision` or `tools`. For local models, **Fits this computer** shows models
+estimated to fit in memory. It leaves the current chat model unchanged.
+
 - **Ollama local models** — free, private, on your computer.
   Quality depends on the model size your computer can run.
   **[Needs a model]**
@@ -408,6 +412,12 @@ you want, and Sangam does it anywhere inside Sangam.
   **[Needs a model]** for the work itself.
 
 ### Work
+
+Open **Work → Task guides → Review a code change** for a checklist.
+Choose a tool beside a step to open it. Return to Work and check off
+the step yourself. The checklist lasts until you close Work or reload.
+To jump straight to a tool, search for `pull request` or `scheduled backup`.
+Use the arrow keys to move between results and Enter to open one.
 
 - **Agents** — give an agent a goal; it plans, acts in the
   open, asks before risky steps, and shows its work.
@@ -452,6 +462,10 @@ you want, and Sangam does it anywhere inside Sangam.
   labels where proof is missing. **[Works without AI]**
 
 ### Create
+
+Try **Create → Task guides → Make a presentation** to move from an
+outline to slides. The guide opens tools without sending your work
+anywhere. You choose what to copy into each editor.
 
 Most creating works with no AI at all. AI help is an extra,
 never a gate.

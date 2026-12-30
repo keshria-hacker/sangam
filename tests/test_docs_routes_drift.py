@@ -622,7 +622,8 @@ def test_ia_counts_match_architecture():
         # 203 on the merged tree (1+3+123+69+7).
         # RAI seam re-pin (2026-12-28): measured 204 (shared 70;
         # drift pre-existing on RAH seam, ARCHITECTURE updated).
-        "frontend_js_files": 205,
+        # Guide definitions, guide renderer and shared catalogue index.
+        "frontend_js_files": 208,
     }
     for key, want in expected.items():
         assert numbers[key] == want, (

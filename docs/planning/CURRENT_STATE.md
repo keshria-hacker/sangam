@@ -1,5 +1,13 @@
 # Sangam — current state (single source of truth)
 
+Work and Create include 23 optional guides. All 69 steps open existing
+tools and leave completion to the user. Directory and model catalogue
+search use a shared TypeScript index. See ARCHITECTURE.md §4.1 and
+[reference workflows](REFERENCE_WORKFLOWS.md). Local checks passed all
+124 selected tests and all 410 workspace browser checks. The Library
+timing probe took 1,030 ms during concurrent testing and 710 ms in the
+isolated run against the same 1,000 ms limit.
+
 Models can filter the listed Ollama models by estimated memory fit. The
 advisor uses the existing hardware and model catalogue. No new downloads,
 model selection or provider requests occur when filtering. A late estimate

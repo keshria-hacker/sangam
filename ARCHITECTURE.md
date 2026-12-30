@@ -87,7 +87,7 @@ Design commitments that shape the architecture:
 | Knowledge search | Chroma (embedded) | Local vector store; no external service |
 | Document stack | pypdf, python-docx, openpyxl, pandas, python-pptx, Pillow, OCR helpers | Read/write office formats, PDF text, images |
 | Browser automation | Playwright (headless Chromium) | Server-side render checks and browser tasks; needs its Chromium binary |
-| Frontend | Vanilla JavaScript, no build step | ES modules served as-is; §4 |
+| Frontend | JavaScript with selected TypeScript modules | Committed ES modules served as-is, §4 |
 | Vendored libraries | Pinned copies under `frontend/js/vendor/` | Markdown, highlighting, maths, diagrams, sanitising, QR — no CDN at runtime |
 | Offline shell | PWA manifest + service worker | `frontend/manifest.json`, `frontend/sw.js` |
 | Desktop shell | pywebview (`desktop/shell.py`) + PyInstaller | Native window; WebView2 on Windows; §8 |
@@ -115,7 +115,7 @@ mainfiles/
     middleware/           body limit, gzip, request id
   frontend/               vanilla-JS app (§4)
     index.html            single page shell
-    js/                   205 JS files (2026-12-30, see §4.1)
+    js/                   208 JS files (2026-12-30, see §4.1)
     css/  assets/         styles, fonts, artwork
     sw.js  manifest.json  service worker + PWA manifest
   cli.py                  command-line client
@@ -451,11 +451,23 @@ or failing silently.
 
 ### 4.1 Shape
 
-The frontend is **vanilla JavaScript with no build step**: ES
-modules served exactly as written, so what is in the repository
-is what runs. On 2026-12-30 there are **205 JS files under
-`mainfiles/frontend/js/`** — 1 entry (`app.js`), 3 core, 124
-feature, 70 shared, 7 vendored — plus `sw.js` at the frontend
+The browser runs the ES modules committed to this repository. No build step
+is needed to start Sangam. Developers edit the catalogue index and task
+guide renderer in [scripts/frontend](scripts/frontend/README.md). The existing
+CI verification job builds those two modules with TypeScript 5.9.3 and checks
+the output against the committed JavaScript. Guide steps load on first use.
+The checklists live in memory and expire when their directory unmounts.
+
+The migration keeps Python and FastAPI for provider adapters, persistence
+and routes. Catalogue filtering benefits from indexing once per refresh,
+without a native process. Consider Rust for a measured CPU bottleneck only
+after comparing equivalent work including data transfer. Blood 0.0.28 is
+pre-alpha and needs Clang for native builds. It remains an isolated
+experiment outside the runtime and release toolchain.
+
+On 2026-12-30 there are **208 JS files under
+`mainfiles/frontend/js/`** — 1 entry (`app.js`), 3 core, 125
+feature, 72 shared, 7 vendored — plus `sw.js` at the frontend
 root. Third-party libraries are pinned, vendored copies under
 `js/vendor/`; the app loads nothing from a CDN at runtime.
 

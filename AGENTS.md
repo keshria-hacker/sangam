@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+Edit the two typed browser modules under scripts/frontend and commit the
+generated JS with them. Run tests/test_task_guides.py and the independent
+tool tab tests when editing directory navigation or model search.
+
 For Models, run verify_model_catalog_fit in tests/e2e/verify_workspace_tabs.py.
 Keep the open row and keyboard focus when the advisor responds. The 125 numbered
 given entries have three additional references in ALL_GIVEN_LINKS.md.

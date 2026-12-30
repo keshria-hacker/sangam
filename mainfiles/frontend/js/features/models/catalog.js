@@ -1,3 +1,4 @@
+import { catalogSearch } from '../../shared/catalog_search.js';
 import { apiFetch } from '../../shared/http.js';
 import { getProviderInfo, readModelCatalog, selectModel } from './models.js';
 import { getSelectedModel } from '../../core/state.js';
@@ -44,6 +45,8 @@ export async function renderModelsWorkspace(body) {
   const list = body.querySelector('[aria-label="Available models"]');
   const providerList = body.querySelector('[aria-label="Connected providers"]');
   let models = [];
+  let searchModels = () => [];
+  const capabilityLabels = Object.entries(CAPABILITY_LABELS);
   let limit = 50;
   let refreshRevision = 0;
   let catalogError = '';
@@ -79,12 +82,10 @@ export async function renderModelsWorkspace(body) {
 
   function display() {
     const term = input.value.trim().toLowerCase();
-    const filtered = models.filter((model) => (!select.value || model.provider === select.value)
-      && (!fits.checked || estimate(model)?.fits === true)
-      && `${model.name} ${model.id} ${getProviderInfo(model.provider).label} ${model.provider} ${
-        Object.entries(CAPABILITY_LABELS)
-          .filter(([key]) => model.capabilities?.[key] === true)
-          .map(([, label]) => label).join(' ')}`.toLowerCase().includes(term));
+    const provider = select.value;
+    const fitOnly = fits.checked;
+    const filtered = searchModels(term, model =>
+      (!provider || model.provider === provider) && (!fitOnly || estimate(model)?.fits === true));
     const result = filtered.length
       ? `${filtered.length.toLocaleString()} listed model${filtered.length === 1 ? '' : 's'}`
         + (filtered.length > limit
@@ -116,7 +117,7 @@ export async function renderModelsWorkspace(body) {
       fitNote.className = 'catalog-estimate';
       heading.append(fitNote);
       const capabilities = model.capabilities || {};
-      const flags = Object.entries(CAPABILITY_LABELS).filter(([key]) => capabilities[key] === true).map(([, label]) => label);
+      const flags = capabilityLabels.filter(([key]) => capabilities[key] === true).map(([, label]) => label);
       const plain = document.createElement('p');
       plain.textContent = (flags.length ? `Can: ${flags.join(', ')}.` : 'Can: chat.')
         + (model.catalogStale ? ' Last listed — may no longer be available.' : '');
@@ -195,6 +196,11 @@ export async function renderModelsWorkspace(body) {
       const catalog = await readModelCatalog(models);
       if (revision !== refreshRevision || !status.isConnected) return;
       models = catalog.models;
+      searchModels = catalogSearch(models, model => [
+        model.name || model.id, model.id, getProviderInfo(model.provider).label, model.provider,
+        ...capabilityLabels.filter(([key]) => model.capabilities?.[key] === true)
+          .map(([key, label]) => `${key} ${label}`),
+      ]);
       partial = catalog.partial;
       successfullyLoaded = true;
       catalogError = '';
