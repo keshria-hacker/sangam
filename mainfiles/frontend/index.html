@@ -1,50 +1,145 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
-<title>Sangam — Universal AI Chat Platform</title>
-<meta name="description" content="One interface for every LLM provider. Chat, compare and build with OpenAI, Anthropic, NVIDIA NIM, Ollama and more." />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+<title>Sangam — your all-in-one AI workspace</title>
+<meta name="description" content="Chat, write, create images and documents, and automate work in one place — with the AI models you choose, including free models on your own computer." />
 
-<!-- Fonts -->
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" href="assets/fonts/Inter-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/Sora-400-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fontawesome/webfonts/fa-solid-900-subset.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="assets/fonts/fonts.css">
 
-<!-- Icons -->
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+<!-- Self-hosted icon subset (scripts/subset_fontawesome.py); full sheet lazy-loads via markdown.js. -->
+<link rel="stylesheet" href="assets/fontawesome/css-subset.min.css">
 
-<!-- Highlight.js theme (base — swapped dynamically via data-code-theme) -->
-<link id="hljs-theme" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.0/styles/github-dark.min.css">
+<link id="hljs-theme" rel="stylesheet" href="js/vendor/highlight/github-dark.min.css">
 
-<!-- KaTeX for math rendering -->
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" integrity="sha384-n8MVd4RsNIU0tAv4ct0nTaAbDJwPJzDEaqSD1odI+WdtXRGWt2kTvGFasHpSy3SV" crossorigin="anonymous">
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" integrity="sha384-XjKyOOlGwcjNTAIQHIpgOno0Hl1YQqzUOEleOLALmuqehneUG+vnGctmUb0ZY0l8" crossorigin="anonymous"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" integrity="sha384-+VBxd3r6XgURycqtZ117nYw44OOcIax56Z4dCRWbxyPt0Koah1uHoK0o4+/RRE05" crossorigin="anonymous"></script>
 
-<!-- Mermaid.js for diagram rendering -->
-<script defer src="https://cdn.jsdelivr.net/npm/mermaid@10.6.1/dist/mermaid.min.js"></script>
 
-<!-- App styles (cache-busting v3 for Paper/Ink design system) -->
-<link rel="stylesheet" href="css/style.css?v=7">
+<link rel="stylesheet" href="css/style.css?v=9">
+<!-- Surface styles: media="print" fetches without blocking first paint; app.js flips to "all" after sign-in, at idle. -->
+<link id="surfaceStyles" rel="stylesheet" href="css/surfaces.css?v=1" media="print">
+<noscript><link rel="stylesheet" href="css/surfaces.css?v=1"></noscript>
+
+<link rel="manifest" href="manifest.json">
+<link rel="search" type="application/opensearchdescription+xml" title="Sangam" href="/api/opensearch.xml">
+<link rel="icon" type="image/png" href="assets/logo.png">
+<link rel="icon" type="image/png" href="assets/logo-dark.png" media="(prefers-color-scheme: dark)">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<meta name="theme-color" content="#F3EDE0">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head>
 <body data-code-theme="github-dark">
-<a href="#messages" class="skip-link">Skip to conversation</a>
+<script>
+/* P51B18-C: paint saved look first (reload CLS was 0.15-0.40). */
+try{const k=Object.keys(localStorage).find(
+ k=>k.startsWith('sangam:settings-cache:'));
+if(k){const s=JSON.parse(localStorage[k]),b=document.body,
+ r=document.documentElement,P=(n,v)=>b.style.setProperty(n,v),
+ C=(v,lo,hi)=>Math.min(hi,Math.max(lo,Math.round(v)))+'px';
+ for(const[n,v]of Object.entries(s))
+  if(v!=null&&typeof v!=='object')b.setAttribute(
+   'data-pref-'+n.replace(/[A-Z]/g,c=>'-'+c.toLowerCase()),v);
+ const t=s.theme;
+ r.dataset.theme=t==='contrast'?'dark':['dark','oled'].includes(t)?t
+  :t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches
+   ?'dark':'light';
+ r.toggleAttribute('data-high-contrast',t==='contrast');
+ r.dataset.accent=s.accentColor||'amber';
+ r.dataset.fontFamily=s.fontFamily||'default';
+ P('--font-scale',(+s.fontSize||14)/15);
+ b.setAttribute('data-density',s.density||'comfortable');
+ const sc=Math.min(1.5,Math.max(.9,+s.uiScale||1));
+ P('--ui-scale',sc);r.style.setProperty('--ui-scale',sc);
+ r.style.fontSize=Math.round(16*sc)+'px';
+ if(+s.chatColumnWidth>0){const px=C(s.chatColumnWidth,560,1600);
+  P('--chat-column-width',px);P('--chat-max-w',px);}
+ if(+s.sidebarWidth)P('--sidebar-w',C(s.sidebarWidth,220,420));
+ if(+s.panelWidth)P('--panel-share',Math.min(70,Math.max(30,Math.round(s.panelWidth)))+'%');
+ /* P51B21-C: rest of the saved look first (was flashing defaults). */
+ P('--chat-bg-opacity',s.chatBackgroundOpacity??.35);P('--chat-bg-blur',(s.chatBackgroundBlur||0)+'px');P('--tab-bar-opacity',s.tabBarOpacity??1);
+ if(+s.inspectorWidth)P('--inspector-width',C(s.inspectorWidth,240,560));
+ if(s.reduceMotion)b.toggleAttribute('data-reduce-motion',true);
+ const im=s.chatBackgroundImage||'';
+ if(s.chatBackground==='image'&&/^(https?:|data:image\/|\/)/.test(im))P('--chat-bg-image','url("'+im.replace(/"/g,'')+'")');
+ /* P51B22-C: last of the saved look first — browser chrome colour,
+    code theme, custom fonts/tokens/CSS, banner, scene artwork
+    (resolved variant cached by appearance.js; id must match). */
+ const eff=r.dataset.theme;
+ document.querySelector('meta[name="theme-color"]')?.setAttribute(
+  'content',eff==='light'?'#F3EDE0':eff==='oled'?'#000000':'#1C1A17');
+ const ct=!s.codeTheme||s.codeTheme==='auto'||t==='contrast'
+  ?(eff==='light'?'github':'github-dark'):s.codeTheme;
+ if(/^[a-z-]+$/.test(ct)){const h=document.getElementById('hljs-theme');
+  if(h)h.href='js/vendor/highlight/'+ct+'.min.css';
+  b.dataset.codeTheme=ct;}
+ for(const[key,varn,fb]of[['customFontFamily','--font-body',
+   'ui-sans-serif, system-ui, sans-serif'],['displayFontFamily',
+   '--font-display','ui-sans-serif, system-ui, sans-serif'],
+  ['monoFontFamily','--font-mono','ui-monospace, monospace']]){
+  const f=String(s[key]||'').replace(/[^a-zA-Z0-9 \-]/g,'')
+   .trim().slice(0,80);
+  if(f)P(varn,"'"+f+"', "+fb);}
+ try{for(const[n,v]of Object.entries(
+   JSON.parse(s.customThemeTokens||'{}')))
+  if(/^--[a-z0-9-]+$/.test(n)&&typeof v==='string'&&v.length<200
+   &&!/[;{}<>]|url\(|expression/i.test(v))
+   r.style.setProperty(n,v);}catch(e){}
+ if(s.customCssEnabled&&s.customCss){
+  const css=String(s.customCss).slice(0,8000).split(/(?<=})/)
+   .filter(c=>c.trim()&&!c.includes('<')
+    &&!/@import|url\s*\(|expression\s*\(|javascript:|vbscript:|behavior\s*:|-moz-binding|@font-face|@charset/i.test(c))
+   .join('').trim();
+  if(css){const st=document.createElement('style');
+   st.id='sangam-custom-css';st.textContent=css;
+   document.head.appendChild(st);}}
+ const bt=String(s.announcementBanner||'').trim();
+ if(bt&&sessionStorage.getItem('sangam:banner-dismissed')!==bt){
+  const bn=document.createElement('div');
+  bn.id='announcementBanner';bn.className='announcement-banner';
+  bn.setAttribute('role','status');
+  bn.dataset.type=s.announcementBannerType||'info';
+  bn.textContent=bt;b.prepend(bn);}
+ /* RAC-F: colour-vision palette at first paint (lazy module was
+    too late: default red/green flashed). Only a cache naming the
+    saved mode, shaped like our palette, no markup, is trusted. */
+ const cv=s.colourVision;
+ if(['deuteranopia','protanopia','tritanopia'].includes(cv)){
+  r.dataset.colourVision=cv;
+  try{const c=JSON.parse(localStorage.getItem('sangam:colour-vision')||'null');
+   if(c&&c[0]===cv&&typeof c[1]==='string'&&c[1].length<6000
+    &&c[1].startsWith(':root[data-colour-vision="'+cv+'"]')
+    &&!c[1].includes('<')){
+    const st=document.createElement('style');
+    st.id='sangam-colour-vision';st.textContent=c[1];
+    document.head.appendChild(st);}}catch(e){}}
+ try{const bg=JSON.parse(localStorage.getItem('sangam:bg-art')||'null');
+  if(bg&&bg[0]===s.chatBackground){
+   P('--chat-bg-image','url("'+String(bg[1]).replace(/"/g,'')+'")');
+   P('--chat-bg-position',bg[2]);}}catch(e){}
+}}catch(e){}
+</script>
+<noscript><div style="padding:2rem;font-family:sans-serif;line-height:1.5"><h1>Sangam needs JavaScript</h1><p>Turn JavaScript on in this browser, then reload this page. Nothing was changed.</p></div></noscript>
+<a href="#messages" class="skip-link" inert data-i18n="skip_to_conversation">Skip to conversation</a>
 
-<!-- ============ FILE:// PROTOCOL DETECTION ============ -->
 <script>
 if (location.protocol === 'file:') {
   document.write([
     '<div style="display:flex;align-items:center;justify-content:center;height:100vh;background:#0e0e10;color:#eee;font-family:sans-serif;text-align:center;padding:2rem">',
     '  <div style="max-width:480px">',
-    '    <h1 style="font-size:1.5rem;margin-bottom:0.5rem">Cannot open directly &#128683;</h1>',
+    '    <h1 style="font-size:1.5rem;margin-bottom:0.5rem">Sangam needs to be started first</h1>',
     '    <p style="color:#999;margin-bottom:1rem;line-height:1.5">',
-    '      This app uses JavaScript modules that cannot be loaded from your local file system.',
-    '      You must serve it via HTTP.</p>',
+    '      Opening this file directly does not work, because Sangam runs as a small program on your computer.',
+    '      Start it with the command below, then open it in your browser.</p>',
     '    <div style="background:#1c1c1f;border-radius:8px;padding:1rem 1.25rem;text-align:left;margin-bottom:1rem">',
     '      <p style="font-weight:600;margin:0 0 0.5rem 0">Run this command from the project folder:</p>',
     '      <code style="display:block;background:#000;padding:0.75rem;border-radius:4px;font-size:0.9rem">python start.py</code>',
     '    </div>',
-    '    <p style="color:#777;font-size:0.85rem">',
+    '    <p style="color:#b8b8b8;font-size:0.85rem">',
     '      Then open <strong>http://127.0.0.1:5500</strong> in your browser.',
     '    </p>',
     '  </div>',
@@ -53,187 +148,243 @@ if (location.protocol === 'file:') {
 }
 </script>
 
-<!-- ============ MOBILE TOPBAR ============ -->
-<header class="mobile-topbar">
-  <button class="icon-btn" id="mobileSidebarToggle" aria-label="Open menu">
-    <i class="fa-solid fa-bars"></i>
+<header class="mobile-topbar" inert>
+  <button class="icon-btn" id="mobileSidebarToggle" title="Open menu" aria-label="Open menu" data-i18n-aria="open_menu" data-i18n-title="open_menu" aria-controls="sidebar" aria-expanded="false">
+    <i class="fa-solid fa-bars" aria-hidden="true"></i>
   </button>
   <div class="mobile-brand">
     <span class="logo-mark mobile-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" alt="" class="app-logo">
+      <img src="assets/logo.png" width="256" height="256" alt="" class="app-logo">
     </span>
-    <span>Sangam</span>
   </div>
-  <button class="icon-btn" id="mobileNewChat" title="New chat" aria-label="New chat">
-    <i class="fa-solid fa-pen-to-square"></i>
+  <button type="button" class="icon-btn" id="mobileNewChat" title="New chat" aria-label="New chat" data-i18n-aria="new_chat">
+    <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
+  </button>
+  <button type="button" class="icon-btn" data-theme-toggle title="Toggle theme (Ctrl+Shift+T)" aria-label="Change theme">
+    <i class="fa-solid fa-moon" aria-hidden="true"></i>
+  </button>
+  <button type="button" class="icon-btn" data-notifications-bell title="Notifications" aria-label="Notifications" data-i18n-aria="notifications" data-i18n-title="notifications" aria-expanded="false" aria-controls="notificationsPanel">
+    <i class="fa-solid fa-bell" aria-hidden="true"></i>
+    <span class="notif-badge" data-notifications-badge hidden>0</span>
   </button>
 </header>
 
-<div class="app-shell">
+<div id="offlineBanner" class="offline-banner" role="status" hidden data-i18n="offline_banner">You are offline — Sangam cannot reach its server right now.</div>
 
-  <!-- ============ SIDEBAR ============ -->
-  <aside class="sidebar" id="sidebar">
+<div class="app-shell" inert>
+  <button type="button" class="icon-btn sidebar-toggle" id="sidebarToggle" title="Close sidebar" aria-label="Close sidebar" aria-controls="sidebar" aria-expanded="true">
+    <i class="fa-solid fa-table-columns" aria-hidden="true"></i>
+  </button>
+
+    <aside class="sidebar" id="sidebar" aria-label="Chats and profile">
     <div class="sidebar-inner">
 
       <div class="sidebar-header">
         <div class="brand">
           <span class="logo-mark sidebar-logo-mark" aria-hidden="true">
-            <img src="assets/logo.png" alt="Sangam logo" class="app-logo">
+            <img src="assets/logo.png" width="256" height="256" alt="Sangam logo" class="app-logo">
           </span>
           <span class="brand-name">Sangam</span>
         </div>
-        <button class="icon-btn ghost" id="collapseSidebar" title="Collapse sidebar" aria-label="Collapse sidebar">
-          <i class="fa-solid fa-angles-left"></i>
+        <button type="button" class="icon-btn sidebar-drawer-close" id="sidebarDrawerClose" title="Close menu" aria-label="Close menu" data-i18n-aria="close_menu" data-i18n-title="close_menu">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
 
-      <button class="new-chat-btn" id="newChatBtn" title="Start a new chat (Ctrl K)">
-        <i class="fa-solid fa-plus"></i>
-        <span>New chat</span>
-        <kbd class="kbd-hint">Ctrl K</kbd>
+      <button type="button" class="new-chat-btn" id="newChatBtn" title="Start a new chat (Ctrl K)" aria-keyshortcuts="Control+K Meta+K">
+        <i class="fa-solid fa-plus" aria-hidden="true"></i>
+        <span data-i18n="new_chat">New chat</span>
       </button>
 
       <div class="sidebar-search">
-        <i class="fa-solid fa-magnifying-glass"></i>
-        <input type="text" id="searchChats" placeholder="Search chats…" autocomplete="off">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+        <input type="search" id="searchChats" enterkeyhint="search" placeholder="Search chats…" data-i18n-placeholder="search_chats" maxlength="200" autocomplete="off" aria-label="Search chats…" data-i18n-aria="search_chats">
+        <button type="button" id="searchChatsClear" class="search-clear sidebar-search-clear hidden" aria-label="Clear search" title="Clear search">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="chatHistoryFilters" class="sidebar-search-filter" aria-haspopup="dialog" aria-expanded="false" aria-label="Filters" data-i18n-aria="filters" title="Filter chat history">
+          <i class="fa-solid fa-filter" aria-hidden="true"></i>
+          <span class="sidebar-search-filter-count" hidden>0</span>
+        </button>
       </div>
 
-      <nav class="chat-history" id="chatHistory" aria-label="Chat history">
-        <!-- Populated by JS -->
-      </nav>
+      <nav class="chat-history" id="chatHistory" tabindex="0" aria-label="Chat history" data-i18n-aria="chat_history">
+              </nav>
+      <p id="chatHistoryStatus" class="sr-only" role="status"></p>
 
       <div class="sidebar-footer">
-        <button class="sidebar-footer-btn" id="settingsBtn" title="Open settings — providers, appearance, account">
-          <i class="fa-solid fa-sliders"></i>
-          <span>Settings</span>
-        </button>
-        <div class="profile-section" id="profileSection" role="button" tabindex="0" aria-label="Open profile menu" title="Open profile menu">
-          <div class="profile-avatar" id="profileAvatar">N</div>
-          <div class="profile-meta">
+        <button class="profile-section" id="profileSection" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="profilePopup">
+          <span class="profile-avatar" id="profileAvatar" aria-hidden="true">N</span>
+          <span class="profile-meta">
             <span class="profile-name" id="profileName">Local account</span>
-            <span class="profile-plan">Personal workspace</span>
-          </div>
-          <i class="fa-solid fa-ellipsis-vertical"></i>
-        </div>
+            <span class="profile-plan" data-i18n="personal_workspace">Personal workspace</span>
+          </span>
+          <i class="fa-solid fa-ellipsis" aria-hidden="true"></i>
+        </button>
       </div>
 
     </div>
+    <div id="sidebarResize" class="sidebar-resize" role="separator" tabindex="0" aria-label="Resize sidebar"
+      aria-controls="sidebar" aria-orientation="vertical" aria-valuemin="220" aria-valuemax="420" aria-valuenow="280"
+      title="Drag to resize the sidebar. Arrow keys work too; Enter or double-click resets."></div>
   </aside>
 
   <div class="sidebar-scrim" id="sidebarScrim"></div>
 
-  <!-- ============ PROFILE POPUP (positioned near sidebar profile) ============ -->
-  <div class="profile-popup" id="profilePopup">
+    <div class="profile-popup" id="profilePopup" role="dialog" aria-modal="true" aria-label="Account" data-i18n-aria="account">
     <div class="profile-popup-card">
       <div class="profile-popup-header">
-        <div class="profile-avatar" id="profilePopupAvatar">N</div>
+        <div class="profile-avatar" id="profilePopupAvatar" aria-hidden="true">N</div>
         <div>
           <strong class="profile-popup-name" id="profilePopupName">Local account</strong>
           <span class="profile-popup-email" id="profilePopupEmail">Personal workspace</span>
         </div>
       </div>
       <button class="profile-popup-item" id="accountSettingsBtn">
-        <i class="fa-solid fa-user"></i> Account Settings
+        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i> <span data-i18n="privacy_data">Privacy &amp; data</span>
       </button>
       <button class="profile-popup-item" id="preferencesBtn">
-        <i class="fa-solid fa-paint-brush"></i> Preferences
+        <i class="fa-solid fa-gear" aria-hidden="true"></i> <span data-i18n="settings">Settings</span>
+      </button>
+      <button class="profile-popup-item" id="usageBtn">
+        <i class="fa-solid fa-chart-simple" aria-hidden="true"></i> <span data-i18n="usage">Usage</span>
+      </button>
+      <button class="profile-popup-item" id="shortcutsBtn">
+        <i class="fa-solid fa-keyboard" aria-hidden="true"></i> <span data-i18n="keyboard_shortcuts">Keyboard shortcuts</span>
       </button>
       <div class="profile-popup-divider"></div>
       <button class="profile-popup-item logout-btn" id="logoutBtn">
-        <i class="fa-solid fa-arrow-right-from-bracket"></i> Logout
+        <i class="fa-solid fa-arrow-right-from-bracket" aria-hidden="true"></i> <span data-i18n="sign_out">Sign out</span>
       </button>
     </div>
   </div>
 
-  <!-- ============ MAIN ============ -->
-  <main class="main-panel">
-
-    <!-- Top bar -->
-    <header class="topbar">
-      <button class="icon-btn expand-btn hidden" id="expandSidebar" title="Expand sidebar" aria-label="Expand sidebar">
-        <i class="fa-solid fa-angles-right"></i>
-      </button>
-
-      <div class="model-selector" id="modelSelector">
-        <button class="model-selector-btn" id="modelSelectorBtn" aria-haspopup="listbox" aria-expanded="false">
-          <span class="provider-dot" style="--dot-color:#D97757"></span>
-          <span class="model-name">Loading models…</span>
-          <span class="model-provider">Checking providers</span>
-          <span class="status-dot offline" title="Not linked"></span>
-          <span class="reasoning-effort hidden" id="reasoningEffortIndicator" aria-label="Reasoning effort"></span>
-          <i class="fa-solid fa-chevron-down"></i>
+  <div class="notifications-panel" id="notificationsPanel" role="region" aria-label="Notifications" data-i18n-aria="notifications" hidden>
+    <div class="notifications-panel-card">
+      <div class="notifications-panel-header">
+        <strong data-i18n="notifications">Notifications</strong>
+        <button type="button" class="btn-secondary btn-sm" data-notifications-reconcile title="Re-check every notification against its source and clear ones that no longer apply" aria-label="Check again: notifications against their source">Check again</button>
+        <button type="button" class="icon-btn" data-notifications-close aria-label="Close notifications">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
-
-        <div class="model-dropdown" id="modelDropdown" role="listbox">
-          <div class="model-dropdown-search">
-            <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" id="modelSearch" placeholder="Search models or providers…">
-            <button class="search-clear hidden" id="modelSearchClear" aria-label="Clear search"><i class="fa-solid fa-xmark"></i></button>
-          </div>
-          <div class="model-provider-filters" id="modelProviderFilters" aria-label="Filter models by provider"></div>
-          <div class="model-list" id="modelList"><!-- Populated by JS --></div>
+      </div>
+      <p role="status" data-notifications-status>Loading…</p>
+      <ul data-notifications-list></ul>
+      <div data-undo-section hidden>
+        <p class="settings-hint" data-undo-heading><strong>Things you can undo</strong></p>
+        <p role="status" data-undo-status></p>
+        <ul data-undo-list></ul>
+      </div>
+      <div class="notifications-panel-footer">
+        <div class="notif-action">
+          <button type="button" class="btn-secondary btn-sm" data-notifications-briefings title="Scheduled briefings are delivered by automations — see each automation's Deliveries list in Work › Automations" aria-label="View briefing deliveries in Work, Automations">View briefing deliveries</button>
+          <p class="settings-hint">Scheduled briefings are delivered by automations — see each automation's Deliveries list in Work › Automations.</p>
+        </div>
+        <div class="notif-action">
+          <button type="button" class="btn-secondary btn-sm" data-notifications-push title="Send run alerts to your phone — Settings, Push notifications" aria-label="Set up push notifications in Settings">Push notifications</button>
+          <p class="settings-hint">Send run alerts to your phone — set up in Settings › Push notifications.</p>
         </div>
       </div>
+    </div>
+  </div>
 
-      <div class="topbar-right">
-        <span class="conn-pulse" id="connPulse" title="All linked providers reachable">
-          <span class="pulse-dot"></span> Checking providers
-        </span>
-        <button class="icon-btn" id="skillsBtn" title="Skills & tools" aria-label="Skills and tools"><i class="fa-solid fa-wand-magic-sparkles"></i></button>
-        <button class="icon-btn" id="themeToggle" title="Toggle theme" aria-label="Toggle theme">
-          <i class="fa-solid fa-moon"></i>
-        </button>
+    <main class="main-panel">
+
+        <div class="tab-strip" id="tabStrip" role="tablist" aria-label="Open tabs">
+      <div class="tab tab-pinned tab-active" id="mainTab" role="tab" aria-selected="true" data-tab-id="main">
+        <i class="fa-solid fa-message" aria-hidden="true"></i><span data-i18n="chat">Chat</span>
       </div>
-    </header>
+      <div class="tab-list" id="toolTabList"></div>
+      <button class="tab-add" id="tabAdd" type="button" title="Open a new tab" aria-label="Open a new tab" data-i18n-aria="open_new_tab" data-i18n-title="open_new_tab" aria-haspopup="dialog" aria-expanded="false">
+        <i class="fa-solid fa-plus" aria-hidden="true"></i>
+        <span class="tab-action-label" data-i18n="open_new_tab">Open a new tab</span>
+      </button>
+    </div>
+    <p id="tabOrderStatus" class="sr-only" role="status"></p>
 
-    <!-- Chat scroll region -->
-    <div class="chat-scroll" id="chatScroll">
+    <div class="approval-strip" id="approvalStrip" role="region"
+         aria-label="Approvals waiting for you" hidden>
+      <div class="approval-strip-list" data-approval-strip-list></div>
+    </div>
+
+    <div class="approval-strip telling-strip" id="tellingStrip" role="region"
+         aria-label="What Sangam wants to tell you" aria-live="polite" hidden>
+      <div class="approval-strip-list" data-telling-strip-list></div>
+    </div>
+
+    <div class="workspace-content">
+    <div class="workspace-views" id="workspaceViews">
+        <div class="chat-view" id="chatView" role="tabpanel" aria-labelledby="mainTab" tabindex="-1">
+    <div class="chat-compare-bar" id="chatCompareBar" hidden>
+      <div class="chat-tools-wrap">
+        <button type="button" class="chat-tool-btn chat-tools-btn" id="chatToolsBtn" aria-haspopup="true" aria-expanded="false" title="Find, instructions, branches and compare for this chat">Chat tools <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+        <div class="chat-tools-menu" hidden role="group" aria-label="Chat tools">
+          <button type="button" class="chat-tool-btn" id="chatFindBtn" aria-haspopup="dialog" data-i18n="find_in_chat">Find in chat</button>
+          <button type="button" class="chat-tool-btn" id="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory" data-i18n="chat_instructions">Chat instructions</button>
+          <button type="button" class="chat-tool-btn" id="chatBranchesBtn" aria-haspopup="dialog" title="Conversation branches — forks of this chat and where they came from"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branches</button>
+          <button type="button" class="chat-tool-btn" id="chatCompareBtn">
+            <i class="fa-solid fa-code-compare" aria-hidden="true"></i> Compare conversations
+          </button>
+        </div>
+      </div>
+    </div>
+
+        <div class="chat-scroll" id="chatScroll" tabindex="0" role="region" aria-label="Conversation">
       <div class="chat-column" id="chatColumn">
 
         <!-- Welcome screen (shown when no messages) -->
         <div class="welcome-screen" id="welcomeScreen">
           <div class="welcome-mark">
             <span class="logo-mark welcome-logo-mark" aria-hidden="true">
-              <img src="assets/logo.png" alt="" class="app-logo">
+              <img src="assets/logo.png" width="256" height="256" alt="" class="app-logo">
             </span>
           </div>
-          <h1>Where should we start?</h1>
-          <p class="welcome-sub">One box, every model. Switch providers mid-conversation without losing context.</p>
+          <h1 data-i18n="welcome_title">Where should we start?</h1>
+          <p class="welcome-sub" data-i18n="welcome_sub">Switch models anytime without losing the conversation.</p>
 
           <div class="onboarding-hint hidden" id="onboardingHint">
             <div class="onboarding-card">
-              <i class="fa-solid fa-key"></i>
               <div>
-                <strong>Link a provider to get started</strong>
-                <p>Add an API key in Settings or start Ollama with a downloaded model to begin chatting.</p>
-                <button class="btn-secondary" id="onboardingOpenSettings"><i class="fa-solid fa-sliders"></i> Open Settings</button>
+                <strong data-i18n="link_provider">Connect a model to chat</strong>
+                <p data-i18n="link_provider_hint">Add an API key or connect Ollama. Notes, documents and automations work without a model.</p>
+                <button class="btn-secondary" id="onboardingOpenSettings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> <span data-i18n="open_settings">Open Settings</span></button>
               </div>
             </div>
           </div>
 
-          <div class="suggestion-grid">
-            <button class="suggestion-card" data-prompt="Compare the tradeoffs between OpenAI, Anthropic and open-weight models for a document-heavy RAG pipeline.">
-              <i class="fa-solid fa-scale-balanced"></i>
-              <span>Compare providers for a RAG pipeline</span>
-            </button>
-            <button class="suggestion-card" data-prompt="Write a FastAPI streaming endpoint that proxies chat completions using LiteLLM.">
-              <i class="fa-solid fa-code"></i>
-              <span>Draft a FastAPI streaming endpoint</span>
-            </button>
-            <button class="suggestion-card" data-prompt="Summarize the attached document and pull out any action items.">
-              <i class="fa-solid fa-file-lines"></i>
-              <span>Summarize an uploaded document</span>
-            </button>
-            <button class="suggestion-card" data-prompt="Explain how token limits and temperature interact when tuning a model for structured output.">
-              <i class="fa-solid fa-sliders"></i>
-              <span>Explain temperature vs. token limit</span>
-            </button>
+          <div class="suggestion-grid welcome-tools" role="group" aria-label="Tools and prompts">
+            <button type="button" class="suggestion-card" data-welcome-tool="create.documents"><i class="fa-solid fa-file-lines" aria-hidden="true"></i> Documents</button>
+            <button type="button" class="suggestion-card" data-welcome-tool="create.image"><i class="fa-solid fa-image" aria-hidden="true"></i> Images</button>
+            <button type="button" class="suggestion-card" data-welcome-tool="work.code"><i class="fa-solid fa-code" aria-hidden="true"></i> Code</button>
+            <button type="button" class="suggestion-card" data-welcome-tool="create.design"><i class="fa-solid fa-palette" aria-hidden="true"></i> Design</button>
+            <button type="button" class="suggestion-card" data-welcome-tool="work.automations"><i class="fa-solid fa-clock" aria-hidden="true"></i> Automations</button>
+            <button type="button" class="suggestion-card" id="promptToggle" aria-expanded="false" aria-controls="welcomePrompts"><i class="fa-solid fa-lightbulb" aria-hidden="true"></i> Prompts</button>
           </div>
-          <p class="welcome-keyhints"><kbd>Ctrl+K</kbd> New chat · <kbd>Ctrl+Shift+C</kbd> Copy response · <kbd>Ctrl+Shift+R</kbd> Regenerate · <kbd>Ctrl+Shift+W</kbd> Toggle web search · <kbd>Ctrl+Enter</kbd> Send</p>
+          <div class="welcome-prompts" id="welcomePrompts" hidden>
+            <div class="suggestion-grid">
+              <button class="suggestion-card" data-prompt="Help me choose the right AI model for what I want to do. Ask me what I need it for first.">
+                <i class="fa-solid fa-scale-balanced" aria-hidden="true"></i>
+                <span data-i18n="suggestion_model">Choose a model</span>
+              </button>
+              <button class="suggestion-card" data-prompt="Help me write some code. Ask me what I am building and which language I use.">
+                <i class="fa-solid fa-code" aria-hidden="true"></i>
+                <span data-i18n="suggestion_code">Write code</span>
+              </button>
+              <button class="suggestion-card" data-needs-file="true" data-prompt="Summarize the attached document and pull out any action items.">
+                <i class="fa-solid fa-file-lines" aria-hidden="true"></i>
+                <span data-i18n="suggestion_summarize">Summarize a file</span>
+              </button>
+              <button class="suggestion-card" data-prompt="Explain a tricky topic simply, with an everyday example. Ask me which topic.">
+                <i class="fa-solid fa-lightbulb" aria-hidden="true"></i>
+                <span data-i18n="suggestion_explain">Explain a topic</span>
+              </button>
+            </div>
+            <p class="welcome-keyhints"><span class="keyhint" data-shortcut-hint="new-chat"><kbd>Ctrl+K</kbd> New chat</span><span class="keyhint" data-shortcut-hint="open-palette"><kbd>Ctrl+P</kbd> Commands</span><span class="keyhint" data-shortcut-hint="toggle-web-search"><kbd>Alt+W</kbd> Web search</span></p>
+          </div>
         </div>
 
-        <!-- Messages render here -->
-        <div class="messages" id="messages" aria-live="polite" aria-relevant="additions"></div>
+      <div class="messages" id="messages" tabindex="-1" role="log" aria-label="Conversation" aria-live="polite" aria-relevant="additions"></div>
+        <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
 
         <!-- Loading skeleton (chat switch) -->
         <div class="skeleton-wrap hidden" id="skeletonWrap">
@@ -249,19 +400,21 @@ if (location.protocol === 'file:') {
 
         <!-- Error state (a single generation failing) -->
         <div class="error-state hidden" id="errorState" role="alert">
-          <i class="fa-solid fa-triangle-exclamation"></i>
+          <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
           <div>
-            <strong>The connection to this provider dropped.</strong>
-            <p>Your message wasn't sent. Check the provider's status or try again.</p>
-            <span class="error-detail"></span>
+            <strong>The connection dropped.</strong>
+            <p>Your message wasn't sent. Check the connection or try again.</p>
+            <span class="error-detail" id="errorDetailContent"></span>
             <button class="btn-secondary error-detail-toggle" id="errorDetailToggle" aria-expanded="false" aria-controls="errorDetailContent">
-              <i class="fa-solid fa-chevron-down"></i> Show details
+              <i class="fa-solid fa-chevron-down" aria-hidden="true"></i> Show details
             </button>
           </div>
           <div class="error-btns">
-            <button class="btn-secondary" id="retryBtn"><i class="fa-solid fa-rotate"></i> Retry</button>
+            <button class="btn-secondary" id="retryBtn"><i class="fa-solid fa-rotate" aria-hidden="true"></i> <span data-i18n="retry">Retry</span></button>
           </div>
         </div>
+
+        <button type="button" class="chat-failed-turn" id="chatFailedTurnBtn" aria-controls="inspectorPanel" hidden><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Why did the last reply fail?</button>
 
         <!-- Backend-down state (the whole app can't reach the server) -->
         <div class="error-state backend-down hidden" id="backendDownState" role="alert">
@@ -270,459 +423,486 @@ if (location.protocol === 'file:') {
       </div>
     </div>
 
-    <!-- Scroll to bottom -->
-    <button class="scroll-bottom-btn hidden" id="scrollBottomBtn" aria-label="Scroll to latest">
-      <i class="fa-solid fa-arrow-down"></i>
+        <button class="scroll-bottom-btn hidden" id="scrollBottomBtn" aria-label="Scroll to latest" data-i18n-aria="scroll_latest">
+      <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
     </button>
 
-    <!-- Composer -->
-    <div class="composer-wrap">
+        <div class="composer-wrap">
       <div class="composer" id="composer">
 
         <div class="file-chips" id="fileChips"><!-- Populated by JS --></div>
+        <div class="nb-source-picker" id="notebookSourcePicker" hidden></div>
+        <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden data-i18n="temporary_banner">Temporary chat — nothing in this conversation is saved.</p>
+        <div class="chat-queue" data-chat-field="chatQueue" hidden></div>
+        <div class="chat-background-bar" data-chat-field="chatBackgroundBar" hidden></div>
 
         <div class="composer-row">
-          <button class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files">
-            <i class="fa-solid fa-paperclip"></i>
-          </button>
-          <input type="file" id="fileInput" multiple hidden
-            accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r">
-
           <textarea
-            id="messageInput"
+            id="messageInput" name="message" autocomplete="off"
             class="composer-textarea"
-            aria-label="Message Sangam"
-            placeholder="Message Sangam… (Shift+Enter for a new line)"
+            aria-label="Message Sangam" data-i18n-aria="message_sangam"
+            placeholder="Message Sangam…"
+            enterkeyhint="send" autocapitalize="sentences" spellcheck="true"
             rows="1"
           ></textarea>
 
-          <button class="send-btn" id="sendBtn" title="Send message" aria-label="Send message">
-            <i class="fa-solid fa-arrow-up" id="sendBtnIcon"></i>
-          </button>
-          <button class="send-btn" id="stopBtn" title="Stop generating" aria-label="Stop generating" style="display:none"><i class="fa-solid fa-stop"></i></button>
         </div>
 
+        <p class="composer-offline-line" id="offlineBoundaryLine" role="status" hidden></p>
+
+        <div class="voice-caption" id="voiceCaption" hidden>
+          <span class="voice-caption-text" data-voice-caption-text role="status" aria-live="polite">Voice on.</span>
+          <span class="voice-caption-actions">
+            <button type="button" class="btn-secondary btn-sm" data-voice-listen title="Speak your next message">Speak</button>
+            <button type="button" class="btn-secondary btn-sm" data-voice-interrupt title="Stop Sangam talking and listen to you instead" hidden>Interrupt</button>
+            <button type="button" class="btn-secondary btn-sm" data-voice-stop title="End the voice conversation">Stop voice</button>
+          </span>
+        </div>
+
+        <p class="dict-caption" id="dictCaption" role="status" aria-live="polite" hidden></p>
+
         <div class="composer-controls">
-          <button class="pill-control" id="tempControl">
-            <i class="fa-solid fa-temperature-half"></i>
-            <span>Temp <b id="tempValue">0.7</b></span>
-          </button>
-          <div class="temp-popover hidden" id="tempPopover">
-            <label for="tempSlider">Temperature <span id="tempPopoverValue">0.7</span></label>
-            <input type="range" id="tempSlider" min="0" max="2" step="0.1" value="0.7">
-            <div class="temp-scale"><span>Precise</span><span>Balanced</span><span>Creative</span></div>
-          </div>
-
-          <div class="composer-select" id="tokenSelect">
-            <i class="fa-solid fa-hashtag"></i>
-            <button class="select-btn" id="tokenBtn" aria-label="Max output tokens">
-              <span id="tokenLabel">1,024</span>
-              <i class="fa-solid fa-chevron-down"></i>
+          <div class="model-selector" id="modelSelector">
+            <button type="button" class="model-selector-btn" id="modelSelectorBtn" aria-expanded="false" aria-controls="modelDropdown" title="Model — the AI that answers your next message. Click to switch models or providers.">
+              <span class="provider-dot" style="--dot-color:#D97757"></span>
+              <span class="model-name">Loading models…</span>
+              <span class="model-provider">Checking providers</span>
+              <span class="status-dot" role="img" hidden></span>
+              <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
-            <div class="select-dropdown hidden" id="tokenDropdown">
-              <button type="button" data-value="512">512</button>
-              <button type="button" data-value="1024" class="selected">1,024</button>
-              <button type="button" data-value="2048">2,048</button>
-              <button type="button" data-value="4096">4,096</button>
-              <button type="button" data-value="8192">8,192</button>
-            </div>
-          </div>
 
-          <!-- Agentic Reasoning Panel -->
-          <div class="agentic-reasoning-panel hidden" id="agenticReasoningPanel">
-            <div class="panel-header">
-              <i class="fa-solid fa-brain"></i>
-              <span>Agentic Reasoning</span>
-            </div>
-            <div class="panel-content">
-              <p class="panel-description">
-                When enabled, your message will be processed with reasoning and tool use
-                before being sent to the AI model. This allows for web search, file operations,
-                and code execution to enhance your request.
-              </p>
-              <div class="panel-settings">
-                <div class="setting-row">
-                  <label class="setting-label">Max Iterations:</label>
-                  <select id="agenticReasoningIterations">
-                    <option value="1">1</option>
-                    <option value="2" selected>2</option>
-                    <option value="3">3</option>
-                    <option value="5">5</option>
-                  </select>
-                </div>
-                <div class="setting-row">
-                  <label class="setting-label">Tools:</label>
-                  <div class="tool-checkboxes">
-                    <label><input type="checkbox" checked> Web Search</label>
-                    <label><input type="checkbox" checked> File Operations</label>
-                    <label><input type="checkbox"> Code Execution</label>
-                  </div>
-                </div>
+            <div class="model-dropdown" id="modelDropdown" role="group" aria-label="Choose a model">
+              <div class="model-dropdown-search">
+                <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                <input type="search" id="modelSearch" enterkeyhint="search" placeholder="Search models or providers…" data-i18n-placeholder="search_models" aria-label="Search models or providers" data-i18n-aria="search_models">
+                <button class="search-clear hidden" id="modelSearchClear" aria-label="Clear search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
               </div>
+              <div class="model-connection-status" id="connPulse" role="status">Checking providers…</div>
+              <div class="model-provider-filters" id="modelProviderFilters" aria-label="Filter models by provider"></div>
+              <div class="model-list" id="modelList"><!-- Populated by JS --></div>
+              <div class="model-dropdown-footer"><span>Missing a provider? Cloud needs a key; Ollama needs no key.</span><button type="button" class="btn-secondary btn-sm" id="modelConnectProvider">Connect a provider</button></div>
             </div>
           </div>
 
-          <div class="composer-select" id="reasoningSelect" title="Reasoning effort (supported by OpenAI o-series and other reasoning models)">
-            <i class="fa-solid fa-brain"></i>
-            <button class="select-btn" id="reasoningBtn" aria-label="Reasoning effort">
-              <span id="reasoningLabel">Medium</span>
-              <i class="fa-solid fa-chevron-down"></i>
+          <button type="button" class="icon-btn composer-attach" id="attachBtn" title="Attach files" aria-label="Attach files" data-i18n-aria="attach_files" data-i18n-title="attach_files">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="icon-btn" id="sourcesBtn" aria-controls="notebookSourcePicker" title="Knowledge sources — choose which notebook and watched-folder sources this question may use" aria-label="Knowledge sources" data-i18n-aria="knowledge_sources" aria-expanded="false">
+            <i class="fa-solid fa-book-open" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="icon-btn hidden" id="imageBtn" title="Generate image" aria-label="Generate image" data-i18n-aria="generate_image" data-i18n-title="generate_image">
+            <i class="fa-solid fa-image" aria-hidden="true"></i>
+          </button>
+          <input type="file" id="fileInput" multiple hidden
+            accept=".pdf,.docx,.txt,.csv,.xlsx,.pptx,.odt,.ods,.odp,.json,.html,.xml,.py,.java,.js,.c,.cpp,.cs,.go,.rs,.php,.sql,.r">
+
+          <div class="composer-meta">
+            <span class="composer-provider" id="chatProviderNotice" hidden></span>
+            <span class="composer-usage" title="Requests counted by Sangam in the last hour, against each provider's hourly cap"><span class="approval-strip-pill" data-plan-pill hidden></span></span>
+            <button type="button" class="token-counter" id="tokenCounter" aria-haspopup="dialog" hidden>~0 tokens</button>
+          </div>
+          <button type="button" class="pill-control composer-more-btn" id="composerMoreBtn" aria-label="More message options" aria-expanded="false" aria-controls="composerMore" title="More message options — sources, background, temporary chat, activity and cost estimate">
+            <span class="pill-label">More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="icon-btn" id="micBtn" title="Dictate — speak Hindi, Hinglish or English; words land editable, never auto-sent" aria-label="Dictate message" aria-pressed="false" data-i18n-aria="dictate">
+            <i class="fa-solid fa-microphone" aria-hidden="true"></i>
+          </button>
+          <span class="dict-timer hidden" id="dictTimer" role="timer" aria-label="Recording time">0s</span>
+          <button type="button" class="icon-btn hidden dict-cancel" id="dictCancelBtn" title="Cancel dictation (discard)" aria-label="Cancel dictation">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="send-btn" id="sendBtn" aria-label="Send message" data-i18n-aria="send">
+            <i class="fa-solid fa-arrow-up" id="sendBtnIcon" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="send-btn hidden" id="stopBtn" title="Stop generating" aria-label="Stop generating" data-i18n-aria="stop" data-i18n-title="stop"><i class="fa-solid fa-stop" aria-hidden="true"></i></button>
+          <div class="composer-more" id="composerMore" hidden>
+          <p class="composer-more-group">Next reply</p>
+          <div class="composer-popover-wrap">
+            <button type="button" class="pill-control" id="modeBtn" title="Mode — how the next reply is made: plain chat, reasoning, tools, research, or open another workspace" aria-expanded="false" aria-controls="modePopover">
+              <i class="fa-solid fa-comment" aria-hidden="true"></i><span data-i18n="chat">Chat</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
             </button>
-            <div class="select-dropdown hidden" id="reasoningDropdown">
-              <button type="button" data-value="none">Auto</button>
-              <button type="button" data-value="low">Low</button>
-              <button type="button" data-value="medium" class="selected">Medium</button>
-              <button type="button" data-value="high">High</button>
-              <button type="button" data-value="extra_high">Extra High</button>
-            </div>
+            <div class="composer-popover hidden" id="modePopover" role="group" aria-label="Composer mode"></div>
+          </div>
+          <div class="composer-popover-wrap">
+            <button type="button" class="pill-control" id="toolsBtn" title="Tools for the next reply. Web search is one-shot: it applies to the next reply only, then turns off." aria-controls="toolsPopover" aria-expanded="false">
+              <i class="fa-solid fa-wrench" aria-hidden="true"></i><span data-i18n="tools">Tools</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+            </button>
+            <div class="composer-popover hidden" id="toolsPopover" role="group" aria-label="Tools for this message"></div>
+          </div>
+          <div class="composer-popover-wrap">
+            <button type="button" class="pill-control" id="tuneBtn" title="Tune generation — reply length, creativity and style for the next reply" aria-controls="tunePopover" aria-expanded="false">
+              <i class="fa-solid fa-sliders" aria-hidden="true"></i><span data-tune-summary>Tune</span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+            </button>
+            <div class="composer-popover hidden" id="tunePopover" role="group" aria-label="Generation tuning"></div>
+          </div>
+          <p class="composer-more-group">This chat</p>
+          <button type="button" class="pill-control toggle-pill" id="voiceSessionBtn" aria-pressed="false" title="Voice conversation — speak to Sangam and hear replies read aloud, with the same tools as typed chat. No wake word: the microphone is only on while you speak.">
+            <i class="fa-solid fa-microphone" aria-hidden="true"></i><span data-voice-session-label>Voice conversation</span>
+          </button>
+          <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
+            <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
+          </label>
+          <button type="button" class="pill-control" data-chat-field="chatBackgroundBtn" title="Background — send this message as a detached reply that keeps running if you close the tab; you are notified when it lands"><i class="fa-solid fa-moon" aria-hidden="true"></i><span data-i18n="background">Background</span></button>
+          <button type="button" class="pill-control toggle-pill" data-chat-field="chatTemporaryBtn" aria-pressed="false" title="Temporary chat — start a conversation that is never saved">
+            <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
+          </button>
+          <div class="composer-popover-wrap">
+            <button type="button" class="pill-control" id="runsBtn" title="Activity — see what is running and what finished" aria-label="Open Activity">
+              <i class="fa-solid fa-list-check" aria-hidden="true"></i><span data-i18n="activity">Activity</span>
+            </button>
           </div>
 
-          <button class="pill-control toggle-pill" id="webSearchToggle" title="Enable web search for this message" aria-pressed="false">
-            <i class="fa-solid fa-globe"></i>
-            <span>Web</span>
-          </button>
-
-          <button class="pill-control toggle-pill" id="agenticReasoningToggle" title="Enable agentic reasoning for this message" aria-pressed="false">
-            <i class="fa-solid fa-brain"></i>
-            <span>Reason</span>
-          </button>
-
-          <span class="composer-hint" id="composerHint"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> to send</span>
-          <span class="token-counter" id="tokenCounter" title="Estimated token count"></span>
+          <label class="settings-hint" data-chat-field="chatReplyMediaControl" hidden> Next reply format
+            <select class="provider-key-input" data-chat-field="chatReplyMedia" disabled>
+              <option value="">Text</option>
+              <option value="image">Image</option>
+              <option value="audio">Audio</option>
+            </select>
+          </label>
+          <button type="button" class="pill-control chat-project-source" id="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
+          </div>
+          <span class="settings-hint mode-status" id="modeStatus" role="status" hidden></span>
         </div>
       </div>
     </div>
+    </div><!-- /chat-view -->
+
+    <template id="chatWorkspaceTemplate">
+      <div class="chat-view chat-workspace">
+        <div class="chat-compare-bar" data-chat-field="chatCompareBar" hidden>
+          <div class="chat-tools-wrap">
+            <button type="button" class="chat-tool-btn chat-tools-btn" data-chat-field="chatToolsBtn" aria-haspopup="true" aria-expanded="false" title="Find, instructions, branches and compare for this chat">Chat tools <i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+            <div class="chat-tools-menu" hidden role="group" aria-label="Chat tools">
+              <button type="button" class="chat-tool-btn" data-chat-field="chatFindBtn" aria-haspopup="dialog">Find in chat</button>
+              <button type="button" class="chat-tool-btn" data-chat-field="chatInstructionsBtn" aria-haspopup="dialog" title="Chat instructions and saved memory">Chat instructions</button>
+              <button type="button" class="chat-tool-btn" data-chat-field="chatBranchesBtn" aria-haspopup="dialog" title="Conversation branches"><i class="fa-solid fa-code-branch" aria-hidden="true"></i> Branches</button>
+              <button type="button" class="chat-tool-btn" data-chat-field="chatCompareBtn">
+                <i class="fa-solid fa-code-compare" aria-hidden="true"></i> Compare conversations
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="chat-scroll" data-chat-field="chatScroll">
+          <div class="chat-column" data-chat-field="chatColumn">
+            <div class="welcome-screen" data-chat-field="welcomeScreen">
+              <h1 data-i18n="welcome_title">Where should we start?</h1>
+              <p class="welcome-sub" data-i18n="welcome_sub">Switch models anytime without losing the conversation.</p>
+            </div>
+            <div class="messages" data-chat-field="messages" aria-live="polite" aria-relevant="additions"></div>
+            <div class="chat-followups" data-chat-field="chatFollowups" hidden></div>
+            <p class="settings-hint hidden" data-chat-field="skeletonWrap" role="status">Loading conversation…</p>
+            <div class="error-state hidden" data-chat-field="errorState" role="alert">
+              <div><strong>Could not load the reply</strong><p></p><span class="error-detail"></span></div>
+              <div class="error-btns"><button type="button" class="btn-secondary" data-chat-field="retryBtn">Retry</button></div>
+            </div>
+            <button type="button" class="chat-failed-turn" data-chat-field="chatFailedTurnBtn" aria-controls="inspectorPanel" hidden><i class="fa-solid fa-circle-question" aria-hidden="true"></i> Why did the last reply fail?</button>
+          </div>
+        </div>
+        <button type="button" class="scroll-bottom-btn hidden" data-chat-field="scrollBottomBtn" aria-label="Scroll to latest" data-i18n-aria="scroll_latest">
+          <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
+        </button>
+        <div class="composer-wrap">
+          <div class="composer" data-chat-field="composer">
+            <div class="file-chips" data-chat-field="fileChips"></div>
+            <p class="chat-temporary-banner" data-chat-field="chatTemporaryBanner" role="status" hidden data-i18n="temporary_banner">Temporary chat — nothing in this conversation is saved.</p>
+            <div class="chat-queue" data-chat-field="chatQueue" hidden></div>
+            <div class="chat-background-bar" data-chat-field="chatBackgroundBar" hidden></div>
+            <div class="composer-row">
+              <button type="button" class="icon-btn composer-attach" data-chat-field="attachBtn" aria-label="Attach files" data-i18n-aria="attach_files">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+              </button>
+              <input type="file" data-chat-field="fileInput" multiple hidden>
+              <textarea class="composer-textarea" data-chat-field="messageInput" name="message" autocomplete="off" rows="1"
+                        aria-label="Message Sangam" data-i18n-aria="message_sangam" placeholder="Message Sangam…"
+                                    enterkeyhint="send" autocapitalize="sentences" spellcheck="true"></textarea>
+              <button type="button" class="icon-btn" data-chat-field="micBtn" aria-label="Dictate message" aria-pressed="false" data-i18n-aria="dictate"><i class="fa-solid fa-microphone" aria-hidden="true"></i></button>
+              <button type="button" class="send-btn" data-chat-field="sendBtn" aria-label="Send message" data-i18n-aria="send">
+                <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
+              </button>
+              <button type="button" class="send-btn chat-stop-btn hidden" data-chat-field="stopBtn"
+                      aria-label="Stop generating" data-i18n-aria="stop">
+                <i class="fa-solid fa-stop" aria-hidden="true"></i>
+              </button>
+            </div>
+            <div class="composer-controls">
+              <div class="chat-workspace-model">
+                <button type="button" class="btn-secondary" data-chat-field="chatWorkspaceModel"
+                        aria-haspopup="dialog" disabled>Choose a model</button>
+              </div>
+              <button type="button" class="pill-control composer-more-btn" data-chat-field="composerMoreBtn" aria-label="More message options" aria-expanded="false" title="More message options — web search, sources, tools, background, temporary chat and cost estimate">
+                <span class="pill-label">More</span><span class="composer-more-dot" aria-hidden="true" hidden></span><i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
+              </button>
+              <div class="composer-more" data-chat-field="composerMore" hidden>
+              <label class="settings-hint">Mode
+                <select class="provider-key-input" data-chat-field="chatWorkspaceMode" aria-label="Task mode">
+                  <option value="chat">Chat</option>
+                  <option value="fast">Fast</option>
+                  <option value="think">Think</option>
+                  <option value="heavy">Heavy</option>
+                  <option value="analyze">Analyze</option>
+                  <option value="research">Research</option>
+                </select>
+              </label>
+              <div data-chat-field="chatWorkspaceTune"></div>
+              <label class="settings-hint">
+                <input type="checkbox" data-chat-field="chatWorkspaceWebSearch"> Search web for next reply
+              </label>
+              <label class="settings-hint query-mode-toggle" title="Answer only from your documents and sources, with citations. Off = normal conversation.">
+                <input type="checkbox" data-chat-field="chatAnswerQuery"> <span data-i18n="my_sources_only">My sources only</span>
+              </label>
+              <label class="settings-hint" hidden data-chat-field="chatWorkspaceToolControl">
+                <input type="checkbox" data-chat-field="chatWorkspaceDisableTools"> Skip model tools for next reply
+              </label>
+              <div data-chat-field="chatWorkspaceToolSelection" hidden></div>
+              <label class="settings-hint" data-chat-field="chatReplyMediaControl" hidden> Next reply format
+                <select class="provider-key-input" data-chat-field="chatReplyMedia" disabled>
+                  <option value="">Text</option>
+                  <option value="image">Image</option>
+                  <option value="audio">Audio</option>
+                </select>
+              </label>
+              <button type="button" class="pill-control chat-project-source" data-chat-field="chatProjectSource" aria-haspopup="dialog" hidden>Project source</button>
+              <button type="button" class="pill-control" data-chat-field="chatBackgroundBtn" title="Background — send this message as a detached reply that keeps running if you close the tab; you are notified when it lands"><i class="fa-solid fa-moon" aria-hidden="true"></i><span data-i18n="background">Background</span></button>
+          <button type="button" class="pill-control toggle-pill" data-chat-field="chatTemporaryBtn" aria-pressed="false" title="Temporary chat — start a conversation that is never saved">
+                <i class="fa-solid fa-ghost" aria-hidden="true"></i><span data-i18n="temporary">Temporary</span>
+              </button>
+              </div>
+              <span class="settings-hint mode-status" data-chat-field="chatWorkspaceModeStatus" role="status" hidden></span>
+              <div class="composer-meta">
+                <span class="composer-provider" data-chat-field="chatProviderNotice" hidden></span>
+                <button type="button" class="token-counter" data-chat-field="tokenCounter" aria-haspopup="dialog" hidden>~0 tokens</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <!-- Tool tab view -->
+    <div class="tool-view hidden" id="toolView">
+      <h2 id="toolViewTitle" class="sr-only" tabindex="-1">Tool</h2>
+      <button type="button" class="btn-secondary btn-sm tool-split-close hidden" id="toolViewSplitClose" title="Close the side panel — its tab stays open">Close side panel</button>
+      <div class="tool-view-body" id="toolViewBody" tabindex="0" role="region" aria-label="Main content">
+      </div>
+    </div>
+    <div id="documentsSplitDrop" class="documents-split-drop hidden" aria-hidden="true">Drop to open beside</div>
+    </div><!-- /workspace-views -->
+    <!-- Inspector panel placeholder: aria-controls targets must exist
+         before the lazy inspector module loads (P26 milestone seam);
+         ensurePanel() fills this element on first use. -->
+    <aside id="inspectorPanel" class="inspector-panel hidden" aria-label="Details panel"></aside>
+    </div><!-- /workspace-content -->
 
   </main>
 </div>
 
-<!-- ============ SETTINGS MODAL ============ -->
-<div class="modal-overlay hidden" id="settingsOverlay">
-  <div class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
-    <div class="modal-header">
-      <h2 id="settingsTitle"><i class="fa-solid fa-sliders"></i> Settings</h2>
-      <button class="icon-btn ghost" id="closeSettings" aria-label="Close settings"><i class="fa-solid fa-xmark"></i></button>
-    </div>
 
-    <div class="settings-tabs" role="tablist" aria-label="Settings categories">
-      <button class="settings-tab active" role="tab" aria-selected="true" data-tab="general"><i class="fa-solid fa-sliders"></i> General</button>
-      <button class="settings-tab" role="tab" aria-selected="false" data-tab="providers"><i class="fa-solid fa-cloud"></i> Providers</button>
-    </div>
+<div class="toast-container" id="toastContainer"></div>
 
-    <div class="settings-body">
-
-      <!-- General tabpanel (Backend + Appearance) -->
-      <div class="settings-tabpanel" role="tabpanel" data-tabpanel="general">
-        <!-- Connection section -->
-        <section class="settings-section">
-          <h3>Connection</h3>
-          <div class="setting-row">
-            <div class="setting-label">
-              <span>Backend URL</span>
-              <small>Where the FastAPI server is running</small>
-            </div>
-            <div class="setting-control">
-              <input type="text" id="backendUrlInput" class="input-mono" placeholder="http://127.0.0.1:8001/api">
-              <button class="btn-secondary" id="testBackendBtn" type="button"><i class="fa-solid fa-plug"></i> Test</button>
-              <span id="backendTestResult" class="backend-test-result"></span>
-            </div>
-          </div>
-        </section>
-
-          <section class="settings-section">
-            <h3>Appearance</h3>
-
-            <div class="setting-row">
-              <div class="setting-label">
-                <span>Theme</span>
-                <small>Choose how Sangam looks on this device</small>
-              </div>
-              <div class="theme-options" id="themeOptions">
-                <button class="theme-option active" data-theme="dark"><i class="fa-solid fa-moon"></i> Dark</button>
-                <button class="theme-option" data-theme="light"><i class="fa-solid fa-sun"></i> Light</button>
-                <button class="theme-option" data-theme="system"><i class="fa-solid fa-display"></i> System</button>
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-label">
-                <span>Font size</span>
-                <small>Adjust the size of message text</small>
-              </div>
-              <div class="segmented" id="fontSizeSegmented">
-                <button data-size="sm">Small</button>
-                <button data-size="md" class="active">Medium</button>
-                <button data-size="lg">Large</button>
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-label">
-                <span>Chat width</span>
-                <small>How wide the conversation column is</small>
-              </div>
-              <div class="segmented" id="chatWidthSegmented">
-                <button data-width="narrow">Narrow</button>
-                <button data-width="default" class="active">Default</button>
-                <button data-width="wide">Wide</button>
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-label">
-                <span>Code block theme</span>
-                <small>Syntax highlighting style</small>
-              </div>
-              <div class="pill-control select-wrap">
-                <i class="fa-solid fa-code"></i>
-                <select id="codeThemeSelect">
-                  <option value="github-dark">GitHub Dark</option>
-                  <option value="atom-one-dark">Atom One Dark</option>
-                  <option value="nord">Nord</option>
-                  <option value="dracula">Dracula</option>
-                  <option value="github">GitHub Light</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="setting-row">
-              <div class="setting-label">
-                <span>Interface animations</span>
-                <small>Message transitions, typing indicator, hover effects</small>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="animationToggle" checked>
-                <span class="switch-track"><span class="switch-thumb"></span></span>
-              </label>
-            </div>
-          </section>
-
-          <!-- Response style (Phase 4 — persisted server-side per user) -->
-          <section class="settings-section">
-            <h3>Response style</h3>
-            <div class="setting-row">
-              <div class="setting-label">
-                <span>Answer length</span>
-                <small>Saved to your account — applies to every chat</small>
-              </div>
-              <div class="segmented" id="responseStyleSegmented">
-                <button data-style="concise">Concise</button>
-                <button data-style="balanced" class="active">Balanced</button>
-                <button data-style="detailed">Detailed</button>
-              </div>
-            </div>
-            <div class="setting-row">
-              <div class="setting-label">
-                <span>Tone</span>
-                <small>How formal replies should read</small>
-              </div>
-              <div class="segmented" id="formalitySegmented">
-                <button data-tone="casual">Casual</button>
-                <button data-tone="neutral" class="active">Neutral</button>
-                <button data-tone="formal">Formal</button>
-              </div>
-            </div>
-            <div class="setting-row">
-              <div class="setting-label">
-                <span>Technical depth</span>
-                <small>Match answers to your expertise</small>
-              </div>
-              <div class="segmented" id="expertiseSegmented">
-                <button data-expertise="beginner">Beginner</button>
-                <button data-expertise="general" class="active">General</button>
-                <button data-expertise="expert">Expert</button>
-              </div>
-            </div>
-          </section>
-        </div>
-
-        <!-- Providers tabpanel (Status + API Keys) -->
-        <div class="settings-tabpanel" role="tabpanel" data-tabpanel="providers" hidden>
-          <section class="settings-section">
-            <h3>Providers</h3>
-            <div class="provider-status-list" id="providerStatusList"><!-- Populated by JS --></div>
-          </section>
-
-          <!-- Provider API Keys -->
-          <section class="settings-section">
-            <h3>API Keys</h3>
-            <div id="providerKeyManager"><!-- Populated by JS --></div>
-          </section>
-        </div>
-
-      </div>
-    </div>
-  </div>
-
-<!-- ============ CONFIRM DIALOG ============ -->
-<div class="confirm-overlay hidden" id="confirmOverlay">
-  <div class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
-    <h3 id="confirmTitle">Delete chat?</h3>
-    <p id="confirmMessage">This action cannot be undone.</p>
-    <div class="confirm-actions">
-      <button class="btn-secondary" id="confirmCancel">Cancel</button>
-      <button class="btn-danger" id="confirmDelete">Delete</button>
-    </div>
-  </div>
-</div>
-
-<!-- ============ TOAST CONTAINER ============ -->
-<div class="toast-container" id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>
-
-<!-- ============ AUTHENTICATION ============ -->
-<div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authTitle">
+<div class="auth-overlay" id="authOverlay" role="dialog" aria-modal="true" aria-labelledby="authLoadingText">
   <!-- Loading state shown while connecting to backend -->
   <div class="auth-loading" id="authLoading">
     <div class="auth-loading-spinner">
       <div class="spinner-ring"></div>
       <div class="spinner-dot"></div>
     </div>
-    <span class="logo-mark auth-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
-    </span>
-    <p class="auth-loading-text" id="authLoadingText">Connecting to backend</p>
-    <p class="auth-loading-sub" id="authLoadingSub">Establishing secure connection&hellip;</p>
+    <p class="auth-loading-text" id="authLoadingText" role="status" data-i18n="connecting">Connecting to Sangam…</p>
+    <p class="auth-loading-sub" id="authLoadingSub">One moment…</p>
     <!-- Error + retry — shown when all auto-retries are exhausted -->
     <div class="auth-loading-retry hidden" id="authLoadingRetry">
       <p class="auth-loading-errmsg" id="authLoadingErrmsg"></p>
-      <button class="auth-retry-btn" id="authRetryBtn" type="button">
-        <i class="fa-solid fa-rotate"></i> Retry connection
+      <button class="auth-retry-btn" id="authRetryBtn" type="button" aria-describedby="authLoadingErrmsg">
+        <i class="fa-solid fa-rotate" aria-hidden="true"></i> Retry connection
       </button>
     </div>
   </div>
 
-  <!-- Sign-in / register form -->
-  <form class="auth-card hidden" id="authForm">
-    <span class="logo-mark auth-logo-mark" aria-hidden="true">
-      <img src="assets/logo.png" alt="Sangam" class="auth-logo app-logo">
-    </span>
-    <p class="auth-kicker">PRIVATE AI WORKSPACE</p>
+  <form class="auth-card auth-card--welcome hidden" id="authForm" data-stage="welcome" novalidate>
+    <section class="auth-stage auth-stage--welcome" id="authWelcomeStage" aria-labelledby="authWelcomeGreeting">
+    <div class="auth-welcome-art" id="authWelcomeArt">
+      <figure class="auth-welcome-figure">
+        <div class="auth-welcome-frame" id="authWelcomeFrame"></div>
+        <figcaption id="authWelcomeCaption">Sri Krishna teaching the Bhagavad Gita</figcaption>
+      </figure>
+      <div class="auth-welcome-shloka" id="authWelcomeShloka"></div>
+    </div>
+    <div class="auth-welcome-main">
+    <p class="auth-welcome-om" aria-hidden="true">ॐ</p>
+    <h1 class="auth-welcome-greeting" id="authWelcomeGreeting">नमस्ते · Namaste</h1>
+    <p class="auth-welcome-tagline" id="authWelcomeTagline">Sangam means a confluence — many languages, many models, one place.</p>
+    <div class="auth-welcome-langrow">
+      <label for="authWelcomeLang" id="authWelcomeLangLabel">Language</label>
+      <select id="authWelcomeLang" name="welcome_language"></select>
+    </div>
+    <button class="auth-submit auth-begin" id="authBegin" type="button">Begin</button>
+    <p class="auth-welcome-hint" id="authWelcomeHint">Click or tap anywhere, or press Enter, to continue</p>
+    </div>
+    </section>
+    <section class="auth-stage auth-stage--auth hidden" id="authSigninStage" aria-labelledby="authTitle">
+    <div class="auth-headrow">
+      <p class="auth-back-row hidden" id="authBackRow"><button type="button" class="auth-link-btn auth-back-btn" id="authBackToWelcome">← Back to welcome</button></p>
+      <span class="logo-mark auth-logo-mark" aria-hidden="true">
+        <img src="assets/logo.png" width="256" height="256" alt="" class="auth-logo app-logo">
+      </span>
+    </div>
     <h1 id="authTitle">Sign in to Sangam</h1>
-    <p id="authDescription">Use your local account to access your providers and conversations.</p>
-    <label for="authUsername">Username</label>
-    <input id="authUsername" name="username" autocomplete="username" minlength="3" required>
-    <label for="authPassword">Password</label>
-    <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" required>
-    <label class="auth-confirm hidden" id="authConfirmWrap" for="authConfirmPassword">Confirm password
+    <p id="authDescription" data-i18n="sign_in_desc">Sign in with your account on this device to pick up your chats.</p>
+    <div class="auth-field">
+      <label for="authUsername" data-i18n="username">Username</label>
+      <input id="authUsername" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="3" maxlength="128" required>
+      <p class="auth-note hidden" id="authUsernameRules" data-i18n="username_rules">3–64 characters: letters, numbers, dots, hyphens or underscores. No spaces or @.</p>
+    </div>
+    <div class="auth-field">
+      <label for="authPassword" data-i18n="password">Password</label>
+      <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="10" required>
+      <p class="auth-note hidden" id="authPasswordRules" data-i18n="password_rules">10+ characters, with uppercase, lowercase, and a digit.</p>
+    </div>
+    <div class="auth-field hidden" id="authConfirmWrap">
+      <label for="authConfirmPassword" data-i18n="confirm_password">Confirm password</label>
       <input id="authConfirmPassword" type="password" autocomplete="new-password" minlength="10">
-    </label>
+    </div>
+    <div class="auth-field hidden" id="authTotpWrap">
+      <label for="authTotp">Authentication code</label>
+      <input id="authTotp" name="totp_code" type="text" autocomplete="one-time-code" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="6-digit code or recovery code">
+    </div>
     <p class="auth-error hidden" id="authError" role="alert"></p>
     <button class="auth-submit" id="authSubmit" type="submit">Sign in</button>
-    <p class="auth-forgot-link" id="authForgotLink"><button type="button" class="auth-link-btn" id="authForgotBtn">Forgot password?</button></p>
-    <p class="auth-note" id="authNote">Your session stays on this device.</p>
+    <p class="auth-forgot-link" id="authForgotLink"><button type="button" class="auth-link-btn" id="authForgotBtn" data-i18n="forgot_password">Forgot password?</button></p>
+    <p class="auth-forgot-link hidden" id="authPairLink"><a class="auth-link-btn" href="/pair">Pair this device instead — no password</a></p>
+    <p class="auth-note auth-session-note" id="authNote" data-i18n="session_on_device">Your session stays on this device.</p>
+    </section>
   </form>
 
   <!-- Forgot password form -->
   <div class="auth-alt-form hidden" id="authForgotForm">
-    <div class="auth-header">
-      <h1>Reset password</h1>
-      <p>Enter your username to get a one-time reset token.</p>
+    <div class="auth-headrow">
+      <p class="auth-back-row"><button type="button" class="auth-link-btn auth-back-btn" id="authForgotBack">← <span data-i18n="back_to_sign_in">Back to sign in</span></button></p>
+      <span class="logo-mark auth-logo-mark" aria-hidden="true">
+        <img src="assets/logo.png" width="256" height="256" alt="" class="auth-logo app-logo">
+      </span>
     </div>
-    <label for="authForgotUsername">Username</label>
-    <input id="authForgotUsername" name="username" minlength="1" required>
+    <h1 id="authForgotTitle" data-i18n="reset_password">Reset password</h1>
+    <p data-i18n="forgot_desc">Enter your username to get a one-time reset code.</p>
+    <div class="auth-field">
+      <label for="authForgotUsername" data-i18n="username">Username</label>
+      <input id="authForgotUsername" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="1" required>
+    </div>
     <p class="auth-error hidden" id="authForgotError" role="alert"></p>
-    <button class="auth-submit" id="authForgotSubmit" type="button">Send reset token</button>
+    <button class="auth-submit" id="authForgotSubmit" type="button" data-i18n="show_reset_code">Show my reset code</button>
     <div class="auth-token-box hidden" id="authTokenBox">
-      <p>Your one-time reset token:</p>
+      <p data-i18n="reset_code_save">Your reset code — save it now:</p>
       <code id="authTokenText"></code>
       <div class="auth-token-actions">
-        <button class="auth-copy-btn" id="authCopyToken" type="button"><i class="fa-solid fa-copy"></i> Copy</button>
-        <button class="auth-submit auth-continue-reset" id="authContinueReset" type="button">I've saved it — continue</button>
+        <button class="auth-copy-btn" id="authCopyToken" type="button"><i class="fa-solid fa-copy" aria-hidden="true"></i> <span data-i18n="copy_code">Copy code</span></button>
+        <button class="auth-submit auth-continue-reset" id="authContinueReset" type="button" data-i18n="saved_continue">I've saved it — continue</button>
       </div>
     </div>
-    <p class="auth-back-link"><button type="button" class="auth-link-btn" id="authForgotBack">← Back to sign in</button></p>
   </div>
 
   <!-- Reset password form -->
   <div class="auth-alt-form hidden" id="authResetForm">
-    <div class="auth-header">
-      <h1>Set new password</h1>
-      <p>Enter the reset token and your new password.</p>
+    <div class="auth-headrow">
+      <p class="auth-back-row"><button type="button" class="auth-link-btn auth-back-btn" id="authResetBack">← <span data-i18n="back_to_sign_in">Back to sign in</span></button></p>
+      <span class="logo-mark auth-logo-mark" aria-hidden="true">
+        <img src="assets/logo.png" width="256" height="256" alt="" class="auth-logo app-logo">
+      </span>
     </div>
-    <label for="authResetToken">Reset token</label>
-    <input id="authResetToken" required>
-    <label for="authResetPassword">New password</label>
-    <input id="authResetPassword" type="password" autocomplete="new-password" minlength="10" required>
-    <label for="authResetConfirm">Confirm new password</label>
-    <input id="authResetConfirm" type="password" minlength="10" required>
+    <h1 id="authResetTitle" data-i18n="set_new_password">Set new password</h1>
+    <p data-i18n="reset_desc">Enter the reset code and your new password.</p>
+    <div class="auth-field">
+      <label for="authResetToken" data-i18n="reset_code">Reset code</label>
+      <input id="authResetToken" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required>
+    </div>
+    <div class="auth-field">
+      <label for="authResetPassword" data-i18n="new_password">New password</label>
+      <input id="authResetPassword" type="password" autocomplete="new-password" minlength="10" required aria-describedby="authResetRules">
+      <p class="auth-note" id="authResetRules" data-i18n="password_rules">10+ characters, with uppercase, lowercase, and a digit.</p>
+    </div>
+    <div class="auth-field">
+      <label for="authResetConfirm" data-i18n="confirm_password">Confirm password</label>
+      <input id="authResetConfirm" type="password" autocomplete="new-password" minlength="10" required>
+    </div>
     <p class="auth-error hidden" id="authResetError" role="alert"></p>
-    <p class="auth-success hidden" id="authResetSuccess"></p>
-    <button class="auth-submit" id="authResetSubmit" type="button">Reset password</button>
-    <p class="auth-back-link"><button type="button" class="auth-link-btn" id="authResetBack">← Back to sign in</button></p>
+    <p class="auth-success hidden" id="authResetSuccess" role="status"></p>
+    <button class="auth-submit" id="authResetSubmit" type="button" data-i18n="reset_password">Reset password</button>
   </div>
 </div>
 
-<!-- ============ SKILLS MODAL ============ -->
-<div class="modal-overlay hidden" id="skillsOverlay">
-  <div class="modal skills-modal" role="dialog" aria-modal="true" aria-labelledby="skillsModalTitle">
-    <div class="modal-header">
-      <h2 id="skillsModalTitle"><i class="fa-solid fa-wand-magic-sparkles"></i> Skills</h2>
-      <button class="icon-btn ghost close-skills-btn" id="closeSkills" aria-label="Close skills"><i class="fa-solid fa-xmark"></i></button>
-    </div>
-    <div class="skills-layout">
-      <div class="skills-sidebar">
-        <div class="skills-search-wrap">
-          <i class="fa-solid fa-magnifying-glass"></i>
-          <input type="text" id="skillsSearch" placeholder="Search skills…" autocomplete="off">
-        </div>
-        <div class="skills-categories" id="skillsCategories">
-          <button type="button" data-category="all" class="active">All</button>
-          <button type="button" data-category="engineering">Engineering</button>
-          <button type="button" data-category="knowledge">Knowledge</button>
-          <button type="button" data-category="productivity">Productivity</button>
-          <button type="button" data-category="design">Design</button>
-          <button type="button" data-category="system">System</button>
-          <button type="button" data-category="behavioral">Behavioral</button>
-        </div>
-        <div class="skills-invocations" id="skillsInvocations">
-          <button type="button" data-invocation="all" class="active">All triggers</button>
-          <button type="button" data-invocation="user">Manual</button>
-          <button type="button" data-invocation="auto">Auto</button>
-        </div>
-      </div>
-      <div class="skills-list" id="skillsList">
-        <div class="no-results">Loading skills…</div>
-      </div>
-      <div class="skills-detail" id="skillsDetail">
-        <div class="no-results">Select a skill from the list to see its details.</div>
-      </div>
-    </div>
-  </div>
-</div>
 
-<!-- ============ SHORTCUTS MODAL ============ -->
 <div class="modal-overlay hidden" id="shortcutsOverlay">
   <div class="modal shortcuts-modal" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
     <div class="modal-header">
-      <h2 id="shortcutsTitle"><i class="fa-solid fa-keyboard"></i> Keyboard shortcuts</h2>
-      <button class="icon-btn ghost" id="closeShortcuts" aria-label="Close shortcuts"><i class="fa-solid fa-xmark"></i></button>
+      <h2 id="shortcutsTitle"><i class="fa-solid fa-keyboard" aria-hidden="true"></i> Keyboard shortcuts</h2>
+      <button class="icon-btn ghost" id="closeShortcuts" aria-label="Close shortcuts"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
     </div>
     <div class="shortcuts-grid">
-      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>K</kbd><span>New chat</span></div>
-      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>C</kbd><span>Copy last response</span></div>
-      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>R</kbd><span>Regenerate response</span></div>
-      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>W</kbd><span>Toggle web search</span></div>
-      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>,</kbd><span>Open settings</span></div>
-      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>M</kbd><span>Open model selector</span></div>
-      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd><span>Toggle theme</span></div>
-      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Enter</kbd><span>Send message</span></div>
+      <div class="shortcut-row" data-shortcut-action="new-chat"><kbd>Ctrl</kbd><kbd>K</kbd><span>New chat</span></div>
+      <div class="shortcut-row" data-shortcut-action="copy-last"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>C</kbd><span>Copy last response</span></div>
+      <div class="shortcut-row" data-shortcut-action="regenerate"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>R</kbd><span>Regenerate response</span></div>
+      <div class="shortcut-row" data-shortcut-action="toggle-web-search"><kbd>Alt</kbd><kbd>W</kbd><span>Toggle web search</span></div>
+      <div class="shortcut-row" data-shortcut-action="open-settings"><kbd>Ctrl</kbd><kbd>,</kbd><span>Open settings</span></div>
+      <div class="shortcut-row" data-shortcut-action="switch-model"><kbd>Ctrl</kbd><kbd>M</kbd><span>Open model selector</span></div>
+      <div class="shortcut-row" data-shortcut-action="toggle-theme"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd><span>Toggle theme</span></div>
+      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Enter</kbd><span>Send message (Enter also sends on wide screens, by default)</span></div>
       <div class="shortcut-row"><kbd>Esc</kbd><span>Close modals / dropdowns</span></div>
-      <div class="shortcut-row"><kbd>/</kbd><span>Focus message input</span></div>
+      <div class="shortcut-row" data-shortcut-action="focus-composer"><kbd>/</kbd><span>Focus message input</span></div>
+      <div class="shortcut-row" data-shortcut-action="open-palette"><kbd>Ctrl</kbd><kbd>P</kbd><span>Open command palette</span></div>
+      <div class="shortcut-row" data-shortcut-action="search-content"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>F</kbd><span>Search everything</span></div>
+      <div class="shortcut-row" data-shortcut-action="shortcuts-help"><kbd>Ctrl</kbd><kbd>/</kbd><span>Show keyboard shortcuts</span></div>
+      <div class="shortcut-row"><kbd>/</kbd><span>Open slash command menu (in the message input)</span></div>
+      <div class="shortcut-row"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>I</kbd><span>Toggle Inspector panel</span></div>
+      <div class="shortcut-row" data-shortcut-action="toggle-format-bar"><kbd>Alt</kbd><kbd>F</kbd><span>Toggle formatting bar</span></div>
+      <div class="shortcut-row" data-shortcut-action="edit-last-prompt"><kbd>Alt</kbd><kbd>E</kbd><span>Edit last prompt</span></div>
+      <div class="shortcut-row" data-shortcut-action="export-chat"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>E</kbd><span>Export chat</span></div>
+      <div class="shortcut-row" data-shortcut-action="side-chat"><kbd>Alt</kbd><kbd>S</kbd><span>Side chat about last reply</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-1"><kbd>Alt</kbd><kbd>1</kbd><span>Go to tab 1</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-2"><kbd>Alt</kbd><kbd>2</kbd><span>Go to tab 2</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-3"><kbd>Alt</kbd><kbd>3</kbd><span>Go to tab 3</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-4"><kbd>Alt</kbd><kbd>4</kbd><span>Go to tab 4</span></div>
+      <div class="shortcut-row" data-shortcut-action="tab-5"><kbd>Alt</kbd><kbd>5</kbd><span>Go to tab 5</span></div>
+      <div class="shortcut-row" data-shortcut-action="next-tab"><kbd>Alt</kbd><kbd>]</kbd><span>Next tab</span></div>
+      <div class="shortcut-row" data-shortcut-action="prev-tab"><kbd>Alt</kbd><kbd>[</kbd><span>Previous tab</span></div>
+      <div class="shortcut-row" data-shortcut-action="close-tab"><kbd>Alt</kbd><kbd>X</kbd><span>Close tab</span></div>
+      <div class="shortcut-row" data-shortcut-action="open-agents"><kbd>Alt</kbd><kbd>A</kbd><span>Open Agents</span></div>
+      <div class="shortcut-row" data-shortcut-action="open-skills"><kbd>Alt</kbd><kbd>K</kbd><span>Open Skills</span></div>
+      <div class="shortcut-row" data-shortcut-action="open-library"><kbd>Alt</kbd><kbd>L</kbd><span>Open Library</span></div>
+      <div class="shortcut-row" data-shortcut-action="open-knowledge"><kbd>Alt</kbd><kbd>O</kbd><span>Open Knowledge</span></div>
+      <div class="shortcut-row" data-shortcut-action="open-code"><kbd>Alt</kbd><kbd>C</kbd><span>Open Code</span></div>
+      <div class="shortcut-row" data-shortcut-action="open-home"><kbd>Alt</kbd><kbd>H</kbd><span>Open Home</span></div>
+      <div class="shortcut-row" data-shortcut-action="focus-search"><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>K</kbd><span>Search chats</span></div>
+      <div class="shortcut-row" data-shortcut-action="stop-generation"><kbd>Alt</kbd><kbd>.</kbd><span>Stop generating</span></div>
+      <div class="shortcut-row" data-shortcut-action="attach-file"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>A</kbd><span>Attach a file</span></div>
+      <div class="shortcut-row" data-shortcut-action="voice-input"><kbd>Alt</kbd><kbd>V</kbd><span>Dictate</span></div>
+      <div class="shortcut-row" data-shortcut-action="scroll-top"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>T</kbd><span>Scroll to top</span></div>
+      <div class="shortcut-row" data-shortcut-action="scroll-bottom"><kbd>Alt</kbd><kbd>Shift</kbd><kbd>B</kbd><span>Scroll to bottom</span></div>
     </div>
   </div>
 </div>
 
-<!-- Libraries -->
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/marked/15.0.7/marked.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.0/highlight.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.2.4/purify.min.js"></script>
-
-<!-- Global DOM helpers (needed by all ES modules) -->
+<script defer src="js/vendor/marked.min.js"></script>
+<script defer src="js/vendor/purify.min.js"></script>
 <script>
-  window.$ = (s) => document.querySelector(s);
-  window.$$ = (s) => Array.from(document.querySelectorAll(s));
+window.$=(s)=>document.querySelector(s);
+window.$$=(s)=>Array.from(document.querySelectorAll(s));
+/* Shell version (handshake with sw.js) + boot watchdog: a failed
+   or hung start shows plain words + Reload, never a white screen.
+   app.js sets __sangamBooted once the shell is up. */
+window.__sangamShell='20261223a';
+if(location.protocol!=='file:'){let shown=0;
+const fail=m=>{if(shown||window.__sangamBooted)return;shown=1;
+const d=document.createElement('div');d.setAttribute('role','alert');
+d.style.cssText='position:fixed;inset:0;z-index:9999;background:#F3EDE0;color:#1C1A17;font:16px sans-serif;padding:2rem;line-height:1.5';
+d.innerHTML='<h1>Sangam did not finish loading</h1><p>Something stopped it starting. Your chats and settings were not changed. Reload Sangam; if it keeps happening, restart Sangam.</p><p></p><button style="padding:.6rem 1rem;font-size:1rem">Reload Sangam</button>';
+document.body.append(d);d.children[2].textContent=m||'';
+const b=d.children[3];b.onclick=()=>location.reload();b.focus();};
+window.__sangamBootFail=fail;
+addEventListener('error',e=>{if(e.message)fail(e.message);
+else if(e.target?.src&&/app\.js|marked|purify/.test(e.target.src))
+fail('A part of Sangam could not load.');},true);
+addEventListener('unhandledrejection',e=>
+fail(String(e.reason?.message||e.reason||'')));
+setTimeout(()=>fail('Loading took too long.'),20000);}
 </script>
-
-<!-- App (ES modules) — ?v=YYYYMMDD cache-bust prevents stale module graph -->
-<script type="module" src="js/app.js?v=20260816"></script>
+<script type="module" src="js/app.js?v=20261011c"></script>
+</body>
 </html>

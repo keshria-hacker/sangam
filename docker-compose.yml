@@ -1,5 +1,5 @@
 # =============================================================================
-# docker-compose.yml — UniversalAI Backend + optional Redis
+# docker-compose.yml — Sangam Backend + optional Redis
 #
 # Quick start (backend only, no Redis):
 #   docker compose up

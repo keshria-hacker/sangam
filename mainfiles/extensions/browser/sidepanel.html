@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Sangam</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 12px; }
+  textarea, input { width: 100%; box-sizing: border-box; }
+  #log { white-space: pre-wrap; margin: 12px 0; }
+  button { margin: 4px 4px 4px 0; }
+</style></head>
+<body>
+  <h1>Sangam</h1>
+  <p>Chat with your running Sangam. Your token stays in extension
+     storage and is sent only to your Sangam URL.</p>
+  <label>Sangam URL <input id="url" value="http://127.0.0.1:8001"></label>
+  <label>Personal API token <input id="token" type="password"
+         placeholder="chat-scope token"></label>
+  <div id="log" aria-live="polite"></div>
+  <textarea id="prompt" rows="4" placeholder="Ask Sangam…"></textarea>
+  <button id="send" type="button">Send</button>
+  <button id="sendPage" type="button">Send this page + ask</button>
+  <script src="sidepanel.js"></script>
+</body>
+</html>

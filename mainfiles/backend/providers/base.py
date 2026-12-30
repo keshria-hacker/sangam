@@ -1,11 +1,15 @@
 """
 Base provider types and abstract interface.
 """
+import json
 import os
+import re
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator
-from dataclasses import dataclass
+from collections.abc import AsyncGenerator, AsyncIterator
+from dataclasses import dataclass, field
 from typing import Any
+
+import httpx
 
 from ..response_events import (
     FinishReason,
@@ -57,6 +61,8 @@ class ModelInfo:
     owned_by: str | None = None
     description: str = ""
     model_id: str = ""  # Raw model ID from provider (after strip_prefix, before litellm_prefix)
+    input_price_per_token_usd: float | None = None
+    output_price_per_token_usd: float | None = None
 
     def __post_init__(self) -> None:
         if self.capabilities is None:
@@ -96,31 +102,300 @@ class ProviderStreamChunk:
     usage: UsageInfo | None = None
     metadata: dict[str, Any] | None = None
     terminal: bool = False
+    # Private continuation data. The response facade must never serialize it.
+    native_assistant_blocks: list[dict] | None = field(default=None, repr=False)
+
+
+#: P6-C: one SSE frame may not grow without bound — a provider (or a
+#: broken proxy) streaming endless ``data:`` lines with no blank-line
+#: terminator would otherwise buffer until the process runs out of
+#: memory. 4 MiB is far above any real chat frame.
+SSE_FRAME_MAX_BYTES = 4 * 1024 * 1024
+
+
+async def iter_bounded_lines(
+    response: httpx.Response, max_line_bytes: int,
+) -> AsyncIterator[str]:
+    """Yield decoded lines, refusing any line over ``max_line_bytes``.
+
+    P14-STRESS: ``aiter_lines`` buffers a whole line before the
+    caller can check its size, so one endless line (broken/hostile
+    provider or proxy) grew memory without bound despite the frame
+    cap. Reading bounded byte chunks and checking the partial line
+    as it grows keeps the buffer at the cap plus one chunk. CRLF
+    and a final unterminated line behave as ``aiter_lines`` did;
+    undecodable bytes are replaced, never a crash.
+    """
+    buffer = bytearray()
+    skip_lf = False
+    # P46-CHAT: never pass chunk_size — httpx's ByteChunker buffers
+    # decoded bytes until that many accumulate, so chunk_size=65536
+    # held every provider reply until 64 KiB or EOF and chat showed
+    # the whole answer at once (Abhishek's Phase 44 retest). With no
+    # chunk_size each network chunk is yielded as it arrives; the
+    # line cap below still bounds memory.
+    async for chunk in response.aiter_bytes():
+        if skip_lf and chunk:
+            # The previous chunk ended on the CR of a CRLF pair;
+            # its LF is the same terminator, not a blank line.
+            if chunk.startswith(b"\n"):
+                chunk = chunk[1:]
+            skip_lf = False
+        buffer.extend(chunk)
+        while True:
+            # FIX34-BACKEND: SSE allows CR, LF and CRLF line
+            # endings; a CR-only stream (some proxies) was one
+            # endless line, so every frame merged into a
+            # malformed-JSON error at the end of a good reply.
+            ends = [i for i in (buffer.find(b"\n"),
+                                buffer.find(b"\r")) if i >= 0]
+            if not ends:
+                if len(buffer) > max_line_bytes:
+                    raise RuntimeError(
+                        "The provider stream frame exceeded the size limit")
+                break
+            newline = min(ends)
+            if newline > max_line_bytes:
+                raise RuntimeError(
+                    "The provider stream frame exceeded the size limit")
+            line = bytes(buffer[:newline])
+            terminator = buffer[newline:newline + 1]
+            del buffer[:newline + 1]
+            if terminator == b"\r":
+                if buffer.startswith(b"\n"):
+                    del buffer[:1]
+                elif not buffer:
+                    skip_lf = True
+            yield line.decode("utf-8", "replace")
+    if buffer:
+        if len(buffer) > max_line_bytes:
+            raise RuntimeError(
+                "The provider stream frame exceeded the size limit")
+        yield bytes(buffer).decode("utf-8", "replace").rstrip("\r")
+
+
+async def iter_json_sse(response: httpx.Response) -> AsyncIterator[dict]:
+    """Yield JSON-object frames from a provider SSE stream.
+
+    P6-C edge contract: a final frame the provider closes without a
+    trailing blank line is still delivered (dropping it lost the
+    terminal/usage frame); a malformed frame raises an honest
+    ``RuntimeError`` naming the problem instead of leaking a raw
+    ``JSONDecodeError``; a frame over ``SSE_FRAME_MAX_BYTES`` raises
+    instead of buffering unboundedly. Non-object JSON frames are
+    skipped, as before.
+    """
+    data: list[str] = []
+    size = 0
+    event_name = ""
+    _TERMINAL_EVENTS = ("done", "complete", "completed", "end",
+                        "finished", "message_stop", "stream_end",
+                        "close")
+
+    def take() -> dict | None:
+        message = "\n".join(data)
+        data.clear()
+        # FIX9-CHAT: "[DONE] " (trailing space) is still done, not
+        # a malformed-JSON error at the end of a good reply.
+        # FIX36-BACKEND: a lower/mixed-case "[done]" terminator
+        # and a bare ping/keepalive/heartbeat frame (some
+        # providers/proxies) raised malformed-JSON and killed a
+        # good reply; they are stream plumbing, not frames.
+        # FIX37-BACKEND: a bare "DONE" terminator (no brackets,
+        # some providers) and a "[done] <trailing words>" frame
+        # raised malformed-JSON and killed a good reply, like
+        # the bracketed/lower-case forms before them.
+        if message.strip().lower() in (
+                "[done]", "done", "[end]", "end", "done.",
+                "[done].", "ping",
+                "keepalive", "keep-alive", "keep_alive",
+                "heartbeat") or not message.strip() \
+                or message.strip().lower().startswith("[done] "):
+            return None
+        try:
+            frame = json.loads(message)
+        except ValueError as exc:
+            raise RuntimeError(
+                "The provider returned a malformed JSON stream frame"
+            ) from exc
+        # FIX38-BACKEND: a {"type": "ping"} heartbeat frame
+        # (Anthropic-style plumbing) yielded as a reply frame;
+        # the bare ping payload was already plumbing.
+        # FIX39-BACKEND: a ping/heartbeat frame carrying only
+        # a timestamp/sequence beside its type yielded as a
+        # reply frame (the bare {"type": "ping"} was plumbing).
+        if isinstance(frame, dict) \
+                and set(frame) <= {"type", "ts", "timestamp",
+                                   "time", "seq", "sequence"} \
+                and str(frame.get("type", "")).lower() in (
+                    "ping", "heartbeat", "keepalive",
+                    "keep-alive", "keep_alive"):
+            return None
+        return frame if isinstance(frame, dict) else None
+
+    async for raw_line in iter_bounded_lines(response, SSE_FRAME_MAX_BYTES):
+        # FIX9-CHAT: a BOM before the first frame (some proxies)
+        # made the whole first frame invisible.
+        line = raw_line.lstrip("\ufeff")
+        # FIX33-BACKEND: a whitespace-only separator line (some
+        # proxies pad the blank line) never flushed the frame, so
+        # two frames merged into one malformed-JSON error at the
+        # end of a good reply; an indented data: line was dropped
+        # the same way. Both are the same frame boundary/field.
+        stripped = line.strip()
+        # FIX35-BACKEND: a capitalised "Data:" field (some
+        # proxies) dropped every frame silently — the reply
+        # arrived empty with no error. And strip() ate payload
+        # spaces the SSE spec keeps (exactly one leading space
+        # after the colon is the separator, the rest is data),
+        # corrupting a frame split across data: lines.
+        field = line.lstrip(" \t")
+        if field[:5].lower() == "data:":
+            payload = field[5:]
+            if payload.startswith(" "):
+                payload = payload[1:]
+            # FIX35-BACKEND: "[DONE]" with no blank line after it,
+            # followed by another data: line, merged into one
+            # malformed-JSON error at the end of a good reply.
+            # The terminator ends the stream; a pending frame
+            # before it is still delivered first.
+            if payload.strip().lower() in (
+                    "[done]", "done", "[end]", "end", "done.",
+                    "[done].") \
+                    or payload.strip().lower().startswith(
+                        "[done] "):
+                if data:
+                    frame = take()
+                    if frame is not None:
+                        yield frame
+                return
+            # FIX36-BACKEND: a bare ping/keepalive line with no
+            # blank line after it merged into the next frame the
+            # same way; skip it where it stands.
+            if payload.strip().lower() in (
+                    "ping", "keepalive", "keep-alive",
+                    "keep_alive", "heartbeat"):
+                continue
+            # FIX37-BACKEND: an "event: ping" frame carrying an
+            # empty-object payload yielded {} as a reply frame
+            # (the bare ping payload was already plumbing); the
+            # event name says what the frame is.
+            if event_name in (
+                    "ping", "keepalive", "keep-alive",
+                    "keep_alive", "heartbeat") \
+                    and re.fullmatch(r"\{\s*\}|",
+                                     payload.strip()):
+                continue
+            size += len(payload.encode("utf-8", "replace")) + 1
+            if size > SSE_FRAME_MAX_BYTES:
+                raise RuntimeError(
+                    "The provider stream frame exceeded the size limit")
+            data.append(payload)
+        elif field[:6].lower() == "event:":
+            event_name = field[6:].strip().lower()
+        elif not stripped:
+            frame_event, event_name = event_name, ""
+            # FIX39-BACKEND: a terminal event with NO data line
+            # at all ("event: done" then the blank line) did
+            # not end the stream, and message_stop/stream_end/
+            # close empty frames yielded {} and let later
+            # frames in (done/complete/end were known).
+            if frame_event in _TERMINAL_EVENTS and (
+                    not data or re.fullmatch(
+                        r"\{\s*\}|", "\n".join(data).strip())):
+                return
+            if not data:
+                continue
+            size = 0
+            if "\n".join(data).strip().lower() in (
+                    "[done]", "done", "[end]", "end", "done.",
+                    "[done]."):
+                return
+            # FIX40-BACKEND: an "event: heartbeat" frame
+            # carrying only a timestamp yielded {"ts": ...}
+            # as a reply frame (the {"type": "ping", "ts": …}
+            # form was already plumbing); the event name says
+            # what the frame is.
+            if frame_event in (
+                    "ping", "keepalive", "keep-alive",
+                    "keep_alive", "heartbeat"):
+                try:
+                    _hb = json.loads("\n".join(data))
+                except ValueError:
+                    _hb = None
+                if isinstance(_hb, dict) and set(_hb) <= {
+                        "type", "ts", "timestamp", "time",
+                        "seq", "sequence"}:
+                    data.clear()
+                    size = 0
+                    continue
+            frame = take()
+            if frame is not None:
+                yield frame
+                # FIX40-BACKEND: a terminal event carrying a
+                # real payload ("event: done" + usage) yielded
+                # it and then let later frames into the reply;
+                # a {"type": "message_stop"/"done"/…} frame
+                # and an error frame did the same. The payload
+                # still yields (usage / message_stop consumers
+                # need it) — the stream ends after it.
+                if frame_event in _TERMINAL_EVENTS + ("error",) \
+                        or str(frame.get("type", "")).lower() in (
+                            "message_stop", "done", "complete",
+                            "completed", "stream_end", "error"):
+                    return
+    if data:  # EOF without a trailing blank line: flush, don't drop.
+        # FIX39-BACKEND: a terminal/ping event with an empty
+        # payload at EOF yielded {} as a final reply frame
+        # (the blank-line form already ended/skipped it).
+        if event_name in _TERMINAL_EVENTS + (
+                "ping", "keepalive", "keep-alive", "keep_alive",
+                "heartbeat") and re.fullmatch(
+                    r"\{\s*\}|", "\n".join(data).strip()):
+            return
+        frame = take()
+        if frame is not None:
+            yield frame
 
 
 def parse_litellm_stream_chunk(chunk: Any) -> ProviderStreamChunk | None:
     """Extract canonical provider-boundary data from a LiteLLM chunk."""
-    choices = getattr(chunk, "choices", None) or []
+    choices = getattr(chunk, "choices", None)
+    # FIX9-CHAT: malformed shapes (choices as a dict, content as a
+    # parts list, tool_calls as a string) must never enter the
+    # reply as objects or per-character tool calls.
+    if not isinstance(choices, (list, tuple)):
+        choices = []
     choice = choices[0] if choices else None
     delta = getattr(choice, "delta", None) if choice is not None else None
     raw_finish_reason = getattr(choice, "finish_reason", None) if choice is not None else None
     raw_usage = getattr(chunk, "usage", None)
 
     text = getattr(delta, "content", None) if delta is not None else None
+    if not isinstance(text, str):
+        text = None
     reasoning = getattr(delta, "reasoning_content", None) if delta is not None else None
+    if not isinstance(reasoning, str):
+        reasoning = None
     # Tool calls from LiteLLM/OpenAI format
     raw_tool_calls = getattr(delta, "tool_calls", None) if delta is not None else None
     tool_calls = None
-    if raw_tool_calls:
+    if isinstance(raw_tool_calls, (list, tuple)) and raw_tool_calls:
         # Convert tool_calls to serializable dicts
         tool_calls = []
         for tc in raw_tool_calls:
+            index = getattr(tc, "index", None)
+            name = getattr(getattr(tc, "function", None), "name", None)
+            arguments = getattr(getattr(tc, "function", None), "arguments", None)
             tc_dict = {
-                "id": getattr(tc, "id", None),
-                "type": getattr(tc, "type", "function"),
+                **({"index": index} if type(index) is int else {}),
+                "id": getattr(tc, "id", None) if isinstance(
+                    getattr(tc, "id", None), str) else None,
+                "type": getattr(tc, "type", "function") if isinstance(
+                    getattr(tc, "type", None), str) else "function",
                 "function": {
-                    "name": getattr(getattr(tc, "function", None), "name", None),
-                    "arguments": getattr(getattr(tc, "function", None), "arguments", None),
+                    "name": name if isinstance(name, str) else None,
+                    "arguments": arguments if isinstance(arguments, str) else None,
                 },
             }
             tool_calls.append(tc_dict)
@@ -185,7 +460,7 @@ class BaseProvider(ABC):
         pass
 
     @abstractmethod
-    async def stream_completion(self, model_id: str, messages: list[dict], temperature: float = 0.7, max_tokens: int | None = None, reasoning_effort: str | None = None, api_key: str | None = None, **kwargs: Any) -> AsyncGenerator[str | ProviderStreamChunk]:
+    async def stream_completion(self, model_id: str, messages: list[dict], temperature: float | None = 0.7, max_tokens: int | None = None, reasoning_effort: str | None = None, api_key: str | None = None, **kwargs: Any) -> AsyncGenerator[str | ProviderStreamChunk]:
         """Stream a completion from the provider."""
         pass
 

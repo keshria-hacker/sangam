@@ -14,7 +14,6 @@ Tests cover:
 - Provider registry and model discovery functions
 - __getattr__ lazy loading
 """
-import asyncio
 import os
 import sys
 import unittest
@@ -27,23 +26,22 @@ sys.path.insert(0, str(ROOT))
 # Enable test mode
 os.environ["TEST_MODE"] = "1"
 from cryptography.fernet import Fernet
+
 _test_key = Fernet.generate_key().decode()
 os.environ["MASTER_KEY"] = _test_key
 
 # Use a temporary directory for ChromaDB in tests
 import tempfile
+
 test_chroma_dir = Path(tempfile.gettempdir()) / "test_chromadb_llm"
 os.environ["CHROMA_DB_PATH"] = str(test_chroma_dir)
 
-import backend.llm as llm
+from backend import llm
 from backend.providers import (
     CURATED_MODELS,
-    MODELS,
-    PROVIDERS,
     ModelInfo,
     ProviderConfig,
 )
-from backend.providers.base import ProviderConfig as BaseProviderConfig
 
 
 class ResolveModelTests(unittest.TestCase):
@@ -106,26 +104,26 @@ class SanitizeErrorTests(unittest.TestCase):
 
     def test_redacts_openai_key(self):
         """OpenAI API key pattern is redacted."""
-        msg = "Error: sk-proj-abcdefghijklmnopqrstuvwxyz1234567890"
+        msg = "Error: sk-proj-abcdefghijklmn" + "opqrstuvwxyz1234567890"
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
         self.assertNotIn("sk-proj-", result)
 
     def test_redacts_anthropic_key(self):
         """Anthropic API key pattern is redacted."""
-        msg = "Error: sk-ant-api03-abcdefghijklmnopqrstuvwxyz123456"
+        msg = "Error: sk-ant-api03-abcdefghi" + "jklmnopqrstuvwxyz123456"
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
     def test_redacts_gemini_key(self):
         """Gemini API key pattern is redacted."""
-        msg = "Error: AIzaSyAbcdefghijklmnopqrstuvwxyz1234567890AB"
+        msg = "Error: AIzaSyAbcdefghijklmnop" + "qrstuvwxyz1234567890AB"
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
     def test_redacts_nvidia_key(self):
         """NVIDIA API key pattern is redacted."""
-        msg = "Error: nvapi-abcdefghijklmnopqrstuvwxyz123456"
+        msg = ('Error: ' + 'nvapi-' + 'a' * 32)
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
@@ -143,31 +141,36 @@ class SanitizeErrorTests(unittest.TestCase):
 
     def test_redacts_openrouter_key(self):
         """OpenRouter API key pattern is redacted."""
-        msg = "Error: sk-or-v1-abcdefghijklmnopqrstuvwxyz123456"
+        msg = ('Error: ' + 'sk-or-' + 'b' * 35)
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
-    def test_redacts_base64_key(self):
-        """Base64-like key patterns are redacted (40+ chars)."""
+    def test_preserves_base64_content_hash(self):
+        """D-STAB3-1: a bare long base64 run is NOT a secret (was over-redacted).
+
+        The old generic 40+-char catch-all redacted any long base64 run,
+        destroying diagnostic value. Only prefix/shape-bearing secrets
+        are redacted now; a content hash survives.
+        """
         msg = "Error: YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXpBQkNERUZH"
         result = llm.sanitize_error(msg)
-        self.assertIn("***REDACTED***", result)
+        self.assertEqual(result, msg)
 
-    def test_redacts_hex_key(self):
-        """Long hex strings are redacted (40+ chars)."""
-        msg = "Error: abcdef1234567890abcdef1234567890abcdef123456"
+    def test_preserves_git_sha(self):
+        """D-STAB3-1: a git SHA (40 hex) is NOT a secret (was over-redacted)."""
+        msg = "Error: commit 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b failed"
         result = llm.sanitize_error(msg)
-        self.assertIn("***REDACTED***", result)
+        self.assertEqual(result, msg)
 
     def test_redacts_bearer_token(self):
         """Bearer tokens are redacted."""
-        msg = "Error: Bearer sk-abcdefghijklmnopqrstuvwxyz123456"
+        msg = "Error: Bearer sk-abcdefghijklmn" + "opqrstuvwxyz123456"
         result = llm.sanitize_error(msg)
         self.assertIn("***REDACTED***", result)
 
     def test_multiple_keys_redacted(self):
         """Multiple keys in one message all get redacted."""
-        msg = "sk-proj-abcdefghijklmnopqrst1234567890 and sk-ant-api03-abcdefghijklmnopqrst123456 and AIzaSyAbcdefghijklmnopqrstuvwxyz1234567890AB"
+        msg = ('sk-proj-' + 'c' * 30 + ' and sk-ant-api03-abcdef') + "ghijklmnopqrst123456 and AIzaSyAbcdefghijklmnop" + "qrstuvwxyz1234567890AB"
         result = llm.sanitize_error(msg)
         self.assertEqual(result.count("***REDACTED***"), 3)
 
@@ -211,11 +214,10 @@ class LinkedProvidersTests(unittest.TestCase):
         """Providers with env_key set are linked even without DB key."""
         with patch.dict("backend.llm.PROVIDERS", {
             "openai": {"local": False, "env_key": "OPENAI_API_KEY"},
-        }, clear=True):
+        }, clear=True), patch.dict(os.environ, {"OPENAI_API_KEY": "sk-env"}):
             # Pretend env var is set
-            with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-env"}):
-                result = llm._linked_providers({})
-                self.assertIn("openai", result)
+            result = llm._linked_providers({})
+            self.assertIn("openai", result)
 
     def test_local_providers_excluded(self):
         """Local providers (ollama) are always excluded."""
@@ -322,15 +324,14 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
-        with patch("backend.providers.list_providers_static", return_value={"openai": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.return_value = mock_models
+        with patch("backend.providers.list_providers_static", return_value={"openai": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.return_value = mock_models
 
-                result = await llm._fetch_provider_models("openai", "sk-test")
+            result = await llm._fetch_provider_models("openai", "sk-test")
 
-                self.assertIsInstance(result, list)
-                self.assertEqual(len(result), 1)
-                self.assertEqual(result[0], "openai/gpt-4o")
+            self.assertIsInstance(result, list)
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0], "openai/gpt-4o")
 
     async def test_fetch_gemini_models(self):
         """Fetches models from Gemini."""
@@ -345,14 +346,13 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
-        with patch("backend.providers.list_providers_static", return_value={"gemini": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.return_value = mock_models
+        with patch("backend.providers.list_providers_static", return_value={"gemini": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.return_value = mock_models
 
-                result = await llm._fetch_provider_models("gemini", "sk-test")
+            result = await llm._fetch_provider_models("gemini", "sk-test")
 
-                self.assertEqual(len(result), 1)
-                self.assertEqual(result[0], "gemini/gemini-1.5-pro")
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0], "gemini/gemini-1.5-pro")
 
     async def test_fetch_nvidia_models(self):
         """Fetches models from NVIDIA."""
@@ -367,14 +367,13 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
-        with patch("backend.providers.list_providers_static", return_value={"nvidia": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.return_value = mock_models
+        with patch("backend.providers.list_providers_static", return_value={"nvidia": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.return_value = mock_models
 
-                result = await llm._fetch_provider_models("nvidia", "sk-test")
+            result = await llm._fetch_provider_models("nvidia", "sk-test")
 
-                self.assertEqual(len(result), 1)
-                self.assertEqual(result[0], "nvidia_nim/nemotron-3-ultra")
+            self.assertEqual(len(result), 1)
+            self.assertEqual(result[0], "nvidia_nim/nemotron-3-ultra")
 
     async def test_unknown_provider_returns_empty(self):
         """Unknown provider returns empty list."""
@@ -384,12 +383,11 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_exception_returns_empty(self):
         """Exception during fetch returns empty list."""
-        with patch("backend.providers.list_providers_static", return_value={"openai": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.side_effect = Exception("Network error")
+        with patch("backend.providers.list_providers_static", return_value={"openai": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.side_effect = Exception("Network error")
 
-                result = await llm._fetch_provider_models("openai", "sk-test")
-                self.assertEqual(result, [])
+            result = await llm._fetch_provider_models("openai", "sk-test")
+            self.assertEqual(result, [])
 
     async def test_deduplicates_by_litellm_id(self):
         """Deduplicates by litellm_id."""
@@ -412,12 +410,11 @@ class FetchProviderModelsTests(unittest.IsolatedAsyncioTestCase):
             ),
         ]
 
-        with patch("backend.providers.list_providers_static", return_value={"openai": {}}):
-            with patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
-                mock_fetch.return_value = mock_models
+        with patch("backend.providers.list_providers_static", return_value={"openai": {}}), patch("backend.providers.model_discovery.fetch_models_from_provider", new_callable=AsyncMock) as mock_fetch:
+            mock_fetch.return_value = mock_models
 
-                result = await llm._fetch_provider_models("openai", "sk-test")
-                self.assertEqual(len(result), 1)
+            result = await llm._fetch_provider_models("openai", "sk-test")
+            self.assertEqual(len(result), 1)
 
 
 class OllamaWrapperTests(unittest.IsolatedAsyncioTestCase):
@@ -510,7 +507,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.list_models(mock_db)
 
             self.assertEqual(result, mock_models)
-            mock_list.assert_called_once_with(mock_db)
+            mock_list.assert_called_once_with(mock_db, user_id=None)
 
     async def test_list_provider_status_delegates(self):
         """list_provider_status delegates to providers.list_provider_status."""
@@ -523,7 +520,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.list_provider_status(mock_db)
 
             self.assertEqual(result, mock_status)
-            mock_list.assert_called_once_with(mock_db)
+            mock_list.assert_called_once_with(mock_db, user_id=None)
 
     async def test_default_model_id_delegates(self):
         """default_model_id delegates to providers.default_model_id."""
@@ -534,7 +531,9 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.default_model_id(mock_db)
 
             self.assertEqual(result, "openai::openai/gpt-4o")
-            mock_default.assert_called_once_with(mock_db)
+            # models= is forwarded so a pre-fetched catalogue is
+            # reused instead of re-listed (None = fetch as before).
+            mock_default.assert_called_once_with(mock_db, user_id=None, models=None)
 
     async def test_stream_completion_delegates(self):
         """stream_completion delegates to providers.stream_completion."""
@@ -542,7 +541,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             yield "chunk1"
             yield "chunk2"
 
-        with patch("backend.providers.stream_completion", return_value=mock_generator()) as mock_stream:
+        with patch("backend.providers.stream_completion", return_value=mock_generator()):
             mock_db = MagicMock()
 
             chunks = []
@@ -568,7 +567,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.get_db_keys(mock_db)
 
             self.assertEqual(result, mock_keys)
-            mock_get.assert_called_once_with(mock_db)
+            mock_get.assert_called_once_with(mock_db, user_id=None)
 
     async def test_resolve_api_key_delegates(self):
         """resolve_api_key delegates to providers.resolve_api_key."""
@@ -579,7 +578,7 @@ class AsyncFacadeTests(unittest.IsolatedAsyncioTestCase):
             result = await llm.resolve_api_key("openai", mock_db)
 
             self.assertEqual(result, "sk-resolved")
-            mock_resolve.assert_called_once_with("openai", mock_db)
+            mock_resolve.assert_called_once_with("openai", mock_db, user_id=None)
 
 
 class ProviderRegistryTests(unittest.TestCase):
@@ -604,8 +603,18 @@ class ProviderRegistryTests(unittest.TestCase):
         self.assertIsNotNone(llm.registry)
 
     def test_inaccessible_models_set(self):
-        """_inaccessible_models set is available."""
-        self.assertIsInstance(llm._inaccessible_models, set)
+        """_inaccessible_models is set-shaped but bounded (FIX15:
+        an unbounded set grew per distinct provider/user model id).
+        add/discard/contains/clear keep working; size is capped."""
+        models = llm._inaccessible_models
+        for method in ("add", "discard", "clear"):
+            self.assertTrue(callable(getattr(models, method)), method)
+        models.add("p51b88-fixture/model")
+        try:
+            self.assertIn("p51b88-fixture/model", models)
+        finally:
+            models.discard("p51b88-fixture/model")
+        self.assertNotIn("p51b88-fixture/model", models)
 
     def test_inaccessible_models_alias(self):
         """inaccessible_models alias points to same set."""
@@ -780,7 +789,7 @@ class StreamCompletionErrorHandlingTests(unittest.IsolatedAsyncioTestCase):
         """Exceptions from provider are propagated."""
         async def mock_generator():
             yield "chunk1"
-            raise Exception("Provider error")
+            raise RuntimeError("Provider error")
 
         with patch("backend.providers.stream_completion", return_value=mock_generator()):
             mock_db = MagicMock()

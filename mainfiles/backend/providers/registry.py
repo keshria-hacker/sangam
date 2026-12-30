@@ -28,9 +28,71 @@ class ProviderRegistry:
         if provider_class:
             self._provider_classes[config.provider_id] = provider_class
 
+    def unregister(self, provider_id: str) -> None:
+        """Remove a provider configuration and class, if present.
+
+        P4-B1 (P1-1): the registry had ``register`` but no removal path,
+        so the test-only mock provider — registered once at init — could
+        never leave the process even after its env flags were unset
+        (P3-16 leak). Env-driven registrations must be reversible.
+        """
+        self._providers.pop(provider_id, None)
+        self._provider_classes.pop(provider_id, None)
+
+    def reset(self) -> None:
+        """Clear every registration (test re-init; statics re-register
+        on the next ``init_provider_registry()`` call)."""
+        self._providers.clear()
+        self._provider_classes.clear()
+
     def get_config(self, provider_id: str) -> ProviderConfig | None:
         """Get provider configuration by ID."""
-        return self._providers.get(provider_id)
+        cfg = self._providers.get(provider_id)
+        if cfg is None:
+            return None
+        # Smart gateway uses a user-configured endpoint (local gateway or cloud),
+        # not the hardcoded default. Return a copy with the live endpoint.
+        if provider_id == "azure":
+            # P8-EXT-1: endpoint/api-version are operator settings;
+            # deployments are discovered from the resource itself.
+            try:
+                from ..config import settings
+                import dataclasses
+                endpoint = (settings.AZURE_OPENAI_ENDPOINT or "").rstrip("/")
+                if endpoint:
+                    version = settings.AZURE_OPENAI_API_VERSION
+                    cfg = dataclasses.replace(
+                        cfg, api_base=endpoint,
+                        model_endpoint=(f"{endpoint}/openai/deployments"
+                                        f"?api-version={version}"))
+            except Exception:
+                pass
+            return cfg
+        if provider_id == "ollama":
+            # P40-LOCAL-MODEL: the static config hardcodes
+            # localhost:11434; honour the configured OLLAMA_BASE_URL
+            # (a user who moved Ollama's port otherwise gets agent
+            # calls to a dead address while chat works).
+            try:
+                from ..config import settings
+                import dataclasses
+                base = (settings.OLLAMA_BASE_URL or "").rstrip("/")
+                if base:
+                    cfg = dataclasses.replace(
+                        cfg, api_base=base,
+                        model_endpoint=f"{base}/api/tags")
+            except Exception:
+                pass
+            return cfg
+        if provider_id == "gateway":
+            try:
+                from ..gateway_config import get_endpoint
+                import dataclasses
+                ep = get_endpoint()
+                cfg = dataclasses.replace(cfg, api_base=ep, model_endpoint=f"{ep}/models")
+            except Exception:
+                pass
+        return cfg
 
     def get_all_configs(self) -> dict[str, ProviderConfig]:
         """Get all provider configurations."""
@@ -55,12 +117,6 @@ registry = ProviderRegistry()
 
 # ---------- Static provider configurations ----------
 # These are registered on module import
-
-# Import settings lazily to avoid circular imports
-def _get_settings():
-    from config import settings
-    return settings
-
 
 # These will be registered by the init_provider_registry() function
 # called from the facade module on first use
@@ -170,10 +226,12 @@ _STATIC_PROVIDER_CONFIGS: list[ProviderConfig] = [
         env_key_name="GEMINI_API_KEY",
         api_base="https://generativelanguage.googleapis.com/v1beta",
         model_endpoint="https://generativelanguage.googleapis.com/v1beta/models",
-        auth_type="query",
-        query_key="key",
+        auth_type="header",
+        auth_header_name="x-goog-api-key",
         json_path="models",
         id_field="name",
+        name_field="displayName",
+        description_field="description",
         strip_prefix="models/",
         litellm_prefix="gemini/",
     ),
@@ -190,10 +248,25 @@ _STATIC_PROVIDER_CONFIGS: list[ProviderConfig] = [
         litellm_prefix="ollama/",
     ),
     ProviderConfig(
-        provider_id="omniroute",
-        label="OmniRoute",
+        provider_id="azure",
+        label="Azure OpenAI",
+        local=False,
+        env_key_name="AZURE_OPENAI_API_KEY",
+        # Filled from AZURE_OPENAI_ENDPOINT in get_config; empty =
+        # not configured, discovery honestly finds nothing.
+        api_base="",
+        model_endpoint="",
+        auth_type="header",
+        auth_header_name="api-key",
+        json_path="data",
+        id_field="id",
+        litellm_prefix="azure/",
+    ),
+    ProviderConfig(
+        provider_id="gateway",
+        label="smart gateway",
         local=True,
-        env_key_name="OMNIROUTE_API_KEY",
+        env_key_name="GATEWAY_API_KEY",
         api_base="http://localhost:20128/v1",
         model_endpoint="http://localhost:20128/v1/models",
         auth_type="bearer",

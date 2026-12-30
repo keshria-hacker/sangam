@@ -13,6 +13,14 @@ __pycache__/
 *.pyc
 *.pyo
 .venv/
+.venv-linux/
+.venv-*/
+.env.*
+!.env.example
+*.log.*
+*.db-shm
+*.db-wal
+htmlcov/
 venv/
 env/
 *.egg-info/
@@ -41,10 +49,28 @@ mainfiles/uploads/*
 # --- Debug / temporary files ---
 *.log
 *.debug
+*.tmp
+*.temp
+*.bak
+*.old
+*.orig
 debug*/
 # ...but keep the tracked debugging skill under config/skills
 !mainfiles/config/skills/debugging/
 tmp/
+temp/
+
+# --- Generated build and tooling output ---
+build/
+dist/
+venv-desktop/
+/sangam-*.zip
+desktop-build.log
+SangamData/
+.cache/
+.ruff_cache/
+.tox/
+.nox/
 
 # --- Node (if you add tooling later) ---
 node_modules/
@@ -52,6 +78,7 @@ node_modules/
 # --- OS / editor ---
 .DS_Store
 Thumbs.db
+desktop.ini
 *.swp
 *.swo
 *~
@@ -76,17 +103,17 @@ logs/
 /start_output.txt
 
 # --- Verification test files (temporary) ---
-test_e2e_frontend.py
-run_backend_test.py
-reset_db.py
-test_tools.py
-fix*.py
-stream_events_impl.py
-start_debug.py
+/test_e2e_frontend.py
+/run_backend_test.py
+/reset_db.py
+/test_tools.py
+/fix*.py
+/stream_events_impl.py
+/start_debug.py
 
 # --- Frontend test files ---
-frontend/js/test_*.js
-frontend/test_*.html
+mainfiles/frontend/js/test_*.js
+mainfiles/frontend/test_*.html
 
 # --- Test results / artifacts ---
 test-results/
@@ -101,6 +128,8 @@ package.json
 # ...except the frontend one: {"type": "module"} makes `node --check` treat
 # the browser JS as ES modules so CI catches module syntax errors.
 !mainfiles/frontend/package.json
+# P8-MISC-1 editor extension manifest (source shape, load unpacked).
+!mainfiles/extensions/editor/package.json
 
 # --- Cookies ---
 cookies.txt
@@ -110,3 +139,49 @@ cookies.txt
 mainfiles/history/
 history/
 
+
+# Foundation: extension enable/disable state + agent venvs
+mainfiles/extensions_state.json
+.venv-res/
+# Skill-pack enable/disable state (user-local)
+mainfiles/config/skills/.pack_state.json
+# Feature flag runtime overrides (user-local)
+mainfiles/feature_flags.json
+# P4-B2 (D-P4-B2-5): the lock sidecar is a 0-byte runtime file created
+# on demand and never deleted by design — never commit it.
+mainfiles/feature_flags.json.lock
+mainfiles/omniroute.json
+# --- Machine-local gateway and runtime outcome ledger ---
+mainfiles/gateway.json
+# Hive runtime (registry/board/mailboxes/breaker/outcomes under
+# WORKSPACE_ROOT/hive): user data, not just outcomes.json.
+mainfiles/hive/
+# Workflow append-intent ledger + agent worktrees + skill save history:
+# runtime stores that used to pollute the working tree untracked.
+.sangam-intents/
+.sangam-worktrees/
+.skill-history/
+mainfiles/instincts.json
+# Batch 6: LAN self-signed certificate + key (never commit)
+mainfiles/config/lan-cert/
+
+# P23-LINK: LAN-mode launcher marker (machine-local)
+mainfiles/config/lan-enabled
+
+# Downloaded local models (GB-size GGUF) + runtime stores in the
+# checkout layout: user data, never source (config.py LOCAL_MODELS_DIR,
+# setup_presets STORE_PATH, learnings/memory-notes/selfbuild dirs).
+mainfiles/models/
+*.gguf
+mainfiles/setup_presets.json
+mainfiles/sangam-learnings/
+mainfiles/sangam-memory-notes/
+mainfiles/.sangam-selfbuild/
+sangam-learnings/
+sangam-memory-notes/
+.sangam-selfbuild/
+# CWD-relative runtime stores (browser replay/profile, security runs):
+# user data, never source — same rule as the SangamData stores above.
+.sangam-browser-replays/
+.sangam-browser-profiles/
+.sangam-security-runs/

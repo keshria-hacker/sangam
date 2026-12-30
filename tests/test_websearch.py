@@ -23,33 +23,23 @@ os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
 import asyncio
-
-import sys
-
-import unittest
-
-from pathlib import Path
-
-from unittest.mock import patch
-
-import backend.websearch
-
 import os
-
+import sys
+import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from cryptography.fernet import Fernet
-
+import backend.websearch
 from backend.websearch import (
     SearchResult,
+    _normalize_url,
     _parse_duckduckgo,
     _snippet_after,
-    _normalize_url,
     _strip_tags,
     format_context,
     web_search,
 )
-
+from cryptography.fernet import Fernet
 
 # --- tests ---
 
@@ -82,6 +72,17 @@ class WebSearchTests(unittest.TestCase):
 
     def test_live_web_search_returns_real_results(self):
         # Hits DuckDuckGo Lite for real; proves web search actually works.
+        # Live-only: skipped unless SANGAM_LIVE_NETWORK=1, so the suite
+        # never depends on the public network (cassette coverage in
+        # test_deep_infra.py proves the transport path offline).
+        import os
+        if os.environ.get("SANGAM_LIVE_NETWORK") != "1":
+            self.skipTest("Live-only test; set SANGAM_LIVE_NETWORK=1 to run it")
+        import socket
+        try:
+            socket.create_connection(("lite.duckduckgo.com", 443), timeout=5).close()
+        except OSError:
+            self.skipTest("Network unavailable — skipping live web search test")
         results = asyncio.run(
             backend.websearch.web_search("openai api pricing", max_results=3)
         )
@@ -405,7 +406,7 @@ class FormatContextTests(unittest.TestCase):
 
         self.assertIn("Web search results for the user's question (test query):", context)
         self.assertIn("- Title (https://example.com): Snippet", context)
-        self.assertIn("Use the sources above to answer", context)
+        self.assertNotIn("Use the sources above to answer", context)
 
     def test_multiple_results(self):
         """Multiple results all included."""
@@ -472,7 +473,7 @@ class WebSearchTestsNew(unittest.IsolatedAsyncioTestCase):
             with patch("backend.websearch._search_tavily", new_callable=AsyncMock) as mock_tavily:
                 mock_tavily.return_value = [SearchResult("T", "https://e.com", "S")]
 
-                results = await web_search("query", 3)
+                await web_search("query", 3)
 
                 mock_tavily.assert_called_once_with("query", 3)
 
@@ -486,7 +487,7 @@ class WebSearchTestsNew(unittest.IsolatedAsyncioTestCase):
             with patch("backend.websearch._search_brave", new_callable=AsyncMock) as mock_brave:
                 mock_brave.return_value = [SearchResult("T", "https://e.com", "S")]
 
-                results = await web_search("query", 3)
+                await web_search("query", 3)
 
                 mock_brave.assert_called_once_with("query", 3)
 
@@ -630,7 +631,7 @@ class SearchTavilyTests(unittest.IsolatedAsyncioTestCase):
             from backend.websearch import _search_tavily
             with self.assertRaises(RuntimeError) as cm:
                 await _search_tavily("query", 5)
-            self.assertIn("tavily search request failed", str(cm.exception).lower())
+            self.assertIn("tavily search could not run", str(cm.exception).lower())
 
 
 class SearchBraveTests(unittest.IsolatedAsyncioTestCase):
@@ -766,17 +767,29 @@ class SearchBraveTests(unittest.IsolatedAsyncioTestCase):
         with patch("httpx.AsyncClient") as mock_client_class:
             mock_client = AsyncMock()
             mock_client.__aenter__.return_value = mock_client
-            mock_client.get.side_effect = httpx.HTTPError("Connection failed")
+            request = httpx.Request("GET", "https://api.search.brave.com/res/v1/web/search", params={
+                "q": "synthetic-private-query",
+            })
+            mock_client.get.return_value = httpx.Response(429, request=request)
             mock_client_class.return_value = mock_client
 
             from backend.websearch import _search_brave
             with self.assertRaises(RuntimeError) as cm:
                 await _search_brave("query", 5)
-            self.assertIn("brave search request failed", str(cm.exception).lower())
+            self.assertIn("brave search could not run", str(cm.exception).lower())
+            self.assertNotIn("HTTP 429", str(cm.exception))
+            self.assertNotIn("synthetic-private-query", str(cm.exception))
 
 
 class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):
     """Tests for _search_duckduckgo function (mocked HTTP)."""
+
+    def setUp(self):
+        # The Lite cooldown is process-wide; a failure in one test
+        # must not make the next test skip Lite (D-OPT6-1).
+        import backend.websearch as _ws
+
+        _ws._DDG_LITE_STATE["cooldown_until"] = 0.0
 
     @patch("backend.websearch._parse_duckduckgo")
     @patch("httpx.AsyncClient")
@@ -786,19 +799,27 @@ class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):
 
         mock_response = MagicMock()
         mock_response.raise_for_status = MagicMock()
-        mock_response.text = "<html>results</html>"
+        mock_response.encoding = "utf-8"
+
+        async def _chunks():
+            yield b"<html>results</html>"
+
+        mock_response.aiter_bytes = _chunks
 
         mock_client = AsyncMock()
         mock_client.__aenter__.return_value = mock_client
-        mock_client.post.return_value = mock_response
+        stream_cm = AsyncMock()
+        stream_cm.__aenter__.return_value = mock_response
+        mock_client.stream = MagicMock(return_value=stream_cm)
         mock_client_class.return_value = mock_client
 
         from backend.websearch import _search_duckduckgo
         results = await _search_duckduckgo("query", 5)
 
-        mock_client.post.assert_called_once()
-        call_args = mock_client.post.call_args
-        self.assertEqual(call_args[0][0], "https://lite.duckduckgo.com/lite/")
+        mock_client.stream.assert_called_once()
+        call_args = mock_client.stream.call_args
+        self.assertEqual(call_args[0][0], "POST")
+        self.assertEqual(call_args[0][1], "https://lite.duckduckgo.com/lite/")
         self.assertEqual(call_args[1]["data"]["q"], "query")
         self.assertEqual(len(results), 1)
 
@@ -809,13 +830,18 @@ class DuckDuckGoSearchTests(unittest.IsolatedAsyncioTestCase):
 
         mock_client = AsyncMock()
         mock_client.__aenter__.return_value = mock_client
-        mock_client.post.side_effect = httpx.HTTPError("Connection failed")
+        # Both DuckDuckGo endpoints fail (D-OPT6-1 fallback): Lite
+        # first, then the HTML endpoint — H2: the customer error is
+        # plain words; endpoint detail is log-only.
+        mock_client.stream = MagicMock(
+            side_effect=httpx.HTTPError("Connection failed"))
         mock_client_class.return_value = mock_client
 
         from backend.websearch import _search_duckduckgo
         with self.assertRaises(RuntimeError) as cm:
             await _search_duckduckgo("query", 5)
-        self.assertIn("web search request failed", str(cm.exception).lower())
+        self.assertIn("web search could not run", str(cm.exception).lower())
+        self.assertNotIn("duckduckgo.com", str(cm.exception))
 
 
 if __name__ == "__main__":

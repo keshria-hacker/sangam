@@ -7,10 +7,10 @@ from unittest.mock import AsyncMock, patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "mainfiles"))
 
-from backend.skills.router import SkillRouter
-from backend import llm
 import backend.skills.executor as executor_module
 import backend.skills.registry as registry_module
+from backend import llm
+from backend.skills.router import SkillRouter
 
 
 class SkillModelSelectionTests(unittest.TestCase):
@@ -42,7 +42,7 @@ class SkillModelSelectionTests(unittest.TestCase):
                 return R(self._rows)
 
         class FakeDB:
-            async def execute(self, *a, **k):
+            async def execute(self, *_a, **_k):
                 return FakeResult([])
 
         with patch.object(llm, "stream_completion", fake_stream), \

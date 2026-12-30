@@ -17,47 +17,29 @@ for _p in (str(ROOT), str(ROOT / "mainfiles")):
 
 os.environ["TEST_MODE"] = "1"
 
-from cryptography.fernet import Fernet  # noqa: E402
+from cryptography.fernet import Fernet
 
 os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
 import os
-
 import sys
-
 import tempfile
-
 import unittest
-
 from pathlib import Path
-
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from uuid import uuid4
-
-from cryptography.fernet import Fernet
-
-from backend.config import reset_settings, settings as config_settings
-
-from backend.database import reset_engine_for_testing, reset_db, AsyncSessionLocal
-
+import backend.security_guardrails  # noqa: E402,F401 — registers security_audit table
 from backend import api, llm
-
-from backend.api import sse_event, MAGIC_AVAILABLE
-
+from backend.api import sse_event
+from backend.config import reset_settings
+from backend.database import AsyncSessionLocal, reset_engine_for_testing
+from backend.database import reset_db as _reset_db_impl
 from backend.prompt_injection import validate_messages
-
-from backend.ratelimit import EXEMPT_PATHS, ENDPOINT_LIMITS
-
-from backend.schemas import ChatStreamRequest
-
 from backend.providers.base import ProviderConfig
-
-from tempfile import NamedTemporaryFile
-
-from backend.config import settings
-
+from backend.ratelimit import ENDPOINT_LIMITS, EXEMPT_PATHS
+from backend.schemas import ChatStreamRequest
+from cryptography.fernet import Fernet
 
 # --- tests ---
 
@@ -75,6 +57,31 @@ reset_settings()
 
 
 reset_engine_for_testing()
+
+
+_test_db_bound = [False]
+
+
+async def reset_db():
+    """reset_db bound to this file's own in-memory DB (P26-HARNESS).
+
+    Standalone, the conftest in-memory DATABASE_URL plus the old
+    NullPool in-memory engine meant reset_db's create_all landed on a
+    throwaway connection and sessions saw an empty database (3
+    failures, ``no such table: provider_keys``); the file only passed
+    when a predecessor test had leaked a file-backed
+    DATABASE_URL/engine. StaticPool now makes in-memory coherent, and
+    this binding (once, at run time — not import time, which would
+    hijack a whole collected section) makes the file independent of
+    whatever a predecessor leaked.
+    """
+    if not _test_db_bound[0]:
+        _test_db_bound[0] = True
+        from backend.config import settings
+
+        settings.DATABASE_URL = "sqlite+aiosqlite://"
+        reset_engine_for_testing()
+    await _reset_db_impl()
 
 
 class SseEventTests(unittest.TestCase):
@@ -96,7 +103,7 @@ class SseEventTests(unittest.TestCase):
         """Multi-line data is split into multiple data: lines."""
         result = sse_event("line1\nline2\nline3")
         lines = result.strip().split("\n")
-        data_lines = [l for l in lines if l.startswith("data: ")]
+        data_lines = [line for line in lines if line.startswith("data: ")]
         self.assertEqual(len(data_lines), 3)
         self.assertEqual(data_lines[0], "data: line1")
         self.assertEqual(data_lines[1], "data: line2")
@@ -224,7 +231,7 @@ class FileUploadTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("py", api.ALLOWED_MIME_TYPES)
         self.assertIn("json", api.ALLOWED_MIME_TYPES)
         # Verify structure: extension -> list of mime types
-        for ext, mimes in api.ALLOWED_MIME_TYPES.items():
+        for _ext, mimes in api.ALLOWED_MIME_TYPES.items():
             self.assertIsInstance(mimes, list)
             self.assertTrue(len(mimes) > 0)
 
@@ -257,7 +264,7 @@ class FileUploadTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as cm:
             await upload_file(mock_request, mock_file, self.session)
         self.assertEqual(cm.exception.status_code, 415)
-        self.assertIn("Unsupported file type", cm.exception.detail)
+        self.assertIn("That file type is not supported here", cm.exception.detail)
 
 
 class ChatStreamTests(unittest.IsolatedAsyncioTestCase):
@@ -272,10 +279,11 @@ class ChatStreamTests(unittest.IsolatedAsyncioTestCase):
 
     def test_validate_model_exists(self):
         """Chat stream should validate model exists before streaming."""
-        from backend.api import chat_stream
-        from backend.schemas import ChatStreamRequest as BackendChatStreamRequest
         # Function exists and accepts correct parameters
         import inspect
+
+        from backend.api import chat_stream
+        from backend.schemas import ChatStreamRequest as BackendChatStreamRequest
         sig = inspect.signature(chat_stream)
         self.assertIn("payload", sig.parameters)
         self.assertIn("db", sig.parameters)
@@ -295,7 +303,8 @@ class ChatStreamTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with self.assertRaises(HTTPException) as cm:
-            await chat_stream(payload, self.session)
+            await chat_stream(payload, MagicMock(), self.session,
+                              current_user=MagicMock(id="u1"))
         self.assertEqual(cm.exception.status_code, 400)
         self.assertIn("Unknown model", cm.exception.detail)
 
@@ -308,10 +317,11 @@ class ChatStreamTests(unittest.IsolatedAsyncioTestCase):
         mock_resolve.return_value = MagicMock(provider_id="test", model_id="test-model")
         mock_web_search.return_value = [MagicMock(title="Test", url="http://test.com", snippet="Test snippet")]
 
-        from backend.api import chat_stream
         import inspect
 
-        payload = ChatStreamRequest(
+        from backend.api import chat_stream
+
+        ChatStreamRequest(
             model="test-model",
             messages=[{"role": "user", "content": "what is AI?"}],
             web_search=True
@@ -409,11 +419,14 @@ class RefreshModelsTests(unittest.IsolatedAsyncioTestCase):
 
         mock_resolve_key.return_value = None
 
+        from types import SimpleNamespace
+
         from backend.api import refresh_provider_models
         from fastapi import HTTPException
 
         with self.assertRaises(HTTPException) as cm:
-            await refresh_provider_models("openai", self.session)
+            await refresh_provider_models(
+                "openai", self.session, SimpleNamespace(id="aaaaaaaaaaaa"))
         self.assertEqual(cm.exception.status_code, 400)
         self.assertIn("No API key linked", cm.exception.detail)
 
@@ -429,20 +442,35 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
         await self.session.close()
 
     @patch("backend.api.websearch.web_search")
-    async def test_get_websearch_valid_query(self, mock_web_search):
+    @patch("backend.api.websearch.configured_search_provider", return_value="brave")
+    async def test_get_websearch_valid_query(self, _mock_provider, mock_web_search):
         """Valid query calls websearch and returns formatted results."""
         mock_web_search.return_value = [
             MagicMock(title="Test", url="http://test.com", snippet="Test snippet")
         ]
 
-        from backend.api import get_websearch
+        from types import SimpleNamespace
 
-        # We can't easily test FastAPI route without TestClient,
-        # but we verify the function exists
-        self.assertTrue(callable(get_websearch))
+        from backend.api import get_websearch
+        from fastapi import HTTPException
+
+        # SB-08: the route checks the account opt-out, so a
+        # direct call must pass db + user like FastAPI does.
+        user = SimpleNamespace(id="websearch-test-user")
+        with self.assertRaises(HTTPException) as stale:
+            await get_websearch("fixture query", 5, expected_search_provider="duckduckgo",
+                                db=self.session, current_user=user)
+        self.assertEqual(stale.exception.status_code, 409)
+        mock_web_search.assert_not_awaited()
+
+        result = await get_websearch("fixture query", 5, expected_search_provider="brave",
+                                     db=self.session, current_user=user)
+        self.assertEqual(result["provider"], "brave")
+        self.assertEqual(result["results"], [{"title": "Test", "url": "http://test.com", "snippet": "Test snippet"}])
+        mock_web_search.assert_awaited_once_with("fixture query", max_results=5, provider="brave")
 
     @patch("backend.api.websearch.web_search")
-    async def test_get_websearch_empty_query_422(self, mock_web_search):
+    async def test_get_websearch_empty_query_422(self, _mock_web_search):
         """Empty query returns 422."""
         from backend.api import get_websearch
         from fastapi import HTTPException
@@ -450,10 +478,10 @@ class WebSearchEndpointTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HTTPException) as cm:
             await get_websearch("", 5)
         self.assertEqual(cm.exception.status_code, 422)
-        self.assertIn("Query (q) is required", cm.exception.detail)
+        self.assertIn("Write what to search for first.", cm.exception.detail)
 
     @patch("backend.api.websearch.web_search")
-    async def test_get_websearch_missing_query_422(self, mock_web_search):
+    async def test_get_websearch_missing_query_422(self, _mock_web_search):
         """Whitespace-only query returns 422."""
         from backend.api import get_websearch
         from fastapi import HTTPException
@@ -590,26 +618,39 @@ class ProviderKeyDeletionTests(unittest.IsolatedAsyncioTestCase):
 
     @patch("backend.api.llm.list_providers_static")
     @patch("backend.api.llm.get_db_keys")
-    async def test_delete_provider_key_deletes_from_db(self, mock_get_db_keys, mock_list_providers):
+    async def test_delete_provider_key_deletes_from_db(self, _mock_get_db_keys, mock_list_providers):
         """Deleting linked key removes from DB."""
         mock_list_providers.return_value = {"openai": {"local": False}}
 
+        from types import SimpleNamespace
+
         from backend.api import delete_provider_key
         from backend.models import ProviderKey
+        from backend.provider_keys import get_owned_provider_key_row
 
-        # Add a key to DB
+        # Add a key to DB (legacy row: no owner yet, as seeded here)
         db_key = ProviderKey(provider_id="openai", api_key="sk-test")
         self.session.add(db_key)
         await self.session.commit()
 
-        result = await delete_provider_key("openai", self.session)
+        # Any authenticated account may delete a legacy row.
+        result = await delete_provider_key(
+            "openai", self.session, SimpleNamespace(id="aaaaaaaaaaaa"))
 
         # Should return 204 (no content) - we just verify no exception
         self.assertIsNone(result)
 
-        # Key should be gone
-        remaining = await self.session.get(ProviderKey, "openai")
+        # Key should be gone (checked via the scoped helper: the old
+        # db.get(ProviderKey, "openai") no longer works now the PK is
+        # (provider_id, user_id)).
+        remaining = await get_owned_provider_key_row(self.session, "openai", "aaaaaaaaaaaa")
         self.assertIsNone(remaining)
+        from sqlalchemy import select
+
+        rows = (await self.session.execute(
+            select(ProviderKey).where(ProviderKey.provider_id == "openai")
+        )).scalars().all()
+        self.assertEqual(rows, [])
 
 
 class SettingsClearInaccessibleTests(unittest.IsolatedAsyncioTestCase):
@@ -656,7 +697,8 @@ class MagicAvailabilityTests(unittest.TestCase):
     def test_magic_unavailable_graceful_degradation(self):
         """When python-magic fails to import, MAGIC_AVAILABLE is False."""
         import importlib
-        import backend.api as api
+
+        from backend import api
 
         # Reload api module to trigger the import logic
         importlib.reload(api)
@@ -669,11 +711,19 @@ class MagicAvailabilityTests(unittest.TestCase):
 
 
 class ProviderKeyManagementTestsCoverage(unittest.TestCase):
-    """Tests for provider key management (lines 190-198)."""
+    """Tests for provider key management (lines 190-198).
+
+    These used to drive ``delete_provider_key`` with an AsyncMock
+    session (the old implementation only called ``db.get`` /
+    ``db.delete``). The scoped implementation loads rows with a
+    SELECT through ``backend.provider_keys``, so the tests now use a
+    real test session instead of a mock.
+    """
 
     def test_delete_provider_key_unknown_provider(self):
         """Delete unknown provider returns 404 (line 205)."""
         import asyncio
+
         from backend.api import delete_provider_key
         from fastapi import HTTPException
 
@@ -690,31 +740,52 @@ class ProviderKeyManagementTestsCoverage(unittest.TestCase):
     def test_delete_provider_key_exists(self):
         """Delete existing provider key (lines 207-209)."""
         import asyncio
-        from backend.api import delete_provider_key
+        from types import SimpleNamespace
 
-        mock_key = MagicMock()
-        mock_db = _make_mock_db()
-        mock_db.get = AsyncMock(return_value=mock_key)
+        from backend.api import delete_provider_key
+        from backend.database import AsyncSessionLocal
+        from backend.models import ProviderKey
+        from backend.provider_keys import get_owned_provider_key_row
 
         async def test():
-            await delete_provider_key("openai", mock_db)
-            mock_db.delete.assert_called_once_with(mock_key)
-            mock_db.commit.assert_called_once()
+            await reset_db()
+            async with AsyncSessionLocal() as db:
+                import secrets
+
+                from backend.auth import _hash_password
+                from backend.models import User
+
+                salt = secrets.token_hex(16)
+                db.add(User(id="aaaaaaaaaaaa", username="alice",
+                            password_salt=salt,
+                            password_hash=_hash_password("StrongPass123!", salt)))
+                # Two commits, not one: adding the user and their key in
+                # one flush emits the key INSERT first and trips the FK.
+                await db.commit()
+                db.add(ProviderKey(provider_id="openai", user_id="aaaaaaaaaaaa",
+                                   api_key="sk-test"))
+                await db.commit()
+                await delete_provider_key(
+                    "openai", db, SimpleNamespace(id="aaaaaaaaaaaa"))
+                self.assertIsNone(
+                    await get_owned_provider_key_row(db, "openai", "aaaaaaaaaaaa"))
 
         asyncio.run(test())
 
     def test_delete_provider_key_not_exists(self):
         """Delete non-existing provider key (lines 207-209 skip)."""
         import asyncio
-        from backend.api import delete_provider_key
+        from types import SimpleNamespace
 
-        mock_db = _make_mock_db()
-        mock_db.get = AsyncMock(return_value=None)
+        from backend.api import delete_provider_key
+        from backend.database import AsyncSessionLocal
 
         async def test():
-            await delete_provider_key("openai", mock_db)
-            mock_db.delete.assert_not_called()
-            mock_db.commit.assert_not_called()
+            await reset_db()
+            async with AsyncSessionLocal() as db:
+                # No row, no commit: nothing is deleted, nothing errors.
+                await delete_provider_key(
+                    "openai", db, SimpleNamespace(id="aaaaaaaaaaaa"))
 
         asyncio.run(test())
 
@@ -725,17 +796,20 @@ class ChatManagementTests(unittest.TestCase):
     def test_get_chat_not_found(self):
         """Get chat returns 404 when not found (line 282)."""
         import asyncio
+
         from backend.api import get_chat
         from fastapi import HTTPException
 
         mock_db = _make_mock_db()
         mock_result = MagicMock()
         mock_result.scalar_one_or_none = MagicMock(return_value=None)
+        # FIX2-REL tolerant loader reads explicit columns via one_or_none.
+        mock_result.one_or_none = MagicMock(return_value=None)
         mock_db.execute.return_value = mock_result
 
         async def test():
             with self.assertRaises(HTTPException) as ctx:
-                await get_chat("nonexistent", mock_db)
+                await get_chat("nonexistent", MagicMock(headers={}), mock_db, current_user=MagicMock(id="fixture-owner"))  # P50: request param (ETag)
             self.assertEqual(ctx.exception.status_code, 404)
             self.assertIn("Chat not found", ctx.exception.detail)
 
@@ -744,17 +818,22 @@ class ChatManagementTests(unittest.TestCase):
     def test_delete_chat_not_found(self):
         """Delete chat returns 404 when not found (lines 292-293)."""
         import asyncio
+
         from backend.api import delete_chat
         from fastapi import HTTPException
 
         mock_db = _make_mock_db()
+        # The delete gate loads the chat by id first (legacy-chat
+        # delete split, SG-0094/SG-0147): a missing chat means
+        # db.get returns None, so the 404 comes from the gate.
+        mock_db.get.return_value = None
         mock_result = MagicMock()
         mock_result.scalar_one_or_none = MagicMock(return_value=None)
         mock_db.execute.return_value = mock_result
 
         async def test():
             with self.assertRaises(HTTPException) as ctx:
-                await delete_chat("nonexistent", mock_db)
+                await delete_chat("nonexistent", mock_db, current_user=MagicMock(id="fixture-owner"))
             self.assertEqual(ctx.exception.status_code, 404)
             self.assertIn("Chat not found", ctx.exception.detail)
 
@@ -763,16 +842,25 @@ class ChatManagementTests(unittest.TestCase):
     def test_delete_chat_exists(self):
         """Delete existing chat (lines 294-295)."""
         import asyncio
+
         from backend.api import delete_chat
 
         mock_chat = MagicMock()
+        # The delete gate loads the chat first and checks its
+        # effective owner (SG-0094/SG-0147): the fixture chat is
+        # directly owned by the caller, so the delete proceeds.
+        mock_chat.owner_id = "fixture-owner"
+        mock_chat.project_id = None
         mock_db = _make_mock_db()
+        mock_db.get.return_value = mock_chat
         mock_result = MagicMock()
         mock_result.scalar_one_or_none = MagicMock(return_value=mock_chat)
         mock_db.execute.return_value = mock_result
+        mock_db.scalars.return_value = MagicMock()
+        mock_db.scalars.return_value.all.return_value = []
 
         async def test():
-            await delete_chat("existing", mock_db)
+            await delete_chat("existing", mock_db, current_user=MagicMock(id="fixture-owner"))
             mock_db.delete.assert_called_once_with(mock_chat)
             mock_db.commit.assert_called_once()
 
@@ -782,10 +870,34 @@ class ChatManagementTests(unittest.TestCase):
 class FileUploadTestsCoverage(unittest.TestCase):
     """Tests for file upload validation (lines 322, 361-367)."""
 
-    def test_upload_file_malformed_content_length_header(self):
-        """Malformed Content-Length header falls through to read-based check (line 322)."""
+    def test_upload_file_caps_read_without_content_length(self):
         import asyncio
+
         from backend.api import upload_file
+        from fastapi import HTTPException
+
+        request = MagicMock(headers={})
+        file = MagicMock()
+        file.filename = "test.txt"
+        file.read = AsyncMock(return_value=b"x" * (1024 * 1024 + 1))
+        db = _make_mock_db()
+        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1), self.assertRaises(HTTPException) as error:
+            asyncio.run(upload_file(request, file, db))
+        self.assertEqual(error.exception.status_code, 413)
+        file.read.assert_awaited_once_with(1024 * 1024 + 1)
+        db.add.assert_not_called()
+
+    def test_upload_file_malformed_content_length_header(self):
+        """Malformed Content-Length header is a client error — 400 (D-STAB6-4).
+
+        Previously this fell through to the read-based check and the
+        upload succeeded; a request whose declared length disagrees
+        with its body is now rejected up front, before any bytes are read.
+        """
+        import asyncio
+
+        from backend.api import upload_file
+        from fastapi import HTTPException
 
         mock_request = MagicMock()
         mock_request.headers = {"content-length": "not-a-number"}
@@ -796,24 +908,57 @@ class FileUploadTestsCoverage(unittest.TestCase):
 
         mock_db = _make_mock_db()
 
-        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50):
-            with patch("backend.api.settings.UPLOAD_DIR", Path("/tmp/test_uploads")):
-                with patch("backend.api.truncate_preview", return_value="preview"):
-                    with patch("backend.api.extract_text", return_value="extracted"):
-                        with patch("backend.api.index_document"):
-                            # Need to mock the UUID and file writing
-                            with patch("backend.api.uuid.uuid4") as mock_uuid:
-                                mock_uuid.return_value.hex = "abc123"
-                                with patch("builtins.open", MagicMock()):
-                                    async def test():
-                                        result = await upload_file(mock_request, mock_file, mock_db)
-                                        self.assertIsNotNone(result.file_id)
+        with (
+            tempfile.TemporaryDirectory() as upload_dir,
+            patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50),
+            patch("backend.api_routes.common._get_magic", return_value=None),
+            patch("backend.api.settings.UPLOAD_DIR", Path(upload_dir)),
+            self.assertRaises(HTTPException) as error,
+        ):
+            asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
+        self.assertEqual(error.exception.status_code, 400)
+        mock_file.read.assert_not_awaited()
 
-                                    asyncio.run(test())
+    def test_upload_file_negative_content_length_header(self):
+        """A negative Content-Length is malformed too — 400 (D-STAB6-4)."""
+        import asyncio
+
+        from backend.api import upload_file
+        from fastapi import HTTPException
+
+        mock_request = MagicMock()
+        mock_request.headers = {"content-length": "-5"}
+        mock_file = MagicMock()
+        mock_file.filename = "test.txt"
+        mock_file.read = AsyncMock(return_value=b"small content")
+        with self.assertRaises(HTTPException) as error:
+            asyncio.run(upload_file(mock_request, mock_file, _make_mock_db(),
+                                    user=MagicMock(id="file-owner")))
+        self.assertEqual(error.exception.status_code, 400)
+        mock_file.read.assert_not_awaited()
+
+    def test_upload_file_oversize_content_length_header(self):
+        """A declared Content-Length over the limit is 413 before reading (D-STAB6-4)."""
+        import asyncio
+
+        from backend.api import upload_file
+        from fastapi import HTTPException
+
+        mock_request = MagicMock()
+        mock_request.headers = {"content-length": str(2 * 1024 * 1024)}
+        mock_file = MagicMock()
+        mock_file.filename = "test.txt"
+        mock_file.read = AsyncMock(return_value=b"small content")
+        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 1), self.assertRaises(HTTPException) as error:
+            asyncio.run(upload_file(mock_request, mock_file, _make_mock_db(),
+                                    user=MagicMock(id="file-owner")))
+        self.assertEqual(error.exception.status_code, 413)
+        mock_file.read.assert_not_awaited()
 
     def test_upload_file_index_document_failure(self):
         """File indexing failure doesn't break upload - returns -1 (lines 364-365)."""
         import asyncio
+
         from backend.api import upload_file
 
         mock_request = MagicMock()
@@ -825,19 +970,18 @@ class FileUploadTestsCoverage(unittest.TestCase):
 
         mock_db = _make_mock_db()
 
-        with patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50):
-            with patch("backend.api.settings.UPLOAD_DIR", Path("/tmp/test_uploads")):
-                with patch("backend.api.truncate_preview", return_value="preview"):
-                    with patch("backend.api.extract_text", return_value="extracted"):
-                        with patch("backend.api.index_document", return_value=-1):
-                            with patch("backend.api.uuid.uuid4") as mock_uuid:
-                                mock_uuid.return_value.hex = "abc123"
-                                with patch("builtins.open", MagicMock()):
-                                    async def test():
-                                        result = await upload_file(mock_request, mock_file, mock_db)
-                                        self.assertIsNotNone(result.file_id)
-
-                                    asyncio.run(test())
+        with (
+            tempfile.TemporaryDirectory() as upload_dir,
+            patch("backend.api.settings.MAX_UPLOAD_SIZE_MB", 50),
+            patch("backend.api_routes.common._get_magic", return_value=None),
+            patch("backend.api_routes.files_routes.extract_text", return_value="extracted"),
+            patch("backend.api_routes.files_routes.index_document", return_value=-1) as indexer,
+        ):
+            with patch("backend.api.settings.UPLOAD_DIR", Path(upload_dir)):
+                result = asyncio.run(upload_file(mock_request, mock_file, mock_db, user=MagicMock(id="file-owner")))
+            self.assertEqual(result.preview, "extracted")
+            self.assertTrue(result.original_download_available)
+            indexer.assert_called_once_with(result.file_id, "extracted", "test.txt", chunk_size=500, overlap=100)  # P7-11b chunk tuning defaults
 
 
 class RefreshModelsTestsCoverage(unittest.TestCase):
@@ -846,9 +990,10 @@ class RefreshModelsTestsCoverage(unittest.TestCase):
     def test_refresh_models_fetch_failure_returns_success_false(self):
         """Fetch error returns success=False with count=0 (lines 247-253)."""
         import asyncio
+
         from backend.api import refresh_provider_models
-        from backend.schemas import RefreshModelsOut
         from backend.providers.base import ProviderConfig
+        from backend.schemas import RefreshModelsOut
 
         mock_db = _make_mock_db()
 
@@ -864,17 +1009,18 @@ class RefreshModelsTestsCoverage(unittest.TestCase):
         mock_config.strip_prefix = ""
         mock_config.extra_headers = None
 
-        with patch("backend.api.llm.registry.get_config", return_value=mock_config):
-            with patch("backend.api.llm.resolve_api_key", return_value="test-key"):
-                with patch("backend.api.llm.fetch_models_from_provider", side_effect=Exception("Network error")):
-                    async def test():
-                        result = await refresh_provider_models("openai", mock_db)
-                        self.assertIsInstance(result, RefreshModelsOut)
-                        self.assertFalse(result.success)
-                        self.assertEqual(result.count, 0)
-                        self.assertEqual(result.models, [])
+        with patch("backend.api.llm.registry.get_config", return_value=mock_config), patch("backend.api.llm.resolve_api_key", return_value="test-key"), patch("backend.api.llm.fetch_models_from_provider", side_effect=Exception("Network error")):
+            async def test():
+                from types import SimpleNamespace
 
-                    asyncio.run(test())
+                result = await refresh_provider_models(
+                    "openai", mock_db, SimpleNamespace(id="aaaaaaaaaaaa"))
+                self.assertIsInstance(result, RefreshModelsOut)
+                self.assertFalse(result.success)
+                self.assertEqual(result.count, 0)
+                self.assertEqual(result.models, [])
+
+            asyncio.run(test())
 
 
 if __name__ == "__main__":

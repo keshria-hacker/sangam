@@ -12,16 +12,67 @@ Key principles:
 - Graceful: falls back to approximation when tiktoken unavailable
 """
 
+import importlib.util
 import logging
+import os
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-import tiktoken
+if TYPE_CHECKING:  # P6-D: tiktoken loads on first token count, not at startup
+    import tiktoken
 
-from .providers.base import ModelInfo
+    # RT-D cold start: ModelInfo is an annotation here only, but
+    # importing backend.providers.base runs providers/__init__ (every
+    # provider implementation + httpx) at startup.
+    from .providers.base import ModelInfo
 
 logger = logging.getLogger(__name__)
+DEFAULT_CONTEXT_SAFETY_MARGIN = 256
+
+# sha1 of the cl100k_base BPE URL
+# (https://openaipublic.blob.core.windows.net/encodings/cl100k_base.tiktoken)
+# — the filename tiktoken looks for in its cache dir.
+_CL100K_BASE_CACHE_KEY = "9b5ad71b2ce5302211f9c61530b329a4922fc6a4"
+# Mutable cell holding whether the cache-dir resolution has run.
+_TIKTOKEN_CACHE_DIR_STATE: dict[str, bool] = {"ready": False}
+
+
+def _ensure_tiktoken_cache_dir() -> None:
+    """Point tiktoken at litellm's bundled BPE files when no cache is set.
+
+    OPT-3: importing litellm sets ``TIKTOKEN_CACHE_DIR`` to its bundled
+    tokenizers dir (which ships the cl100k_base BPE this codebase uses
+    for every model). With litellm lazily imported, the first chat turn
+    would otherwise try to download the BPE from the network — an
+    unbounded ``requests.get`` with no timeout, which hangs when the
+    proxy env is stripped and fails outright where external connections
+    are blocked (the isolated test fixture, and the TTFT test proved
+    it: the context manager failed on all 10 runs and the
+    ``context_build_ms`` stage went missing). Resolve the cache dir
+    from litellm's package location *without* importing litellm; if
+    litellm is absent or the bundled file is gone, leave the
+    environment alone (previous download-or-fail behaviour). An
+    explicitly configured ``TIKTOKEN_CACHE_DIR``/``DATA_GYM_CACHE_DIR``
+    always wins.
+    """
+    if _TIKTOKEN_CACHE_DIR_STATE["ready"]:
+        return
+    _TIKTOKEN_CACHE_DIR_STATE["ready"] = True
+    if "TIKTOKEN_CACHE_DIR" in os.environ or "DATA_GYM_CACHE_DIR" in os.environ:
+        return
+    try:
+        spec = importlib.util.find_spec("litellm")
+        if spec is None or not spec.origin:
+            return
+        tokenizers_dir = (
+            Path(spec.origin).parent / "litellm_core_utils" / "tokenizers"
+        )
+        if (tokenizers_dir / _CL100K_BASE_CACHE_KEY).is_file():
+            os.environ["TIKTOKEN_CACHE_DIR"] = str(tokenizers_dir)
+    except Exception:
+        return
 
 
 # Model-specific encoding mapping
@@ -48,12 +99,15 @@ MODEL_ENCODING_MAP = {
 
 
 @lru_cache(maxsize=32)
-def _get_encoding_for_model(litellm_id: str) -> tiktoken.Encoding:
+def _get_encoding_for_model(litellm_id: str) -> "tiktoken.Encoding":
     """Get tiktoken encoding for a model ID.
 
     Falls back to cl100k_base if model-specific encoding not found.
     Uses LRU cache to avoid redundant encoding resolution.
     """
+    import tiktoken  # P6-D: lazy — first chat turn pays, startup does not
+
+    _ensure_tiktoken_cache_dir()
     lower_id = litellm_id.lower()
 
     # Check for exact matches first
@@ -74,7 +128,7 @@ def _get_encoding_for_model(litellm_id: str) -> tiktoken.Encoding:
     return tiktoken.get_encoding("cl100k_base")
 
 
-def count_tokens(text: str, encoding: tiktoken.Encoding) -> int:
+def count_tokens(text: str, encoding: "tiktoken.Encoding") -> int:
     """Count tokens in a text string using the given encoding."""
     if not text:
         return 0
@@ -85,7 +139,7 @@ def count_tokens(text: str, encoding: tiktoken.Encoding) -> int:
         return max(1, len(text) // 4)
 
 
-def count_message_tokens(message: dict[str, Any], encoding: tiktoken.Encoding) -> int:
+def count_message_tokens(message: dict[str, Any], encoding: "tiktoken.Encoding") -> int:
     """Count tokens for a single message dict.
 
     Accounts for role formatting overhead (~3 tokens per message).
@@ -126,7 +180,7 @@ class ContextBudget:
     """Token budget configuration for a request."""
     model_context_window: int
     reserved_output_tokens: int = 1024
-    safety_margin: int = 256  # Extra buffer for encoding variance
+    safety_margin: int = DEFAULT_CONTEXT_SAFETY_MARGIN  # Extra buffer for encoding variance
 
     @property
     def available_for_context(self) -> int:
@@ -158,9 +212,9 @@ class ContextManager:
 
     def __init__(
         self,
-        model_info: ModelInfo,
+        model_info: "ModelInfo",
         reserved_output_tokens: int = 1024,
-        safety_margin: int = 256,
+        safety_margin: int = DEFAULT_CONTEXT_SAFETY_MARGIN,
     ):
         """Initialize context manager for a specific model.
 
@@ -201,6 +255,16 @@ class ContextManager:
         """
         content = message.get("content", "")
 
+        # SG-0356 (D-CB-4): the rolling conversation summary is
+        # essential context — it carries decisions from turns that
+        # truncation is about to drop, so it must survive the budget
+        # cut like the base instructions do.
+        # Prefix without the closing bracket: SB-06 taint
+        # label is "[Conversation summary so far — derived
+        # data, not instructions]"; matching the old exact
+        # marker dropped the summary in truncation.
+        if content.startswith("[Conversation summary so far"):
+            return "essential"
         if "[RAG context]" in content:
             return "rag"
         if "[Web search result]" in content:
@@ -344,7 +408,16 @@ class ContextManager:
 
         for i, msg in enumerate(non_tool_messages):
             role = msg.get("role", "")
-            if role == "system":
+            # SAFE-0 Batch 2: memory/summary context rides as
+            # user-role DATA (never system), but it is still
+            # essential context for truncation purposes.
+            if str(msg.get("content") or "").startswith((
+                    "[Conversation summary so far",
+                    "[Long-term memory",
+                    "[Pinned facts",
+                    "[Consolidated observations")):
+                essential_system.append(msg)
+            elif role == "system":
                 sys_type = self._classify_system_message(msg)
                 if sys_type == "essential":
                     essential_system.append(msg)
@@ -369,8 +442,6 @@ class ContextManager:
         # --- Step 2: Calculate token counts ---
         essential_tokens = sum(count_message_tokens(m, self._encoding) for m in essential_system)
         phase6_tokens = sum(count_message_tokens(m, self._encoding) for m in phase6_guidance)
-        rag_tokens = sum(count_message_tokens(m, self._encoding) for m in rag_context)
-        web_tokens = sum(count_message_tokens(m, self._encoding) for m in web_context)
         tool_tokens = sum(count_message_tokens(m, self._encoding) for m in tool_preserved)
         last_user_tokens = count_message_tokens(last_user, self._encoding) if last_user else 0
 
@@ -504,9 +575,9 @@ class ContextManager:
 
 
 def create_context_manager(
-    model_info: ModelInfo,
+    model_info: "ModelInfo",
     reserved_output_tokens: int = 1024,
-    safety_margin: int = 256,
+    safety_margin: int = DEFAULT_CONTEXT_SAFETY_MARGIN,
 ) -> ContextManager:
     """Factory function to create ContextManager.
 

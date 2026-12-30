@@ -16,35 +16,61 @@ from __future__ import annotations
 import time
 from collections import defaultdict
 from contextlib import suppress
-from dataclasses import dataclass
-
-from .config import settings
+from .config import clean_base_url, settings
 
 # ---------------------------------------------------------------------------
 # Abstract interface (duck-typed — same signatures as SlidingWindowStore)
 # ---------------------------------------------------------------------------
 
-@dataclass
-class RateLimitResult:
-    """Result of a rate-limit check."""
-    allowed: bool
-    headers: dict[str, str]
-
-
 # ---------------------------------------------------------------------------
 # In-memory fallback (same algorithm as ratelimit.SlidingWindowStore)
 # ---------------------------------------------------------------------------
+
+# FIX4-SEC: bound on distinct in-memory buckets. Keys are partly
+# attacker-chosen (ip:path, login_fail:<username>), and a bucket was
+# only pruned when its own key returned — one-hit keys accumulated
+# for the life of the process (5,000 distinct paths = 5,000 buckets,
+# verified). Past the cap, expired buckets are swept first; only if
+# still over are the oldest non-security buckets dropped. Security
+# buckets (login/pairing failure counters) are never evicted early:
+# flooding distinct keys must not reset a lockout.
+_MAX_BUCKETS = 8192
+_SECURITY_KEY_PREFIXES = ("login_fail:", "device_claim_fail:")
+
 
 class MemoryStore:
     """Thread-safe in-memory sliding-window store, identical to the original."""
 
     def __init__(self) -> None:
         self._buckets: dict[str, list[float]] = defaultdict(list)
+        self._windows: dict[str, int] = {}
+
+    def _sweep(self, now: float) -> None:
+        if len(self._buckets) <= _MAX_BUCKETS:
+            return
+        expired = [
+            key for key, bucket in self._buckets.items()
+            if not bucket
+            or bucket[-1] < now - self._windows.get(key, 60)
+        ]
+        for key in expired:
+            self._buckets.pop(key, None)
+            self._windows.pop(key, None)
+        if len(self._buckets) <= _MAX_BUCKETS:
+            return
+        for key in list(self._buckets):
+            if len(self._buckets) <= _MAX_BUCKETS:
+                break
+            if key.startswith(_SECURITY_KEY_PREFIXES):
+                continue
+            self._buckets.pop(key, None)
+            self._windows.pop(key, None)
 
     async def check_limit(
         self, key: str, limit: int, window_seconds: int,
     ) -> tuple[bool, dict[str, str]]:
         now = time.time()
+        self._windows[key] = window_seconds
         self._clean_old(key, window_seconds)
         bucket = self._buckets[key]
         current = len(bucket)
@@ -57,20 +83,43 @@ class MemoryStore:
         if current >= limit:
             return False, headers
         bucket.append(now)
+        self._sweep(now)
         return True, headers
 
     async def reset_limit(self, key: str) -> None:
         """Clear all recorded hits for *key* (e.g. on successful login)."""
         self._buckets.pop(key, None)
+        self._windows.pop(key, None)
+
+    async def is_limited(self, key: str, limit: int, window_seconds: int) -> bool:
+        """P7-2b: peek without recording — failure-only limiters check
+        first and record only on failure, so waiting/success polls
+        never burn the budget (the old claim poll-lockout)."""
+        self._clean_old(key, window_seconds)
+        return len(self._buckets.get(key, ())) >= limit
+
+    async def record_hit(self, key: str, window_seconds: int) -> None:
+        self._windows[key] = window_seconds
+        self._clean_old(key, window_seconds)
+        now = time.time()
+        self._buckets[key].append(now)
+        self._sweep(now)
 
     async def close(self) -> None:
         """No-op for in-memory store."""
 
     def _clean_old(self, key: str, window_seconds: int) -> None:
         cutoff = time.time() - window_seconds
-        bucket = self._buckets[key]
+        bucket = self._buckets.get(key)
+        if bucket is None:
+            return
         while bucket and bucket[0] < cutoff:
             bucket.pop(0)
+        if not bucket:
+            # P40-NIGHT: prune the empty bucket so distinct ip:path
+            # keys do not accumulate for the life of the process.
+            self._buckets.pop(key, None)
+            self._windows.pop(key, None)
 
 
 # ---------------------------------------------------------------------------
@@ -86,7 +135,10 @@ class RedisStore:
     """
 
     def __init__(self, redis_url: str | None = None) -> None:
-        self._redis_url = redis_url or settings.REDIS_URL
+        # P51B93-A: spaces-only URL is not configured (memory
+        # fallback), and a copy-pasted URL is cleaned like config.
+        self._redis_url = (clean_base_url(redis_url)
+                           or clean_base_url(settings.REDIS_URL) or None)
         self._client: object | None = None  # redis.asyncio.Redis | None
         self._closed = False
 
@@ -113,14 +165,26 @@ class RedisStore:
     ) -> tuple[bool, dict[str, str]]:
         now = time.time()
         cutoff = now - window_seconds
+        # FIX4-SEC: unique member per hit (str(now) collided for
+        # same-instant hits, undercounting), and a refused hit is
+        # removed again below — the old code added every attempt
+        # before counting, so hammering during a lockout kept
+        # refreshing the window and the lockout never expired
+        # (MemoryStore never appended refused hits; the two stores
+        # disagreed).
+        import uuid
+
+        member = f"{now}:{uuid.uuid4().hex}"
         try:
             client = await self._get_client()
             pipe = client.pipeline(transaction=True)
             pipe.zremrangebyscore(key, "-inf", cutoff)
             pipe.zcard(key)
-            pipe.zadd(key, {str(now): now})
+            pipe.zadd(key, {member: now})
             pipe.expire(key, window_seconds * 2)
             _, current_count, _, _ = await pipe.execute()
+            if current_count >= limit:
+                await client.zrem(key, member)
         except Exception:
             return await self._fallback.check_limit(key, limit, window_seconds)
 
@@ -151,6 +215,29 @@ class RedisStore:
             with suppress(Exception):  # Redis is already degraded; fallback cleared.
                 await self._client.delete(key)
 
+    async def is_limited(self, key: str, limit: int, window_seconds: int) -> bool:
+        """Peek without recording (see MemoryStore.is_limited)."""
+        try:
+            client = await self._get_client()
+            await client.zremrangebyscore(key, "-inf", time.time() - window_seconds)
+            return await client.zcard(key) >= limit
+        except Exception:
+            return await self._fallback.is_limited(key, limit, window_seconds)
+
+    async def record_hit(self, key: str, window_seconds: int) -> None:
+        now = time.time()
+        try:
+            client = await self._get_client()
+            pipe = client.pipeline(transaction=True)
+            import uuid
+
+            pipe.zremrangebyscore(key, "-inf", now - window_seconds)
+            pipe.zadd(key, {f"{now}:{uuid.uuid4().hex}": now})
+            pipe.expire(key, window_seconds * 2)
+            await pipe.execute()
+        except Exception:
+            await self._fallback.record_hit(key, window_seconds)
+
     async def close(self) -> None:
         if self._closed:
             return
@@ -177,7 +264,7 @@ async def get_rate_limit_store() -> RedisStore | MemoryStore:
     if _store_instance is not None:
         return _store_instance
 
-    if settings.REDIS_URL:
+    if clean_base_url(settings.REDIS_URL):
         store = RedisStore()
         try:
             # Prove the connection works before caching.

@@ -4,16 +4,17 @@ Integration tests for the auth API flow.
 The app enforces single-user mode (register works only when no users exist).
 Tests create one user and reuse its token for authenticated endpoints.
 """
-import sys
-import unittest
 import os
+import sys
 import tempfile
+import unittest
 from pathlib import Path
 
 # Enable test mode to disable rate limiting and set test master key
 # Must be set BEFORE any backend imports
 os.environ["TEST_MODE"] = "1"
 from cryptography.fernet import Fernet
+
 _test_key = Fernet.generate_key().decode()
 os.environ["MASTER_KEY"] = _test_key
 
@@ -30,19 +31,23 @@ if TEST_DB_PATH.exists():
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_PATH}"
 
 # Now import backend modules - the DATABASE_URL is set before they import settings
-from backend.config import reset_settings, settings as config_settings
+from backend.config import reset_settings
+from backend.config import settings as config_settings
+
 reset_settings()
 config_settings.DATABASE_URL = os.environ["DATABASE_URL"]
 
 # Import database and initialize - must come AFTER settings are configured
+import asyncio
+
 from backend.database import init_db, reset_db
 from backend.ratelimit_redis import reset_rate_limit_store_for_testing
-import asyncio
+
 asyncio.run(init_db())
 
 # Import and create app AFTER database is initialized with test settings
-from httpx import ASGITransport, AsyncClient
 from backend.main import create_app
+from httpx import ASGITransport, AsyncClient
 
 app = create_app()
 

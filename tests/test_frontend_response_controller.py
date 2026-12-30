@@ -80,8 +80,32 @@ class FrontendResponseControllerTests(unittest.TestCase):
         """)
         self.assertEqual([item for item in seen if item[0] == "text"], [["text", "valid"]])
 
+    def test_sequence_gap_flushes_valid_prefix_and_rejects_suffix(self):
+        result = self._run_controller_script("""
+            const seen = [];
+            const controller = createResponseController({
+              textDelta: (text) => seen.push(['text', text]),
+              messageEnd: () => seen.push(['end']),
+              error: (error) => seen.push(['error', error.code]),
+            });
+            const send = (data) => controller.handleSSE({event:'response_event', data});
+            send({type:'message_start', sequence:0});
+            send({type:'text_start', sequence:1});
+            send({type:'text_delta', sequence:2, content:'Valid prefix'});
+            send({type:'text_delta', sequence:4, content:'A later fragment'});
+            send({type:'text_end', sequence:5});
+            send({type:'message_end', sequence:6});
+            controller.handleSSE({event:'message', data:'[DONE]'});
+            console.log(JSON.stringify({seen, terminal: controller.terminal}));
+        """)
+        self.assertEqual(result, {
+            "seen": [["text", "Valid prefix"], ["error", "missing_response_event"]],
+            "terminal": True,
+        })
+
     def test_buffer_coalesces_multiple_deltas_before_flush(self):
-        """Verify that multiple rapid text_delta events are coalesced into a single flush."""
+        """FIX5: first delta paints immediately; later rapid deltas
+        coalesce into one flush."""
         seen = self._run_controller_script("""
             const seen = [];
             const controller = createResponseController({
@@ -93,13 +117,11 @@ class FrontendResponseControllerTests(unittest.TestCase):
             controller.handleSSE({event: 'response_event', data: JSON.stringify({type:'text_delta', message_id:'m1', sequence:2, content:'Hel'})});
             controller.handleSSE({event: 'response_event', data: JSON.stringify({type:'text_delta', message_id:'m1', sequence:3, content:'lo '})});
             controller.handleSSE({event: 'response_event', data: JSON.stringify({type:'text_delta', message_id:'m1', sequence:4, content:'World'})});
-            // Only one textDelta should have fired after flush
+            // First delta immediate + one coalesced flush
             controller.flush();
             console.log(JSON.stringify(seen));
         """)
-        # Should get exactly one textDelta with all content coalesced
-        self.assertEqual(len([s for s in seen if s[0] == 'text']), 1)
-        self.assertEqual(seen[0], ['text', 'Hel' + 'lo ' + 'World'])
+        self.assertEqual(seen, [['text', 'Hel'], ['text', 'lo World']])
 
     def test_flush_on_text_end(self):
         """Verify text_end triggers automatic flush of buffered content."""
@@ -121,3 +143,76 @@ class FrontendResponseControllerTests(unittest.TestCase):
         self.assertEqual(len(textDeltas), 1)
         self.assertEqual(textDeltas[0][1], 'Hello')
         self.assertIn(['textEnd'], seen)
+
+    # SG-0554 / SG-0560 (D-PERF-9/10): destroy() + getRenderStats().
+    def test_destroy_cancels_pending_flush(self):
+        """A pending rAF flush must never fire after destroy(): the
+        buffered text is dropped, not emitted into a dead view."""
+        result = self._run_controller_script("""
+            const seen = [];
+            const controller = createResponseController({
+              textDelta: (text) => seen.push(text),
+            });
+            const send = (payload) => controller.handleSSE({event:'response_event', data:JSON.stringify(payload)});
+            send({type:'message_start', message_id:'m1', sequence:0});
+            send({type:'text_start', message_id:'m1', sequence:1});
+            send({type:'text_delta', message_id:'m1', sequence:2, content:'first-paints'});
+            send({type:'text_delta', message_id:'m1', sequence:3, content:'never-rendered'});
+            controller.destroy();
+            const stats = controller.getRenderStats();
+            await new Promise((r) => setTimeout(r, 20));
+            console.log(JSON.stringify({seen, destroyed: stats.destroyed,
+                pendingTextChars: stats.pendingTextChars, flushCount: stats.flushCount}));
+        """)
+        # FIX5: first token already painted; pending rest dropped.
+        self.assertEqual(result["seen"], ["first-paints"])
+        self.assertTrue(result["destroyed"])
+        self.assertEqual(result["pendingTextChars"], 0)
+        self.assertEqual(result["flushCount"], 0)
+
+    def test_late_events_ignored_after_destroy_and_flush_is_noop(self):
+        result = self._run_controller_script("""
+            const seen = [];
+            const controller = createResponseController({
+              textDelta: (text) => seen.push(text),
+            });
+            const send = (payload) => controller.handleSSE({event:'response_event', data:JSON.stringify(payload)});
+            send({type:'message_start', message_id:'m1', sequence:0});
+            send({type:'text_start', message_id:'m1', sequence:1});
+            send({type:'text_delta', message_id:'m1', sequence:2, content:'first'});
+            controller.flush();
+            controller.destroy();
+            controller.destroy(); // idempotent
+            send({type:'text_delta', message_id:'m1', sequence:3, content:'late'});
+            controller.flush(); // no-op after destroy
+            await new Promise((r) => setTimeout(r, 20));
+            console.log(JSON.stringify({seen, destroyed: controller.getRenderStats().destroyed}));
+        """)
+        self.assertEqual(result["seen"], ["first"])
+        self.assertTrue(result["destroyed"])
+
+    def test_render_stats_after_burst(self):
+        """getRenderStats() reports flush count + handler ms after a
+        burst; pending sizes drop to 0 after flush."""
+        result = self._run_controller_script("""
+            const controller = createResponseController({
+              textDelta: () => {},
+            });
+            const send = (payload) => controller.handleSSE({event:'response_event', data:JSON.stringify(payload)});
+            send({type:'message_start', message_id:'m1', sequence:0});
+            send({type:'text_start', message_id:'m1', sequence:1});
+            for (let i = 0; i < 50; i++) {
+              send({type:'text_delta', message_id:'m1', sequence:2 + i, content:'word' + i + ' '});
+            }
+            const before = controller.getRenderStats();
+            controller.flush();
+            const after = controller.getRenderStats();
+            console.log(JSON.stringify({before, after}));
+        """)
+        before, after = result["before"], result["after"]
+        self.assertGreater(before["pendingTextChars"], 0)
+        self.assertEqual(after["pendingTextChars"], 0)
+        self.assertGreaterEqual(after["flushCount"], 1)
+        self.assertGreaterEqual(after["totalFlushMs"], 0)
+        self.assertGreaterEqual(after["maxFlushMs"], 0)
+        self.assertGreaterEqual(after["maxFlushMs"], after["totalFlushMs"] / max(after["flushCount"], 1) - 0.01)

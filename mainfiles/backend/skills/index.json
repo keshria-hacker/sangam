@@ -1,0 +1,1017 @@
+{
+  "generated_by": "scripts/check_skill_index.py",
+  "packages": [
+    {
+      "description": "Agent loop discipline \u2014 when to act vs ask, tool-use hygiene, and verify-don't-trust loops for reliable autonomous work.",
+      "name": "agent-loop",
+      "skills": [
+        "tool-discipline"
+      ],
+      "source": "earendil-works/pi",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Turn ideas, plans, and codebases into clear Mermaid architecture diagrams that render right in the chat.",
+      "name": "diagramming",
+      "skills": [
+        "typed-diagram-ir"
+      ],
+      "source": "sangam-native",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Create docx, pdf, pptx and xlsx documents with deterministic stdlib-only scripts \u2014 no new dependencies.",
+      "name": "document-creation",
+      "skills": [
+        "docx",
+        "pdf",
+        "pptx",
+        "xlsx"
+      ],
+      "source": "sangam-native",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Enforced engineering workflow \u2014 grill, spec, tickets, implement, TDD, review, handoff, retro. Sangam-native methodology skills.",
+      "name": "engineering",
+      "skills": [
+        "grill",
+        "glossary",
+        "to-spec",
+        "to-tickets",
+        "implement",
+        "tdd",
+        "diagnosing-bugs",
+        "code-review",
+        "ponytail",
+        "handoff",
+        "retro",
+        "coding-guidelines",
+        "verify-before-done",
+        "doubt-check",
+        "source-check"
+      ],
+      "source": "sangam-native",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Core research workflows \u2014 literature review and synthesis, data analysis and statistics, evidence-traceable writing, citation hygiene and management. A curated starter set inspired by the 177-skill science pack library (K-Dense-AI/scientific-agent-skills); every skill carries its own validation checklist that the agent loop must run before declaring the step done.",
+      "name": "science-essentials",
+      "skills": [
+        "literature-review",
+        "data-analysis",
+        "citation-hygiene",
+        "science-lit-review",
+        "citation-verify",
+        "statistical-analysis",
+        "network-analysis",
+        "publication-figures",
+        "large-scale-processing",
+        "exploratory-data-analysis",
+        "hypothesis-generation",
+        "scientific-brainstorming",
+        "evidence-traceable-writing",
+        "citation-management",
+        "scientific-document-processing"
+      ],
+      "source": "sangam-native",
+      "template_files": [
+        "literature-synthesis",
+        "research-report"
+      ],
+      "templates": [],
+      "themes": [],
+      "version": "1.1.0"
+    },
+    {
+      "description": "Spec-Driven Development workflow \u2014 constitution, specify, plan, tasks, implement. Turns vague ideas into verified working software.",
+      "name": "spec-driven",
+      "skills": [
+        "sdd-workflow"
+      ],
+      "source": "github/the spec chain",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Taste and quality discipline \u2014 substantive frontend design without ornament clutter, and severity-tiered review checklists. Sangam-native, inspired by the the blind-A/B gate and severity tiers review patterns.",
+      "name": "taste-quality",
+      "skills": [
+        "design-taste",
+        "review-checklist",
+        "smallest-change-review"
+      ],
+      "source": "sangam-native",
+      "template_files": [],
+      "templates": [],
+      "themes": [],
+      "version": "1.0.0"
+    }
+  ],
+  "skills": [
+    {
+      "category": "engineering",
+      "description": "Reviews API designs for REST/GraphQL best practices, consistency, versioning, error handling, and documentation quality.",
+      "id": "api-design",
+      "invocation": "both",
+      "name": "API Design Reviewer",
+      "origin": "config",
+      "pack": null,
+      "path": "mainfiles/config/skills/api-design/SKILL.md",
+      "tags": [],
+      "triggers": []
+    },
+    {
+      "category": "engineering",
+      "description": "The agent loop's behaviour contract: think before coding, simplest change that works, surgical changes only, goals you can verify. Every run closes with assumptions, [step] \u2192 verify: [check] success criteria, and changed-lines traceability; the review step flags changed lines that do not trace to the request. Use when writing code, reviewing a change, or closing out a run.",
+      "id": "behaviour-contract",
+      "invocation": "both",
+      "name": "Behaviour Contract",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/behaviour-contract/SKILL.md",
+      "tags": [
+        "behaviour-contract",
+        "surgical",
+        "think-before-coding",
+        "goal-driven",
+        "run-contract"
+      ],
+      "triggers": [
+        "/behaviour-contract",
+        "behaviour contract",
+        "surgical change",
+        "think before coding",
+        "goal-driven",
+        "run contract"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Audit and fix citations \u2014 verify claims trace to sources, format references consistently, catch citation drift. Use when auditing or fixing citations in a draft.",
+      "id": "citation-hygiene",
+      "invocation": "both",
+      "name": "Citation Hygiene",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/citation-hygiene/SKILL.md",
+      "tags": [
+        "research",
+        "citations",
+        "writing"
+      ],
+      "triggers": []
+    },
+    {
+      "category": "knowledge",
+      "description": "Citation management \u2014 keep a clean reference library: collect, deduplicate, and organise references so every citation in a draft resolves to one entry. Use when managing references or building a bibliography.",
+      "id": "citation-management",
+      "invocation": "both",
+      "name": "Citation Management",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/citation-management/SKILL.md",
+      "tags": [
+        "references",
+        "bibliography",
+        "reference-library"
+      ],
+      "triggers": [
+        "manage my references",
+        "citation library",
+        "organise my bibliography"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Verify citations in a draft deterministically \u2014 every in-text citation must resolve to a reference-list entry, every reference must be cited, duplicates and malformed DOIs are flagged. Use when checking references, citations, or a bibliography in a draft.",
+      "id": "citation-verify",
+      "invocation": "both",
+      "name": "Citation Verify",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/citation-verify/SKILL.md",
+      "tags": [
+        "research",
+        "citations",
+        "verification"
+      ],
+      "triggers": [
+        "verify citations",
+        "check references",
+        "check the bibliography"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Review code on two axes in parallel \u2014 Standards (correctness, security, style, tests) and Spec (does it do what the spec asked, nothing more). Severity-graded findings; critical issues block. Use when reviewing code or a diff for correctness, security, and spec fit.",
+      "id": "code-review",
+      "invocation": "both",
+      "name": "Code Review",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/code-review/SKILL.md",
+      "tags": [
+        "code-review",
+        "review",
+        "quality"
+      ],
+      "triggers": [
+        "review this code",
+        "code review",
+        "review my change"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Behavioural guardrails for code work: think before coding, simplest change first, surgical edits only, and a verifiable success check before reporting done. Injected by default for code-agent runs. Use when doing code work in an agent run.",
+      "id": "coding-guidelines",
+      "invocation": "both",
+      "name": "Coding Guidelines",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/coding-guidelines/SKILL.md",
+      "tags": [
+        "coding",
+        "guidelines",
+        "simplicity",
+        "verification"
+      ],
+      "triggers": [
+        "write code",
+        "implement this",
+        "fix the code",
+        "change the code"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Enforces consistent coding standards across projects with automated linting rules, formatting, and best practices for multiple languages.",
+      "id": "coding-standards",
+      "invocation": "user",
+      "name": "Coding Standards Enforcer",
+      "origin": "config",
+      "pack": null,
+      "path": "mainfiles/config/skills/coding-standards/SKILL.md",
+      "tags": [],
+      "triggers": []
+    },
+    {
+      "category": "engineering",
+      "description": "Rigorous data analysis workflow \u2014 understand, clean, explore, model, and report with reproducible code. Use when analysing a dataset and reporting findings.",
+      "id": "data-analysis",
+      "invocation": "both",
+      "name": "Data Analysis",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/data-analysis/SKILL.md",
+      "tags": [
+        "data",
+        "science",
+        "statistics",
+        "python"
+      ],
+      "triggers": []
+    },
+    {
+      "category": "engineering",
+      "description": "Systematically debugs errors and failures \u2014 gathers symptoms, forms hypotheses, isolates the cause, and proposes a verified fix.",
+      "id": "debugging",
+      "invocation": "both",
+      "name": "Debugging Assistant",
+      "origin": "config",
+      "pack": null,
+      "path": "mainfiles/config/skills/debugging/SKILL.md",
+      "tags": [],
+      "triggers": []
+    },
+    {
+      "category": "design",
+      "description": "Frontend taste discipline: remove ornaments and add substance \u2014 larger type, fields of colour, real content \u2014 so a page reads as designed, not decorated. Check the result against a short rubric before shipping. Use when reviewing or polishing frontend design before shipping.",
+      "id": "design-taste",
+      "invocation": "both",
+      "name": "Design Taste",
+      "origin": "pack",
+      "pack": "taste-quality",
+      "path": "mainfiles/backend/skills/packs/taste-quality/skills/design-taste/SKILL.md",
+      "tags": [
+        "design",
+        "frontend",
+        "taste",
+        "critique"
+      ],
+      "triggers": [
+        "design this page",
+        "make it look good",
+        "frontend design",
+        "improve the ui"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Diagnose a bug through a phase-gated loop \u2014 reproduce (must go red first), minimise, hypothesise, instrument, fix, regression-test. A fix that never reproduced the bug is not accepted. Use when a bug needs finding, not just patching.",
+      "id": "diagnosing-bugs",
+      "invocation": "both",
+      "name": "Diagnosing Bugs",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/diagnosing-bugs/SKILL.md",
+      "tags": [
+        "diagnosing-bugs",
+        "debugging",
+        "bug",
+        "red-first"
+      ],
+      "triggers": [
+        "diagnose this bug",
+        "diagnosing bugs",
+        "debug this",
+        "find the bug"
+      ]
+    },
+    {
+      "category": "productivity",
+      "description": "Write clear, structured documentation for a stated topic and audience \u2014 overview, concepts, steps, and examples, with nothing invented.",
+      "id": "docs-writing",
+      "invocation": "both",
+      "name": "Docs Writing",
+      "origin": "config",
+      "pack": null,
+      "path": "mainfiles/config/skills/docs-writing/SKILL.md",
+      "tags": [
+        "docs",
+        "documentation",
+        "writing"
+      ],
+      "triggers": [
+        "write docs",
+        "document this",
+        "write documentation"
+      ]
+    },
+    {
+      "category": "productivity",
+      "description": "Create Word (.docx) documents deterministically with a stdlib-only script \u2014 title plus headed sections, no Office install or new dependency needed. Output is a valid ZIP with Word content types. Use when the user asks for a Word document.",
+      "id": "docx",
+      "invocation": "both",
+      "name": "docx",
+      "origin": "pack",
+      "pack": "document-creation",
+      "path": "mainfiles/backend/skills/packs/document-creation/skills/docx/SKILL.md",
+      "tags": [
+        "docx",
+        "document",
+        "word",
+        "generation"
+      ],
+      "triggers": [
+        "create a docx",
+        "make a word document",
+        "generate a docx"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Attack your own plan before building it: list the assumptions, try to break each one, and keep only what survives. Use when the work is risky, irreversible, or expensive work, or whenever the first plan arrived too easily.",
+      "id": "doubt-check",
+      "invocation": "both",
+      "name": "Doubt Check",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/doubt-check/SKILL.md",
+      "tags": [
+        "doubt",
+        "assumptions",
+        "risk"
+      ],
+      "triggers": [
+        "doubt check",
+        "attack this plan",
+        "what could go wrong"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Evidence-traceable writing \u2014 write so every claim traces to a retrieved source: one citation per claim, numbers with sources, conflicts and thin evidence disclosed, never asserted. Use when writing up research findings.",
+      "id": "evidence-traceable-writing",
+      "invocation": "both",
+      "name": "Evidence-Traceable Writing",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/evidence-traceable-writing/SKILL.md",
+      "tags": [
+        "evidence",
+        "writing",
+        "traceability"
+      ],
+      "triggers": [
+        "evidence-traceable writing",
+        "every claim traced to its source"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Exploratory data analysis \u2014 look at a dataset before modelling it: distributions, missingness, outliers, and relationships, with plots that guide the next step. Use when first looking at a new dataset.",
+      "id": "exploratory-data-analysis",
+      "invocation": "both",
+      "name": "Exploratory Data Analysis",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/exploratory-data-analysis/SKILL.md",
+      "tags": [
+        "exploration",
+        "distributions",
+        "missing-data"
+      ],
+      "triggers": [
+        "explore this dataset",
+        "exploratory data analysis"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Keep the project's GLOSSARY.md \u2014 one word where twenty would do. Every term has exactly one definition, the agent loop loads the glossary every turn, and every save is a new version. Use when naming something new, or when two words are being used for one thing.",
+      "id": "glossary",
+      "invocation": "both",
+      "name": "Glossary",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/glossary/SKILL.md",
+      "tags": [
+        "glossary",
+        "terminology",
+        "naming",
+        "consistency"
+      ],
+      "triggers": [
+        "define this term",
+        "add to the glossary",
+        "what do we call this"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Relentlessly interview the user until every branch of the design tree is resolved, before any code is written. Asks one question at a time, plays the design back, and ends with a confirmed decision list. Use when the design is unresolved and questions must be settled before coding.",
+      "id": "grill",
+      "invocation": "both",
+      "name": "Grill",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/grill/SKILL.md",
+      "tags": [
+        "grill",
+        "interview",
+        "design",
+        "requirements"
+      ],
+      "triggers": [
+        "grill me",
+        "grill",
+        "interview me about"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Compress a session into a compact continuation document: goal, decisions, what is done, what is open, and the exact next step \u2014 so another session or agent can resume without re-asking everything. Use when a session must be handed off or resumed later.",
+      "id": "handoff",
+      "invocation": "both",
+      "name": "Handoff",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/handoff/SKILL.md",
+      "tags": [
+        "handoff",
+        "continuity",
+        "documentation"
+      ],
+      "triggers": [
+        "write a handoff",
+        "handoff",
+        "summarize for continuation"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Evidence-bounded hypothesis generation \u2014 turn what the evidence actually shows into testable hypotheses, each with its falsifier stated up front. Use when moving from findings to the next experiment or study.",
+      "id": "hypothesis-generation",
+      "invocation": "both",
+      "name": "Hypothesis Generation",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/hypothesis-generation/SKILL.md",
+      "tags": [
+        "hypotheses",
+        "research-design"
+      ],
+      "triggers": [
+        "generate hypotheses",
+        "hypothesis generation"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Build from an approved spec and ticket graph, ticket by ticket, in dependency order. Verify each ticket before moving on, and never mark work done on an untested change. Use when building from an approved spec and ticket graph.",
+      "id": "implement",
+      "invocation": "both",
+      "name": "Implement",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/implement/SKILL.md",
+      "tags": [
+        "implement",
+        "build",
+        "execution"
+      ],
+      "triggers": [
+        "implement the spec",
+        "implement",
+        "build this"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Large-scale data processing \u2014 stream or chunk data that does not fit in memory, keep every step reproducible, and measure before optimising. Use when a dataset is too large for one pass in memory.",
+      "id": "large-scale-processing",
+      "invocation": "both",
+      "name": "Large-Scale Processing",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/large-scale-processing/SKILL.md",
+      "tags": [
+        "big-data",
+        "chunking",
+        "streaming"
+      ],
+      "triggers": [
+        "process this large dataset",
+        "out-of-core"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Structured literature review \u2014 map what is known, find the gaps, and synthesize findings with traceable claims. Use when mapping what is known about a topic and finding the gaps.",
+      "id": "literature-review",
+      "invocation": "both",
+      "name": "Literature Review",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/literature-review/SKILL.md",
+      "tags": [
+        "research",
+        "science",
+        "literature"
+      ],
+      "triggers": []
+    },
+    {
+      "category": "engineering",
+      "description": "Network and graph analysis \u2014 build the graph from explicit edge rules, measure centrality and community structure, and check that the result survives a null model. Use when analysing relationships, connections, or flows as a network.",
+      "id": "network-analysis",
+      "invocation": "both",
+      "name": "Network Analysis",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/network-analysis/SKILL.md",
+      "tags": [
+        "networks",
+        "graphs",
+        "centrality"
+      ],
+      "triggers": [
+        "network analysis",
+        "graph centrality"
+      ]
+    },
+    {
+      "category": "productivity",
+      "description": "Create PDF documents deterministically with a stdlib-only hand-rolled writer \u2014 title plus headed sections, no PDF library needed. Output starts with %PDF. Use when the user asks for a PDF document.",
+      "id": "pdf",
+      "invocation": "both",
+      "name": "pdf",
+      "origin": "pack",
+      "pack": "document-creation",
+      "path": "mainfiles/backend/skills/packs/document-creation/skills/pdf/SKILL.md",
+      "tags": [
+        "pdf",
+        "document",
+        "generation"
+      ],
+      "triggers": [
+        "create a pdf",
+        "make a pdf",
+        "generate a pdf"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Reuse-first code work: before writing code, stop at the first ladder rung that holds \u2014 need, existing code, stdlib, platform, installed dependency, one-liner, then the minimum that works with one small test. Review, audit, and debt-harvest commands included. Use when writing code, reviewing a change, auditing the repo, or listing shortcut debt.",
+      "id": "ponytail",
+      "invocation": "both",
+      "name": "Ponytail",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/ponytail/SKILL.md",
+      "tags": [
+        "ponytail",
+        "reuse-first",
+        "reuse-ladder",
+        "review",
+        "audit",
+        "debt"
+      ],
+      "triggers": [
+        "/ponytail-review",
+        "/ponytail-audit",
+        "/ponytail-debt",
+        "reuse ladder",
+        "reuse-first",
+        "shortcut debt"
+      ]
+    },
+    {
+      "category": "productivity",
+      "description": "Create PowerPoint (.pptx) decks deterministically with a stdlib-only script \u2014 a title slide with headed bullet lines, no new dependency needed. Use when the user asks for a PowerPoint deck.",
+      "id": "pptx",
+      "invocation": "both",
+      "name": "pptx",
+      "origin": "pack",
+      "pack": "document-creation",
+      "path": "mainfiles/backend/skills/packs/document-creation/skills/pptx/SKILL.md",
+      "tags": [
+        "pptx",
+        "presentation",
+        "slides",
+        "generation"
+      ],
+      "triggers": [
+        "create a pptx",
+        "make slides",
+        "generate a pptx"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Publication-quality figures \u2014 one message per figure, honest axes, colourblind-safe palettes, and vector output with the data behind it. Use when making a figure for a paper, report, or presentation.",
+      "id": "publication-figures",
+      "invocation": "both",
+      "name": "Publication Figures",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/publication-figures/SKILL.md",
+      "tags": [
+        "figures",
+        "visualization",
+        "plotting"
+      ],
+      "triggers": [
+        "publication-quality figure",
+        "figure for publication"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Post-session retrospective: what worked, what broke, and one concrete environment or process improvement to carry forward. Evidence-based, no blame, one action only. Use when a session ends and its lessons must be captured.",
+      "id": "retro",
+      "invocation": "both",
+      "name": "Retro",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/retro/SKILL.md",
+      "tags": [
+        "retro",
+        "retrospective",
+        "improvement"
+      ],
+      "triggers": [
+        "run a retro",
+        "retro",
+        "retrospective"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Severity-tiered code review: report every finding as blocker, suggestion, or nit on one shared scale, so reviews from different reviewers are comparable and blockers can never hide in prose. Use when reviewing a change and findings must be severity-tiered and comparable.",
+      "id": "review-checklist",
+      "invocation": "both",
+      "name": "Review Checklist",
+      "origin": "pack",
+      "pack": "taste-quality",
+      "path": "mainfiles/backend/skills/packs/taste-quality/skills/review-checklist/SKILL.md",
+      "tags": [
+        "review",
+        "checklist",
+        "severity",
+        "code-review"
+      ],
+      "triggers": [
+        "review this",
+        "check this change",
+        "review the diff"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Structured literature review for a research question \u2014 map what is known, find the gaps, and synthesize findings with traceable claims. Use when the user asks for a literature review, a research survey, or what is known about a topic.",
+      "id": "science-lit-review",
+      "invocation": "both",
+      "name": "Science Literature Review",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/science-lit-review/SKILL.md",
+      "tags": [
+        "research",
+        "science",
+        "literature"
+      ],
+      "triggers": [
+        "literature review",
+        "what is known about",
+        "survey the research"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Scientific brainstorming \u2014 generate research directions divergently, then prune them against evidence, feasibility, and what is already known. Use when looking for the next research direction or experiment.",
+      "id": "scientific-brainstorming",
+      "invocation": "both",
+      "name": "Scientific Brainstorming",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/scientific-brainstorming/SKILL.md",
+      "tags": [
+        "brainstorming",
+        "ideation"
+      ],
+      "triggers": [
+        "brainstorm research ideas",
+        "scientific brainstorming"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Scientific document processing \u2014 extract structured information from papers and reports: metadata, tables, methods, and claims, with the source page kept for every fact. Use when pulling structured data out of a paper or report.",
+      "id": "scientific-document-processing",
+      "invocation": "both",
+      "name": "Scientific Document Processing",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/scientific-document-processing/SKILL.md",
+      "tags": [
+        "documents",
+        "extraction",
+        "pdf"
+      ],
+      "triggers": [
+        "extract structured data from this paper",
+        "process this scientific document"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Build software spec-first \u2014 write a constitution, specify the feature, plan the implementation, break it into tasks, then implement with verification. Prevents building the wrong thing. Use when building software spec-first, from a constitution to implementation.",
+      "id": "sdd-workflow",
+      "invocation": "both",
+      "name": "Spec-Driven Development",
+      "origin": "pack",
+      "pack": "spec-driven",
+      "path": "mainfiles/backend/skills/packs/spec-driven/skills/sdd-workflow/SKILL.md",
+      "tags": [
+        "sdd",
+        "the spec chain",
+        "planning",
+        "workflow"
+      ],
+      "triggers": []
+    },
+    {
+      "category": "engineering",
+      "description": "Review a change by the smallest-change rule: reuse first, smallest fix that fully solves the task, every finding backed by a concrete failing case, and a footer stating what was not checked and the risks the user must know. Use when reviewing a change for minimal scope and concrete evidence.",
+      "id": "smallest-change-review",
+      "invocation": "both",
+      "name": "Smallest Change Review",
+      "origin": "pack",
+      "pack": "taste-quality",
+      "path": "mainfiles/backend/skills/packs/taste-quality/skills/smallest-change-review/SKILL.md",
+      "tags": [
+        "review",
+        "smallest-change",
+        "reuse-first",
+        "concrete-case"
+      ],
+      "triggers": [
+        "review this change",
+        "review the diff",
+        "smallest change",
+        "is this change minimal"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Build from the source, not from memory: read the actual docs, code, or data before using an API, library, or claim, and cite what you read. Use whenever a version, signature, price, or fact could have changed.",
+      "id": "source-check",
+      "invocation": "both",
+      "name": "Source Check",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/source-check/SKILL.md",
+      "tags": [
+        "source",
+        "docs",
+        "evidence"
+      ],
+      "triggers": [
+        "source check",
+        "check the docs",
+        "verify the api"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Statistical analysis done honestly \u2014 choose the test from the design, report effect sizes with uncertainty, and correct for multiple comparisons. Use when testing a hypothesis on data or comparing groups.",
+      "id": "statistical-analysis",
+      "invocation": "both",
+      "name": "Statistical Analysis",
+      "origin": "pack",
+      "pack": "science-essentials",
+      "path": "mainfiles/backend/skills/packs/science-essentials/skills/statistical-analysis/SKILL.md",
+      "tags": [
+        "statistics",
+        "hypothesis-testing",
+        "effect-size"
+      ],
+      "triggers": [
+        "statistical test",
+        "effect size",
+        "p-value"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Test-driven development, one vertical slice at a time: RED (failing test first), GREEN (smallest change that passes), REFACTOR. Delete code written before its test. Use when building a feature test-first.",
+      "id": "tdd",
+      "invocation": "both",
+      "name": "TDD",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/tdd/SKILL.md",
+      "tags": [
+        "tdd",
+        "testing",
+        "red-green-refactor"
+      ],
+      "triggers": [
+        "test-driven",
+        "tdd",
+        "write tests first"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Turn a conversation (or a grill decision list) into a short, testable specification: user stories, acceptance criteria, out-of-scope list, and open questions. No implementation details. Use when a conversation must become a testable specification.",
+      "id": "to-spec",
+      "invocation": "both",
+      "name": "To Spec",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/to-spec/SKILL.md",
+      "tags": [
+        "spec",
+        "specification",
+        "requirements"
+      ],
+      "triggers": [
+        "write a spec",
+        "to spec",
+        "turn this into a spec"
+      ]
+    },
+    {
+      "category": "engineering",
+      "description": "Break an approved plan into small, independently verifiable tickets with blocking edges, each completable in one focused session with a stated done criterion. Use when an approved plan must be broken into verifiable tickets.",
+      "id": "to-tickets",
+      "invocation": "both",
+      "name": "To Tickets",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/to-tickets/SKILL.md",
+      "tags": [
+        "tickets",
+        "planning",
+        "tasks",
+        "decomposition"
+      ],
+      "triggers": [
+        "break into tickets",
+        "to tickets",
+        "make tickets"
+      ]
+    },
+    {
+      "category": "behavioral",
+      "description": "Agent loop discipline \u2014 act autonomously on reversible work, verify every side effect, and keep the user in the loop on irreversible ones. Use when running an agent loop that takes actions on the user's behalf.",
+      "id": "tool-discipline",
+      "invocation": "both",
+      "name": "Tool Discipline",
+      "origin": "pack",
+      "pack": "agent-loop",
+      "path": "mainfiles/backend/skills/packs/agent-loop/skills/tool-discipline/SKILL.md",
+      "tags": [
+        "agent",
+        "tools",
+        "autonomy",
+        "verification"
+      ],
+      "triggers": []
+    },
+    {
+      "category": "engineering",
+      "description": "Turn an idea, plan, or codebase into a beautiful Mermaid diagram \u2014 system architecture, data flow, sequence, or ER. Diagrams render live in the chat. Use when the user asks for a diagram of a system, flow, sequence, or data model.",
+      "id": "typed-diagram-ir",
+      "invocation": "both",
+      "name": "Architecture Diagrams",
+      "origin": "pack",
+      "pack": "diagramming",
+      "path": "mainfiles/backend/skills/packs/diagramming/skills/typed-diagram-ir/SKILL.md",
+      "tags": [
+        "diagrams",
+        "mermaid",
+        "architecture",
+        "visualization"
+      ],
+      "triggers": []
+    },
+    {
+      "category": "engineering",
+      "description": "No claim of done without fresh evidence: run the check that proves the claim, read its output, and quote the result. Includes the excuses agents use to skip verification and why each one fails. Use when about to say anything is fixed, passing, or complete.",
+      "id": "verify-before-done",
+      "invocation": "both",
+      "name": "Verify Before Done",
+      "origin": "pack",
+      "pack": "engineering",
+      "path": "mainfiles/backend/skills/packs/engineering/skills/verify-before-done/SKILL.md",
+      "tags": [
+        "verification",
+        "evidence",
+        "done"
+      ],
+      "triggers": [
+        "verify before done",
+        "is it done",
+        "prove it works"
+      ]
+    },
+    {
+      "category": "knowledge",
+      "description": "Searches the live web for up-to-date information on any topic and returns sourced results (title, URL, snippet). Use it whenever the user needs current facts, recent news, documentation, or anything a static model wouldn't reliably know.",
+      "id": "web-search",
+      "invocation": "both",
+      "name": "Web Search",
+      "origin": "config",
+      "pack": null,
+      "path": "mainfiles/config/skills/web-search/SKILL.md",
+      "tags": [
+        "search",
+        "web",
+        "research",
+        "live"
+      ],
+      "triggers": []
+    },
+    {
+      "category": "productivity",
+      "description": "Create Excel (.xlsx) spreadsheets deterministically with a stdlib-only script \u2014 a title row plus data rows, shared strings, no new dependency needed. Use when the user asks for a spreadsheet.",
+      "id": "xlsx",
+      "invocation": "both",
+      "name": "xlsx",
+      "origin": "pack",
+      "pack": "document-creation",
+      "path": "mainfiles/backend/skills/packs/document-creation/skills/xlsx/SKILL.md",
+      "tags": [
+        "xlsx",
+        "spreadsheet",
+        "excel",
+        "generation"
+      ],
+      "triggers": [
+        "create an xlsx",
+        "make a spreadsheet",
+        "generate an xlsx"
+      ]
+    }
+  ],
+  "unparseable": []
+}

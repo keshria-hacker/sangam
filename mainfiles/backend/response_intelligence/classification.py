@@ -8,7 +8,11 @@ from __future__ import annotations
 import re
 from collections import Counter
 
-from .config import config
+from .config import CODE_KEYWORDS, config
+from .corrective_resolution import is_corrective_followup as _is_corrective_followup
+from .language import detect_user_language
+from .proficiency import infer_proficiency
+from .terminology import extract_user_terms
 from .schema import (
     ConversationProfile,
     IntentSignal,
@@ -19,12 +23,44 @@ from .schema import (
 # Pre-compiled regex patterns for common code indicators
 CODE_FENCE_PATTERN = re.compile(r"```[\s\S]*?```")
 INLINE_CODE_PATTERN = re.compile(r"`[^`]+`")
-CODE_KEYWORDS = {
-    "function", "class", "method", "variable", "import", "export", "const", "let", "var",
-    "async", "await", "return", "if", "else", "for", "while", "try", "catch", "finally",
-    "def", "lambda", "async def", "public", "private", "protected", "interface", "type",
-    "struct", "enum", "impl", "trait", "mod", "use", "pub", "fn", "let mut", "match",
-}
+
+
+# Filename/path token (D-AB-1, SG-0264/0265/0278): a name with a
+# known text/code extension ("notes.txt", "main.py", "src/config.py").
+# Lets the router see a file the user named even when no file word is
+# present ("Show me the contents of notes.txt"). URLs are stripped
+# first so "example.com/page.html" is not mistaken for a workspace
+# file; bare extension-less paths ("src/app") are deliberately not
+# detected — the user can name the file with its extension or use a
+# file word ("folder", "project") instead.
+_FILENAME_EXTENSIONS = (
+    "py", "pyw", "js", "jsx", "ts", "tsx", "json", "yaml", "yml", "toml",
+    "md", "markdown", "txt", "rst", "csv", "html", "htm", "css", "scss",
+    "sql", "sh", "bash", "java", "c", "h", "cpp", "hpp", "go", "rs", "rb",
+    "php", "xml", "ini", "cfg", "conf", "log",
+)
+_FILENAME_TOKEN_RE = re.compile(
+    r"\b[\w./-]+\.(?:" + "|".join(_FILENAME_EXTENSIONS) + r")\b")
+_URL_RE = re.compile(r"https?://\S+|www\.\S+")
+# "Edit main.py ..." / "Update config.py ..." — an edit/update/modify
+# verb directly before a filename is an explicit edit request (the
+# most natural phrasing; "Edit the file main.py" is covered by the
+# explicit keywords in capability_orchestration.py). No bare "edit "
+# keyword: "Edit my essay" is an artifact request, not a file edit.
+_EDIT_FILENAME_RE = re.compile(
+    r"\b(?:edit|update|modify)\s+(?:the\s+)?[\w./-]+\.(?:"
+    + "|".join(_FILENAME_EXTENSIONS) + r")\b")
+
+
+def has_filename_token(text: str) -> bool:
+    """True when the text names a workspace file by its filename."""
+    cleaned = _URL_RE.sub(" ", text or "")
+    return bool(_FILENAME_TOKEN_RE.search(cleaned))
+
+
+def is_explicit_edit_request(text: str) -> bool:
+    """True for "Edit main.py ..." / "Update config.py ..." phrasings."""
+    return bool(_EDIT_FILENAME_RE.search(text or ""))
 
 
 def classify_query_mode(
@@ -351,6 +387,16 @@ def detect_intent_signals(
         signals.wants_concise = True
         signals.wants_detailed = False
 
+    # SG-0185 (D-RQ3-4): an explicit no-preamble request ("no
+    # preamble", "skip the intro", "get to the point") is a concise
+    # request even when the message is long — the short-query rule
+    # above only covers messages under CONCISE_THRESHOLD_CHARS.
+    # Same precedence as a detail negation: concise wins over
+    # detailed (a "no preamble" ask is about brevity of form).
+    if any(t in msg_lower for t in config.NO_PREAMBLE_TRIGGERS):
+        signals.wants_concise = True
+        signals.wants_detailed = False
+
     # 3. Direct answer first (factual query)
     if any(t in msg_lower for t in config.DIRECT_ANSWER_TRIGGERS):
         signals.wants_direct_answer = True
@@ -358,6 +404,13 @@ def detect_intent_signals(
     # 4. Follow-up understanding
     if _has_followup_reference(msg_lower, conversation_history):
         signals.has_followup = True
+
+    # SG-0183 (D-RQ2-3): the user is correcting part of the previous
+    # assistant reply. The resolver (corrective_resolution) names the
+    # exact part on the provider-bound message; this flag adds the
+    # "fix only that part, ask when unclear" prompt line.
+    if conversation_history and _is_corrective_followup(msg_lower):
+        signals.has_corrective_reference = True
 
     # 5. Context preservation - handled via profile
 
@@ -401,6 +454,95 @@ def detect_intent_signals(
     # 16. Urgency / brevity
     if any(t in msg_lower for t in config.URGENCY_TRIGGERS):
         signals.urgency = "high"
+
+    # Output-quality eval harness (SG-0206/0231/0232/0242-0245/0250-0252/
+    # 0256/0257/0263/0299): request-side signals for model-output
+    # behaviours. Each flag is pinned by a checker in output_eval.py run
+    # over fixture replies; live-model quality is never claimed from these.
+    if any(t in msg_lower for t in config.ERROR_DETECTION_TRIGGERS):
+        signals.needs_error_detection = True
+
+    if any(t in msg_lower for t in config.ERROR_EXPLANATION_TRIGGERS):
+        signals.needs_error_explanation = True
+
+    if any(t in msg_lower for t in config.DEBUGGING_TRIGGERS):
+        signals.needs_debugging = True
+    elif any(t in msg_lower for t in config.DEBUGGING_WEAK_TRIGGERS):
+        # Generic phrases ("not working", "broken") also describe toasters:
+        # they count as debugging only with code context.
+        if _has_code_context_signal(msg_lower, conversation_history, profile):
+            signals.needs_debugging = True
+
+    if any(t in msg_lower for t in config.REFACTORING_TRIGGERS):
+        signals.needs_refactoring = True
+
+    if any(t in msg_lower for t in config.CHANGE_EXPLANATION_TRIGGERS):
+        signals.needs_change_explanation = True
+
+    if any(t in msg_lower for t in config.MINIMAL_EDIT_TRIGGERS):
+        signals.needs_minimal_edit = True
+
+    if any(t in msg_lower for t in config.PRESERVATION_TRIGGERS):
+        signals.needs_preservation = True
+
+    if _needs_implementation_summary(msg_lower):
+        signals.needs_implementation_summary = True
+
+    if _needs_separated_explanation(msg_lower):
+        signals.needs_separated_explanation = True
+
+    if _is_comparison_request(msg_lower):
+        signals.needs_comparison = True
+
+    # Response-quality / chat-behaviour cluster (SG-0488/0489/0495/
+    # 0496/0505): request-side signals for model-output behaviours.
+    # Each flag is pinned by a checker in output_eval.py run over
+    # fixture replies; live-model quality is never claimed from these.
+    if any(t in msg_lower for t in config.UNCERTAINTY_TRIGGERS):
+        signals.needs_uncertainty = True
+
+    if any(t in msg_lower for t in config.FACT_RECOMMENDATION_TRIGGERS):
+        signals.needs_fact_recommendation_split = True
+
+    if any(t in msg_lower for t in config.MINIMAL_DISCLAIMER_TRIGGERS):
+        signals.needs_minimal_disclaimers = True
+
+    # Citation grounding (SG-0488/0500): a factual request that asks
+    # for sources must cite only retrieved ids, never invented ones.
+    if signals.needs_citations and _is_factual_request(msg_lower):
+        signals.needs_citation_grounding = True
+
+    # Format preservation (SG-0505): an explicitly requested output
+    # format is recorded so _apply_constraints can honour it.
+    requested_format = _detect_requested_format(msg_lower)
+    if requested_format:
+        signals.needs_format_preservation = True
+        signals.requested_format = requested_format
+
+    # Assumption checking (SG-0231): explicit assumption asks, ambiguous
+    # requests (already flagged above), and debugging / error-explanation
+    # requests, where the cause is unstated and the model must say what it
+    # is assuming instead of guessing silently.
+    if (
+        signals.is_ambiguous
+        or signals.needs_debugging
+        or signals.needs_error_explanation
+        or any(t in msg_lower for t in config.ASSUMPTION_TRIGGERS)
+    ):
+        signals.needs_assumption_check = True
+
+    # SG-0187 (D-RQ3-2): the user is confidently writing in a
+    # non-English language the detector can name. "" for English,
+    # unknown, or too-short text — "" never drives a prompt line.
+    signals.user_language = detect_user_language(user_message)
+
+    # SG-0186/SG-0362 (D-RQ3-3): the user coined or quoted a term in
+    # this message or earlier in this conversation (history user
+    # turns only — the assistant's words never establish the user's
+    # terminology). Only presence is recorded here; the terms
+    # themselves are never put into the prompt.
+    if extract_user_terms(user_message, conversation_history):
+        signals.needs_terminology_preservation = True
 
     # Phase 7: Capability hints
     signals.capability_hint = _detect_capability_hint(msg_lower, signals)
@@ -489,6 +631,14 @@ def build_conversation_profile(
     """
     profile = ConversationProfile()
 
+    # SG-0178 (D-RQ2-2): per-conversation proficiency from this chat's
+    # own user turns (current message included). Computed before the
+    # empty-history return so even a first message can state a level
+    # ("I'm a beginner, ...").
+    proficiency = infer_proficiency(conversation_history, current_user_message)
+    profile.proficiency_level = proficiency.level
+    profile.proficiency_evidence = proficiency.evidence
+
     if not conversation_history:
         return profile
 
@@ -541,7 +691,7 @@ def build_conversation_profile(
 async def analyze_request(
     messages: list[dict],
     model_id: str,
-    temperature: float,
+    temperature: float | None,
     chat_id: str | None,
     db: any,  # AsyncSession - typed as any to avoid circular import
     user_override: ResponseGuidance | None = None,
@@ -585,6 +735,18 @@ async def analyze_request(
         if profile.user_prefers_detailed and not intent.wants_concise:
             intent.wants_detailed = True
 
+        # SG-0178 (D-RQ2-2): a confident proficiency inference drives
+        # the depth guidance — but only when no explicit TECH_LOW/HIGH
+        # trigger fired (depth still "auto"). Intermediate leaves
+        # "auto": only confident inferences change guidance. The
+        # code-context override below and the Settings expertise
+        # override in chat_stream_routes keep their precedence.
+        if intent.technical_depth == "auto":
+            if profile.proficiency_level == "expert":
+                intent.technical_depth = "high"
+            elif profile.proficiency_level == "beginner":
+                intent.technical_depth = "low"
+
         if profile.has_code_context:
             intent.technical_depth = "high"
 
@@ -594,12 +756,14 @@ async def analyze_request(
             profile=profile,
         )
 
-    # Build system prompt additions
+    # Build system prompt additions. Constraints are applied FIRST so the
+    # structure additions (numbered steps, bullet points, comparison
+    # table) are actually emitted: building before constraining left the
+    # constraint loop in build_system_prompt_additions reading an empty
+    # dict, so no structure instruction ever reached the model.
+    _apply_constraints(guidance)
     from .prompt_injector import build_system_prompt_additions
     guidance.system_prompt_additions = build_system_prompt_additions(guidance)
-
-    # Add constraints based on signals
-    _apply_constraints(guidance)
 
     return guidance
 
@@ -615,17 +779,126 @@ def _apply_constraints(guidance: ResponseGuidance) -> None:
     if intent.urgency == "high":
         guidance.constraints["max_tokens"] = config_obj.MAX_TOKENS_URGENCY
 
-    if intent.needs_step_by_step:
+    # Explicitly requested output format (SG-0505) wins over every
+    # inferred layout below: it is applied first, and the three setters
+    # after it only fire when no structure is set yet.
+    if intent.needs_format_preservation and "structure" not in guidance.constraints:
+        _FORMAT_STRUCTURE = {
+            "json": "json",
+            "table": "comparison_table",
+            "numbered_list": "numbered_steps",
+            "bullet_list": "bullet_points",
+            "code_block": "code_block",
+        }
+        structure = _FORMAT_STRUCTURE.get(intent.requested_format or "")
+        if structure:
+            guidance.constraints["structure"] = structure
+
+    if intent.needs_step_by_step and "structure" not in guidance.constraints:
         guidance.constraints["structure"] = "numbered_steps"
 
-    if intent.prefers_bullet_points:
+    if intent.prefers_bullet_points and "structure" not in guidance.constraints:
         guidance.constraints["structure"] = "bullet_points"
+
+    # Content-driven layout selection (SG-0206): a comparison request gets
+    # the comparison-table layout, but only when the user did not ask for
+    # an explicit structure — an explicit preference always wins.
+    if intent.needs_comparison and "structure" not in guidance.constraints:
+        guidance.constraints["structure"] = "comparison_table"
 
     if intent.needs_examples:
         guidance.constraints["include_examples"] = True
 
     if intent.needs_citations:
         guidance.constraints["cite_sources"] = True
+
+
+def _has_code_context_signal(
+    msg_lower: str,
+    conversation_history: list[dict] | None,
+    profile: ConversationProfile | None,
+) -> bool:
+    """True when the request carries code context (SG-0244 weak triggers).
+
+    Code fences / inline code in the message or recent history, a profile
+    that already detected code context, or at least two code keywords in
+    the message. Keeps generic phrases such as "not working" or "broken"
+    from flagging non-code requests ("my headphones are not working").
+    """
+    if CODE_FENCE_PATTERN.search(msg_lower) or INLINE_CODE_PATTERN.search(msg_lower):
+        return True
+    if profile and profile.has_code_context:
+        return True
+    if conversation_history:
+        for msg in conversation_history[-config.HISTORY_WINDOW :]:
+            content = msg.get("content", "").lower()
+            if CODE_FENCE_PATTERN.search(content) or INLINE_CODE_PATTERN.search(content):
+                return True
+    words = set(re.findall(r"\b\w+\b", msg_lower))
+    return len(words & CODE_KEYWORDS) >= 2
+
+
+def _needs_implementation_summary(msg_lower: str) -> bool:
+    """True for implement/build/create-code requests (SG-0257).
+
+    Bare "implement" fires on its own; other creation verbs fire only as
+    "<verb> [a] <code object>" so "Add a timeout to this working function"
+    does not fire (the object of "add" is "timeout", not code) while
+    "Add a function to sort the list" does.
+    """
+    if re.search(r"\bimplement\b", msg_lower):
+        return True
+    verbs = "|".join(config.IMPLEMENTATION_VERBS)
+    objects = "|".join(config.IMPLEMENTATION_OBJECTS)
+    # An optional adjective may sit between the article and the object
+    # ("Write a Python function", "Build a retry helper").
+    return bool(
+        re.search(
+            rf"\b(?:{verbs})\s+(?:a\s+|an\s+|the\s+)?(?:[a-z]+\s+)?(?:{objects})\b",
+            msg_lower,
+        )
+    )
+
+
+def _needs_separated_explanation(msg_lower: str) -> bool:
+    """True when the request asks for explanation AND code (SG-0242).
+
+    Requires a creation verb plus a code object alongside "explain", so
+    "Explain this code" (explanation of existing code, no new
+    implementation) does not fire, while "Write a function … and explain
+    how it works" does.
+    """
+    if "explain" not in msg_lower:
+        return False
+    if not re.search(r"\b(write|implement|create|build)\b", msg_lower):
+        return False
+    return any(
+        word in msg_lower
+        for word in ("function", "code", "script", "implementation", "class", "module")
+    )
+
+
+def _is_comparison_request(msg_lower: str) -> bool:
+    """True for comparison requests (SG-0206 layout selection)."""
+    return any(t in msg_lower for t in config.COMPARISON_TRIGGERS)
+
+
+def _detect_requested_format(msg_lower: str) -> str:
+    """Return the output format the user explicitly asked for (SG-0505),
+    or "" when none was. JSON first: "as JSON" is unambiguous, while
+    "as a table" also fires the comparison layout — both end at the
+    same table structure, so either detection order is safe there."""
+    if re.search(r"\b(as json|in json|json format|as a json object)\b", msg_lower):
+        return "json"
+    if re.search(r"\b(as a table|in a table|as a markdown table)\b", msg_lower):
+        return "table"
+    if re.search(r"\b(as a numbered list|as numbered steps|numbered list)\b", msg_lower):
+        return "numbered_list"
+    if re.search(r"\b(as bullet points|as a bullet list|in bullet points)\b", msg_lower):
+        return "bullet_list"
+    if re.search(r"\b(as code|in a code block|as a code block|as a fenced code block)\b", msg_lower):
+        return "code_block"
+    return ""
 
 
 def _detect_capability_hint(msg_lower: str, signals: IntentSignal) -> str:
@@ -644,8 +917,15 @@ def _detect_capability_hint(msg_lower: str, signals: IntentSignal) -> str:
         # But only if not just explaining
         if not signals.wants_direct_answer and not signals.technical_depth == "low":
             return "file"
+    # D-AB-1: a named file is a concrete referent, stronger than a bare
+    # word like "project" — "Show me the contents of notes.txt" names
+    # its file even though no file word is present. No direct-answer
+    # guard here: offering read_file for "What does config.py do?" is
+    # helpful, not a false positive.
+    if has_filename_token(msg_lower):
+        return "file"
     # Research context
-    if any(word in msg_lower for word in ["news", "latest", "current", "today", "recent", "up to date", "who won", "what happened"]):
+    if any(word in msg_lower for word in ["news", "latest", "current", "today", "recent", "up to date", "who won", "what happened", "weather"]):
         return "web"
     return "none"
 
@@ -654,6 +934,9 @@ def _detect_tool_need(msg_lower: str, signals: IntentSignal) -> str:
     """Detect tool need level from message and signals."""
     # High confidence: explicit tool requests
     if any(phrase in msg_lower for phrase in ["list files", "read file", "search web", "execute code", "run code"]):
+        return "likely"
+    # SG-0492: an explicit calculation request needs the calculator.
+    if re.search(r"\b(?:use (?:the )?calculator|calculate|compute|verify (?:the |this )?calculation)\b", msg_lower) and re.search(r"\d", msg_lower):
         return "likely"
     # Medium: context suggests tool but not explicit
     if signals.capability_hint != "none":

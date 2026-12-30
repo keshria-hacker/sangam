@@ -11,15 +11,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ValidationError, create_model
-from tenacity import (
-    AsyncRetrying,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
 
 from .. import llm
 from ..database import AsyncSessionLocal
+from ..response_events import redact_secrets_and_pii
 from .registry import SkillDefinition, get_registry
 
 logger = logging.getLogger(__name__)
@@ -37,6 +32,16 @@ DEFAULT_TEMPERATURE = 0.3
 RETRY_ATTEMPTS = 3
 RETRY_MIN_WAIT = 1.0
 RETRY_MAX_WAIT = 10.0
+
+# SG-0108 (D-SK-7): runtime limits, enforced here (not merely declared).
+# MAX_SKILL_DEPTH — max dependency nesting in one execute() call
+# (also terminates a dependency cycle, which re-resolves on every
+# nested execute call and would otherwise recurse without bound).
+# MAX_CONCURRENT_SKILL_RUNS — model calls in flight at once.
+# MAX_CHAIN_STEPS — max steps in one execute_chain() call.
+MAX_SKILL_DEPTH = 5
+MAX_CONCURRENT_SKILL_RUNS = 4
+MAX_CHAIN_STEPS = 20
 
 # Exceptions that should trigger a retry (transient errors)
 RETRYABLE_EXCEPTIONS = (
@@ -121,12 +126,22 @@ class SkillExecutor:
         default_timeout: float = DEFAULT_SKILL_TIMEOUT,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         temperature: float = DEFAULT_TEMPERATURE,
+        max_depth: int = MAX_SKILL_DEPTH,
+        max_concurrent: int = MAX_CONCURRENT_SKILL_RUNS,
+        max_chain_steps: int = MAX_CHAIN_STEPS,
     ):
         self.default_timeout = default_timeout
         self.max_tokens = max_tokens
         self.temperature = temperature
+        self.max_depth = max_depth
+        self.max_concurrent = max_concurrent
+        self.max_chain_steps = max_chain_steps
         self.registry = get_registry()
         self._validation_cache: dict[str, type[BaseModel]] = {}
+        # SG-0108: the semaphore guards the model call only — dependency
+        # execution happens before it is taken, so a parent can never
+        # deadlock waiting on a child for a slot.
+        self._concurrency = asyncio.Semaphore(max_concurrent)
 
     def _get_validation_model(self, skill: SkillDefinition) -> type[BaseModel]:
         """Get or create validation model for a skill (cached)."""
@@ -152,13 +167,15 @@ class SkillExecutor:
                 field = " -> ".join(str(loc) for loc in error["loc"])
                 msg = error["msg"]
                 errors.append(f"{field}: {msg}")
-            raise ValueError(f"Parameter validation failed: {'; '.join(errors)}")
+            raise ValueError(f"Parameter validation failed: {'; '.join(errors)}") from exc
 
     async def execute(
         self,
         skill_id: str,
         params: dict[str, Any],
         timeout: float | None = None,
+        available_tools: list[str] | None = None,
+        _depth: int = 0,
     ) -> ExecutionResult:
         """
         Execute a single skill with timeout and retry protection.
@@ -167,10 +184,29 @@ class SkillExecutor:
             skill_id: The skill ID to execute
             params: Parameter dictionary for the skill
             timeout: Override timeout in seconds (None = use default)
+            available_tools: Tools this runtime offers (None = the full
+                runtime universe). A skill declaring tools outside it
+                is refused before any model call (SG-0102).
+            _depth: Dependency nesting depth (private — threaded by
+                _build_prompt_with_deps; past MAX_SKILL_DEPTH the run
+                is refused, which also terminates dependency cycles).
 
         Returns:
             ExecutionResult with result/error/timing metadata
         """
+        # FIX17-BACKEND: wrong shapes are a structured refusal,
+        # never a crash (chain steps are caller/model supplied).
+        if not isinstance(skill_id, str) or not skill_id:
+            return ExecutionResult(
+                skill_id=str(skill_id), skill_name=str(skill_id),
+                error="Skill id must be text", duration_ms=0)
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            return ExecutionResult(
+                skill_id=skill_id, skill_name=skill_id,
+                error="Skill parameters must be an object",
+                duration_ms=0)
         skill = self.registry.get(skill_id)
         if skill is None:
             return ExecutionResult(
@@ -181,6 +217,31 @@ class SkillExecutor:
             )
 
         start_time = time.monotonic()
+        # SG-0108: depth cap — checked before any work, so a dependency
+        # cycle terminates here instead of recursing without bound.
+        if _depth > self.max_depth:
+            return ExecutionResult(
+                skill_id=skill_id,
+                skill_name=skill.name,
+                error=(f"Skill dependency depth exceeded (max {self.max_depth}): "
+                       f"{skill_id} at depth {_depth}"),
+                duration_ms=int((time.monotonic() - start_time) * 1000),
+            )
+
+        # SG-0102: cross-runtime tool acceptance — refused before any
+        # model call, with the missing tools named.
+        from .registry import check_runtime_tools
+
+        tools_ok, missing_tools = check_runtime_tools(skill, available_tools)
+        if not tools_ok:
+            return ExecutionResult(
+                skill_id=skill_id,
+                skill_name=skill.name,
+                error=(f"Skill {skill_id!r} requires tools not available "
+                       f"in this runtime: {', '.join(missing_tools)}"),
+                duration_ms=int((time.monotonic() - start_time) * 1000),
+            )
+
         effective_timeout = timeout if timeout is not None else self.default_timeout
 
         # Validate parameters against skill definition (prevents tool argument injection)
@@ -190,32 +251,63 @@ class SkillExecutor:
             return ExecutionResult(
                 skill_id=skill_id,
                 skill_name=skill.name,
-                error=f"Parameter validation failed: {exc}",
+                error=redact_secrets_and_pii(f"Parameter validation failed: {exc}"),
                 duration_ms=int((time.monotonic() - start_time) * 1000),
             )
+
+        # P3-71: executable assertions — the skill's declared
+        # preconditions are checked before dependencies or any model
+        # call; a failed assertion refuses the run with the failures
+        # named, so a learned procedure never runs on a broken setup.
+        if getattr(skill, "assertions", None):
+            from .assertions import check_assertions  # noqa: PLC0415 — lazy: avoids import cycle / keeps module light
+
+            verdict = check_assertions(
+                skill.assertions, validated_params,
+                available_tools=available_tools)
+            if not verdict["ok"]:
+                reasons = "; ".join(
+                    f"{r['assertion']} ({r['reason']})"
+                    for r in verdict["results"] if not r["passed"])
+                return ExecutionResult(
+                    skill_id=skill_id,
+                    skill_name=skill.name,
+                    error=redact_secrets_and_pii(
+                        f"Skill assertion failed: {reasons}"),
+                    duration_ms=int((time.monotonic() - start_time) * 1000),
+                )
 
         # Build the prompt, resolving dependencies first
         try:
-            prompt = await self._build_prompt_with_deps(skill_id, validated_params)
+            prompt = await self._build_prompt_with_deps(
+                skill_id, validated_params, _depth, available_tools)
         except ValueError as exc:
+            # A depth-cap failure from _build_prompt_with_deps is
+            # reported as-is (not as a parameter error).
+            message = str(exc)
+            if "dependency depth exceeded" not in message:
+                message = f"Parameter validation failed: {message}"
             return ExecutionResult(
                 skill_id=skill_id,
                 skill_name=skill.name,
-                error=f"Parameter validation failed: {exc}",
+                error=redact_secrets_and_pii(message),
                 duration_ms=int((time.monotonic() - start_time) * 1000),
             )
 
-        # Execute with timeout and retry
+        # Execute with timeout and retry (concurrency-capped: SG-0108)
         try:
-            result, model_id = await asyncio.wait_for(
-                self._execute_with_retry(prompt, skill),
-                timeout=effective_timeout,
-            )
+            async with self._concurrency:
+                result, model_id = await asyncio.wait_for(
+                    self._execute_with_retry(prompt, skill),
+                    timeout=effective_timeout,
+                )
             duration_ms = int((time.monotonic() - start_time) * 1000)
+            # SG-0110: a skill's model output is an execution log — redact
+            # secrets + machine-pattern PII before it is returned or stored.
             return ExecutionResult(
                 skill_id=skill_id,
                 skill_name=skill.name,
-                result=result,
+                result=redact_secrets_and_pii(result) if result else result,
                 duration_ms=duration_ms,
                 model_used=model_id,
             )
@@ -230,7 +322,9 @@ class SkillExecutor:
             )
         except Exception as exc:  # noqa: BLE001 — surfaced as structured error
             duration_ms = int((time.monotonic() - start_time) * 1000)
-            error_msg = self._categorize_error(exc)
+            # SG-0110: redact before logging or returning (the log filter
+            # is a second layer; the returned value must be clean itself).
+            error_msg = redact_secrets_and_pii(self._categorize_error(exc))
             logger.error(f"Skill '{skill.id}' failed: {error_msg}", exc_info=True)
             return ExecutionResult(
                 skill_id=skill_id,
@@ -240,9 +334,14 @@ class SkillExecutor:
             )
 
     async def _build_prompt_with_deps(
-        self, skill_id: str, params: dict[str, Any]
+        self, skill_id: str, params: dict[str, Any], depth: int = 0,
+        available_tools: list[str] | None = None,
     ) -> str:
-        """Execute dependencies first, then build prompt with their results."""
+        """Execute dependencies first, then build prompt with their results.
+
+        ``depth`` is the nesting depth of ``skill_id`` itself; each
+        dependency executes at ``depth + 1`` (SG-0108 depth cap).
+        """
         # Resolve dependency graph
         dep_skills = self.registry.resolve(skill_id)
 
@@ -252,7 +351,16 @@ class SkillExecutor:
             if dep.id == skill_id:
                 continue
             dep_params = params.get(dep.id, {})
-            dep_result = await self.execute(dep.id, dep_params)
+            dep_result = await self.execute(
+                dep.id, dep_params, available_tools=available_tools,
+                _depth=depth + 1)
+            if dep_result.error and "dependency depth exceeded" in dep_result.error:
+                # SG-0108: a dependency that cannot be built because the
+                # depth cap was hit fails the parent outright — the
+                # parent must not run with a broken dependency context.
+                # Other dependency errors stay as context (existing
+                # behaviour: the parent sees ``{dep}_error``).
+                raise ValueError(dep_result.error)
             if dep_result.result:
                 context[f"{dep.id}_result"] = dep_result.result
             elif dep_result.error:
@@ -277,6 +385,15 @@ class SkillExecutor:
                 )
 
             messages = [{"role": "system", "content": prompt}]
+
+            # P4-G7: tenacity only serves this retry loop; importing it at
+            # module level taxed every cold start (~0.12 s).
+            from tenacity import (
+                AsyncRetrying,
+                retry_if_exception_type,
+                stop_after_attempt,
+                wait_exponential,
+            )
 
             # Use tenacity for automatic retries on transient errors
             async for attempt in AsyncRetrying(
@@ -331,19 +448,43 @@ class SkillExecutor:
         return f"{exc_type}: {exc_msg}"
 
     async def execute_chain(
-        self, chain: list[dict[str, Any]], timeout_per_skill: float | None = None
+        self, chain: list[dict[str, Any]], timeout_per_skill: float | None = None,
+        available_tools: list[str] | None = None,
     ) -> list[ExecutionResult]:
         """
         Execute a chain of skills sequentially, passing results forward.
 
         Each step receives the accumulated results from previous steps.
+        A chain longer than MAX_CHAIN_STEPS is refused up front with a
+        single structured error and executes nothing (SG-0108).
         """
+        if len(chain) > self.max_chain_steps:
+            return [ExecutionResult(
+                skill_id="chain",
+                skill_name="chain",
+                error=(f"Skill chain has {len(chain)} steps "
+                       f"(max {self.max_chain_steps})"),
+            )]
         results: list[ExecutionResult] = []
         context: dict[str, str] = {}
 
         for i, step in enumerate(chain):
+            if not isinstance(step, dict):
+                results.append(ExecutionResult(
+                    skill_id=f"step_{i}", skill_name=f"step_{i}",
+                    error="Chain step must be an object"))
+                continue
             skill_id = step.get("skill")
-            step_params = {**step.get("params", {}), **context}
+            raw_params = step.get("params", {})
+            if raw_params is None:
+                raw_params = {}
+            if not isinstance(raw_params, dict):
+                results.append(ExecutionResult(
+                    skill_id=str(skill_id or f"step_{i}"),
+                    skill_name=str(skill_id or f"step_{i}"),
+                    error="Chain step params must be an object"))
+                continue
+            step_params = {**raw_params, **context}
 
             if not skill_id:
                 results.append(ExecutionResult(
@@ -353,7 +494,9 @@ class SkillExecutor:
                 ))
                 continue
 
-            result = await self.execute(skill_id, step_params, timeout_per_skill)
+            result = await self.execute(
+                skill_id, step_params, timeout_per_skill,
+                available_tools=available_tools)
             results.append(result)
 
             if result.result:

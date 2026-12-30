@@ -114,7 +114,7 @@ PROVIDERS = {
     "mistral":    {"label": "Mistral",    "local": False, "env_key": "MISTRAL_API_KEY",    "url": "https://api.mistral.ai/v1/models"},
     "gemini":     {"label": "Gemini",     "local": False, "env_key": "GEMINI_API_KEY",     "url": "https://generativelanguage.googleapis.com/v1beta/models"},
     "ollama":     {"label": "Ollama",     "local": True,  "env_key": None,                 "url": "http://localhost:11434/api/tags"},
-    "omniroute":  {"label": "OmniRoute",  "local": True,  "env_key": "OMNIROUTE_API_KEY",  "url": "http://localhost:20128/v1/models"},
+    "gateway":  {"label": "Smart gateway",  "local": True,  "env_key": "GATEWAY_API_KEY",  "url": "http://localhost:20128/v1/models"},
 
 }
 

@@ -1,8 +1,8 @@
 """
 Integration tests for chat streaming and file endpoints.
 """
-import sys
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +10,7 @@ from pathlib import Path
 # Enable test mode to disable rate limiting and set test master key
 os.environ["TEST_MODE"] = "1"
 from cryptography.fernet import Fernet
+
 _test_key = Fernet.generate_key().decode()
 os.environ["MASTER_KEY"] = _test_key
 
@@ -25,14 +26,35 @@ if TEST_DB_PATH.exists():
     TEST_DB_PATH.unlink()
 os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{TEST_DB_PATH}"
 
-from backend.config import reset_settings, settings as config_settings
+from backend.config import reset_settings
+from backend.config import settings as config_settings
+
 reset_settings()
 config_settings.DATABASE_URL = os.environ["DATABASE_URL"]
 
-from httpx import ASGITransport, AsyncClient
+from backend.database import reset_db
 from backend.main import app
-from backend.database import init_db, reset_db
 from backend.ratelimit_redis import reset_rate_limit_store_for_testing
+from backend.response_events import ResponseEventBuilder
+from httpx import ASGITransport, AsyncClient
+
+
+def _capturing_stream(captured):
+    """Fake ``llm.stream_response_events`` that records its kwargs.
+
+    Yields the same minimal event sequence the clarification-gate tests use,
+    so the chat route runs its normal save/post-processing path.
+    """
+    async def stream_fixture(**request):
+        captured.append(request)
+        builder = ResponseEventBuilder("fixture", request["model_id"], request["message_id"])
+        yield builder.message_start()
+        for event in builder.text_delta("Saved fixture reply"):
+            yield event
+        yield builder.text_end()
+        yield builder.message_end()
+
+    return stream_fixture
 
 
 
@@ -137,6 +159,53 @@ class ChatIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         # Should return an error, not crash
         self.assertIn(resp.status_code, (400, 422, 500))
+
+    async def _stream_with_effort(self, model, effort):
+        """POST /api/chat/stream with a patched stream; return (status, captured kwargs)."""
+        from unittest.mock import patch
+
+        headers = await self._auth()
+        captured = []
+        with patch(
+            "backend.llm.stream_response_events",
+            new=_capturing_stream(captured),
+        ):
+            resp = await self.client.post(
+                f"{self.ROUTE}/chat/stream",
+                headers=headers,
+                json={
+                    "model": model,
+                    "messages": [{
+                        "role": "user",
+                        "content": "Explain in one sentence what photosynthesis is and why plants need sunlight to grow.",
+                    }],
+                    "reasoning_effort": effort,
+                },
+            )
+            await resp.aread()
+        return resp.status_code, captured
+
+    async def test_chat_stream_clears_unmapped_reasoning_effort(self):
+        """SG-0043: an effort for a heuristic-reasoning model with no
+        provider effort mapping must be cleared before it reaches the
+        provider stream — the frontend used to invent low/medium/high/
+        extra_high for any model that merely advertised reasoning."""
+        status, captured = await self._stream_with_effort(
+            "together::together_ai/qwq-32b", "high",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(captured), 1)
+        self.assertIsNone(captured[0].get("reasoning_effort"))
+
+    async def test_chat_stream_keeps_openai_profile_reasoning_effort(self):
+        """SG-0043 regression: an effort a provider profile already
+        accepted (OpenAI gpt-5) must survive the unmapped-effort guard."""
+        status, captured = await self._stream_with_effort(
+            "openai::openai/gpt-5", "high",
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0].get("reasoning_effort"), "high")
 
 
 if __name__ == "__main__":

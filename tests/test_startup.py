@@ -20,7 +20,13 @@ class StartupLauncherTests(unittest.TestCase):
         self.assertIn("backend.main:app", backend_cmd)
 
         self.assertEqual(frontend_cmd[0], "python")
-        self.assertIn("http.server", frontend_cmd)
+        # OPT-8: the frontend is served by scripts/serve_frontend.py (stdlib
+        # gzip/brotli) instead of plain `python -m http.server`, which served
+        # the 6.37 MB first load uncompressed.
+        self.assertTrue(
+            any(part.endswith("serve_frontend.py") for part in frontend_cmd),
+            f"serve_frontend.py not in {frontend_cmd}",
+        )
         self.assertIn("5500", frontend_cmd)
 
     def test_skips_dependency_install_when_requirements_are_unchanged(self):

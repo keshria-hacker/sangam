@@ -15,12 +15,14 @@ Public API:
     config                     # Configuration instance
     capability_decide()        # Phase 7: Determine tool/capability availability
     CapabilityDecision         # Phase 7: Capability decision result
+    output_eval checkers       # Model-output-quality eval harness (fixture-only)
 """
 
 from ..capability_orchestration import (
     CapabilityDecision,
     capability_decide,
 )
+from . import output_eval
 from .classification import (
     analyze_request,
     build_conversation_profile,
@@ -57,6 +59,8 @@ __all__ = [
     # Prompt injection
     "build_system_prompt_additions",
     "format_guidance_for_debug",
+    # Output eval harness (fixture-only checkers)
+    "output_eval",
     # Config
     "config",
     "get_trigger_patterns",

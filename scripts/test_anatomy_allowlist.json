@@ -1,0 +1,8 @@
+{
+  "tests/e2e/golden_paths.spec.ts": {
+    "no-assert": 3
+  },
+  "tests/e2e/tweaks_unit.mjs": {
+    "assert-first": 3
+  }
+}

@@ -1,0 +1,169 @@
+/* Self-hosted fonts (Inter, Sora, JetBrains Mono) — latin subsets.
+   P5-B: every weight file within a family shipped byte-identical
+   (md5-verified), so all weights of a family point at one URL and the
+   browser downloads each family once instead of once per weight
+   (340,200B of duplicate first-load payload). Rendering is unchanged:
+   the bytes served for every weight are the same as before. */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('Inter-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('Inter-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('Inter-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('Inter-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('JetBrainsMono-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('JetBrainsMono-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('JetBrainsMono-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('JetBrainsMono-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Sora';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('Sora-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Sora';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('Sora-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Sora';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('Sora-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Sora';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('Sora-400-latin.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Sora';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('Sora-400-latin.woff2') format('woff2');
+}
+
+/* Poster serif (P11-DESIGN): the editor alias for the vendored
+   KaTeX_Main TTFs, so a serif poster layer looks the same in the
+   editor, SVG and PNG/JPG export (which draw those exact files).
+   Downloaded only when a serif layer is on screen. */
+@font-face {
+  font-family: 'Sangam Serif';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../js/vendor/katex/fonts/KaTeX_Main-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Sangam Serif';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../../js/vendor/katex/fonts/KaTeX_Main-Bold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Sangam Serif';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../js/vendor/katex/fonts/KaTeX_Main-Italic.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Sangam Serif';
+  font-style: italic;
+  font-weight: 700;
+  font-display: swap;
+  src: url('../../js/vendor/katex/fonts/KaTeX_Main-BoldItalic.ttf') format('truetype');
+}
+
+/* Poster Devanagari (P12-DESIGN): vendored Noto Sans/Serif
+   Devanagari subsets (OFL 1.1, OFL-Noto-Devanagari.txt beside the
+   files), so Hindi words look the same in the editor, SVG and
+   PNG/JPG export with no system font. unicode-range keeps them out
+   of first load — a face downloads only when Devanagari (or ₹)
+   words are actually on screen. */
+@font-face {
+  font-family: 'Sangam Devanagari';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('NotoSansDevanagari-Regular.woff2') format('woff2');
+  unicode-range: U+0900-097F, U+1CD0-1CFF, U+200B-200D, U+20B9, U+A8E0-A8FF;
+}
+@font-face {
+  font-family: 'Sangam Devanagari';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('NotoSansDevanagari-Bold.woff2') format('woff2');
+  unicode-range: U+0900-097F, U+1CD0-1CFF, U+200B-200D, U+20B9, U+A8E0-A8FF;
+}
+@font-face {
+  font-family: 'Sangam Serif Devanagari';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('NotoSerifDevanagari-Regular.woff2') format('woff2');
+  unicode-range: U+0900-097F, U+1CD0-1CFF, U+200B-200D, U+20B9, U+A8E0-A8FF;
+}
+@font-face {
+  font-family: 'Sangam Serif Devanagari';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('NotoSerifDevanagari-Bold.woff2') format('woff2');
+  unicode-range: U+0900-097F, U+1CD0-1CFF, U+200B-200D, U+20B9, U+A8E0-A8FF;
+}

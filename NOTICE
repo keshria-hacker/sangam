@@ -1,0 +1,19 @@
+# NOTICE
+
+This project is original code. It integrates third-party *runtime services* over
+their public APIs and protocols (OpenAI-compatible gateways, Ollama, MCP servers);
+those services are named in the README as configuration targets, not code sources.
+
+Where ideas, patterns, or API shapes were adapted from public open-source work,
+they were reimplemented natively; no branding-restricted or copyleft-licensed code
+was copied. Pixel art or other separately licensed assets are not reused.
+
+Runtime dependencies (FastAPI, SQLAlchemy, LiteLLM, ChromaDB and the like) are
+declared in `requirements.txt` and keep their upstream licenses.
+
+## Design rules kept throughout
+
+- Single-user, local-first, SQLite
+- Guardrails first: approvals, sandboxing, honest "not built" labelling
+- No voice cloning, no video generation, no autonomous exploitation,
+  no detection-evasion features — by design, in every layer

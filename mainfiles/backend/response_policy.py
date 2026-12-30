@@ -125,7 +125,7 @@ class PolicySelector:
 
         # Set reasoning budget if reasoning is enabled
         reasoning_budget = 0
-        if reasoning_enabled or (reasoning_enabled is None and False):  # Default to False
+        if reasoning_enabled:  # None (undetermined) defaults to False
             reasoning_budget = min(2048, max_tokens // 4)
 
         # Create and return new policy instance

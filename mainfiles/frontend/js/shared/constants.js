@@ -15,19 +15,21 @@ export const PROVIDER_COLORS = {
   mistral: '#FF7000',
   gemini: '#4285F4',
   ollama: '#9A9A9A',
-  omniroute: '#22C55E',
+  gateway: '#22C55E', azure: '#0078D4',
 };
 
 // File extension to icon/color mapping
 export const FILE_ICON_MAP = {
   pdf:  { icon: 'fa-file-pdf',     color: '#F26D6D' },
   docx: { icon: 'fa-file-word',    color: '#2F80ED' },
-  doc:  { icon: 'fa-file-word',    color: '#2F80ED' },
   txt:  { icon: 'fa-file-lines',   color: '#9AA1AC' },
   md:   { icon: 'fa-file-lines',   color: '#9AA1AC' },
   csv:  { icon: 'fa-file-csv',     color: '#4ADE80' },
   xlsx: { icon: 'fa-file-excel',   color: '#4ADE80' },
   pptx: { icon: 'fa-file-powerpoint', color: '#F5A623' },
+  odt:  { icon: 'fa-file-word',    color: '#2F80ED' },
+  ods:  { icon: 'fa-file-excel',   color: '#4ADE80' },
+  odp:  { icon: 'fa-file-powerpoint', color: '#F5A623' },
   json: { icon: 'fa-file-code',    color: '#F5A623' },
   html: { icon: 'fa-file-code',    color: '#F55036' },
   xml:  { icon: 'fa-file-code',    color: '#F55036' },
@@ -44,15 +46,18 @@ export const FILE_ICON_MAP = {
   r:    { icon: 'fa-file-code',    color: '#2F80ED' },
 };
 
-export const SUPPORTED_FILE_EXTENSIONS = Object.keys(FILE_ICON_MAP);
 
-// Code highlighting themes
+// Code highlighting themes — vendored (stabilisation batch 8), same versions
+// the app used from CDN: github-dark/github at 11.11.0, atom-one-dark/nord
+// at 11.9.0. No 'dracula' entry: highlight.js ships no top-level
+// dracula.min.css at either version (only base16/dracula), so that URL
+// 404'd on both CDNs and the theme never worked; it is removed, not vendored.
+// The settings UI only offers auto/github/github-dark in any case.
 export const CODE_THEME_URLS = {
-  'github-dark': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css',
-  'atom-one-dark': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css',
-  'nord': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/nord.min.css',
-  'dracula': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/dracula.min.css',
-  'github': 'https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github.min.css',
+  'github-dark': 'js/vendor/highlight/github-dark.min.css',
+  'atom-one-dark': 'js/vendor/highlight/atom-one-dark.min.css',
+  'nord': 'js/vendor/highlight/nord.min.css',
+  'github': 'js/vendor/highlight/github.min.css',
 };
 
 // Toast types
@@ -60,6 +65,7 @@ export const TOAST_TYPES = {
   SUCCESS: 'success',
   ERROR: 'error',
   INFO: 'info',
+  WARNING: 'warning',
 };
 
 // Toast icons
@@ -67,39 +73,20 @@ export const TOAST_ICONS = {
   success: 'fa-circle-check',
   error: 'fa-circle-exclamation',
   info: 'fa-circle-info',
+  warning: 'fa-triangle-exclamation',
 };
 
-// Default settings
-export const DEFAULT_SETTINGS = {
-  theme: 'dark',
-  fontSize: 'md',
-  chatWidth: 'default',
-  codeThemeDark: 'github-dark',
-  codeThemeLight: 'github',
-  animations: true,
-};
+// Phase 8 B3: legacy DEFAULT_SETTINGS removed — defaults now come from
+// shared/settings_schema.js via the typed settings store.
 
 // Chat date bucketing
 export const CHAT_BUCKETS = ['Today', 'Yesterday', 'Previous 7 days', 'Previous 30 days', 'Older'];
-
-// Non-chat model markers (for filtering provider model lists)
-export const NON_CHAT_MARKERS = [
-  'whisper', 'dall-e', 'dall_e', 'tts', 'embedding', 'embed',
-  'moderation', 'rerank', 'reranker',
-];
 
 // Storage keys
 export const STORAGE_KEYS = {
   API_BASE: 'sangam-api-base',
   ACCESS_TOKEN: 'sangam-access-token',
-  SETTINGS: 'sangam-settings',
+  // Phase 8 B3: SETTINGS ('sangam-settings') removed — /user/settings is the source of truth.
 };
 
 // Auth settings
-export const AUTH = {
-  MIN_PASSWORD_LENGTH: 10,
-  MAX_AUTH_RETRIES: 3,
-  INITIAL_TIMEOUT: 4000,
-  FINAL_TIMEOUT: 6000,
-  RETRY_DELAY_BASE: 1000,
-};

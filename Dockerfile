@@ -1,5 +1,5 @@
 # =============================================================================
-# Dockerfile — UniversalAI Backend
+# Dockerfile — Sangam Backend
 #
 # Multi-stage build:
 #   1. builder  — install Python dependencies (with build toolchain)
@@ -51,6 +51,7 @@ RUN groupadd --system sangam && \
 
 WORKDIR /app
 COPY mainfiles/backend/ ./backend/
+COPY mainfiles/config/skills/ ./config/skills/
 COPY start.py ./start.py
 
 # Ensure the parent data directories exist on first startup.

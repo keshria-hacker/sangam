@@ -29,6 +29,7 @@ class SkillRouter:
         params: dict[str, Any],
         stream: bool = False,
         timeout: float | None = None,
+        available_tools: list[str] | None = None,
     ) -> ExecutionResult:
         """
         Execute a skill with full hardening (timeout, retries, structured errors).
@@ -38,12 +39,15 @@ class SkillRouter:
             params: Parameter dict for the skill
             stream: Unused — kept for backward compatibility
             timeout: Optional per-call timeout override (seconds)
+            available_tools: Tools this runtime offers (None = the full
+                runtime universe; SG-0102).
 
         Returns:
             ExecutionResult with result/error/timing metadata
         """
         del stream  # Kept for backward compatibility; executor handles internally
-        result = await self.executor.execute(skill_id, params, timeout=timeout)
+        result = await self.executor.execute(
+            skill_id, params, timeout=timeout, available_tools=available_tools)
         self.history.append(result)
         return result
 
@@ -51,6 +55,7 @@ class SkillRouter:
         self,
         chain: list[dict[str, Any]],
         timeout_per_skill: float | None = None,
+        available_tools: list[str] | None = None,
     ) -> list[ExecutionResult]:
         """
         Execute a chain of skills sequentially, passing context forward.
@@ -61,11 +66,14 @@ class SkillRouter:
         Args:
             chain: List of steps, each with "skill" and optional "params"
             timeout_per_skill: Optional timeout per individual step
+            available_tools: Tools this runtime offers (None = the full
+                runtime universe; SG-0102).
 
         Returns:
             List of ExecutionResult (one per step)
         """
-        results = await self.executor.execute_chain(chain, timeout_per_skill)
+        results = await self.executor.execute_chain(
+            chain, timeout_per_skill, available_tools=available_tools)
         self.history.extend(results)
         return results
 

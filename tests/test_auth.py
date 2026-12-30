@@ -25,47 +25,30 @@ os.environ.setdefault("MASTER_KEY", Fernet.generate_key().decode())
 
 # --- imports ---
 import asyncio
-
+import os
 import sys
-
+import tempfile
 import unittest
-
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-
 from unittest.mock import AsyncMock, MagicMock, patch
 
-from backend.auth import _hash_password, _hash_token, _issue_token
-
-import os
-
-import tempfile
-
-from datetime import UTC, datetime, timedelta
-
-from cryptography.fernet import Fernet
-
-from backend.config import reset_settings, settings as config_settings
-
 import backend.database as db_module
-
+from backend import (
+    auth,
+    models,  # Import models to register them with Base.metadata
+)
+from backend.auth import MAX_LOGIN_ATTEMPTS, _hash_password, _hash_token, _issue_token, login  # noqa: E402
+from backend.config import reset_settings
 from backend.database import Base  # Use the same Base from the patched module
-
-import backend.auth as auth
-
-from backend import models  # Import models to register them with Base.metadata
-
-from backend.auth import MAX_LOGIN_ATTEMPTS, login  # noqa: E402
-
-from fastapi import HTTPException  # noqa: E402
-
 from backend.ratelimit_redis import MemoryStore, reset_rate_limit_store_for_testing  # noqa: E402
-
-from backend.schemas import AuthCredentialsIn  # noqa: E402
-
-from backend.auth import _hash_token
-
-from backend.schemas import AuthCredentialsIn, ForgotPasswordIn, ResetPasswordIn
-
+from backend.schemas import (
+    AuthCredentialsIn,  # noqa: E402
+    ForgotPasswordIn,
+    ResetPasswordIn,
+)
+from cryptography.fernet import Fernet
+from fastapi import HTTPException  # noqa: E402
 
 # --- tests ---
 
@@ -137,12 +120,40 @@ test_engine = db_module.engine
 TestAsyncSessionLocal = db_module.AsyncSessionLocal
 
 
+_test_db_bound = [False]
+
+
+def _ensure_test_db_binding():
+    """Bind this file to its own in-memory DB once (P26-HARNESS).
+
+    Standalone, the conftest in-memory DATABASE_URL plus the old
+    NullPool in-memory engine meant create_all landed on a throwaway
+    connection and every session saw an empty database (27 failures,
+    ``no such table: users``); the file only passed when a predecessor
+    test had leaked a file-backed DATABASE_URL/engine. StaticPool now
+    makes in-memory coherent, and this binding makes the file
+    independent of whatever a predecessor leaked (including a tmp
+    file whose directory is already gone). Run-time, not import-time:
+    collection imports every file in a section before any test runs,
+    so an import-time binding would hijack the whole section.
+    """
+    if _test_db_bound[0]:
+        return
+    _test_db_bound[0] = True
+    from backend.config import settings
+
+    settings.DATABASE_URL = "sqlite+aiosqlite://"
+    db_module.reset_engine_for_testing()
+
+
 async def create_test_tables():
+    _ensure_test_db_binding()
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
 
 async def drop_test_tables():
+    _ensure_test_db_binding()
     async with test_engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
 
@@ -351,7 +362,7 @@ class AuthUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(auth_cookie_call.kwargs["key"], "sangam_session")
         self.assertEqual(auth_cookie_call.kwargs["value"], token_out.access_token)
         self.assertTrue(auth_cookie_call.kwargs["httponly"])
-        self.assertEqual(auth_cookie_call.kwargs["samesite"], "lax")
+        self.assertEqual(auth_cookie_call.kwargs["samesite"], "strict")  # FIX6-SEC
 
         csrf_cookie_call = mock_response.set_cookie.call_args_list[1]
         self.assertEqual(csrf_cookie_call.kwargs["key"], "sangam_csrf")
@@ -414,8 +425,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
     # --- Register tests ---
     async def test_register_valid_credentials(self):
         """Valid registration should create user and return token."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -431,8 +442,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_register_rejects_weak_password_short(self):
         """Short password should be rejected."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -441,13 +452,23 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "password": "Short1!",
         })
         self.assertEqual(resp.status_code, 422)
-        detail = str(resp.json()["detail"])
-        self.assertIn("at least 10 characters", detail, f"Expected 'at least 10 characters' in {detail}")
+        body = resp.json()
+        # P51B111-A: validation `detail` is the plain field
+        # sentence; the {loc,msg,type} list stays in
+        # `error.details.errors`.
+        self.assertEqual(
+            body["detail"],
+            "Password is too short — use at least 10 characters.")
+        errors = body["error"]["details"]["errors"]
+        self.assertTrue(
+            any("at least 10 characters" in e["msg"] for e in errors),
+            f"Expected 'at least 10 characters' in {errors}",
+        )
 
     async def test_register_rejects_no_uppercase(self):
         """Password without uppercase should be rejected."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -461,8 +482,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_register_rejects_no_lowercase(self):
         """Password without lowercase should be rejected."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -476,8 +497,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_register_rejects_no_digit(self):
         """Password without digit should be rejected."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -491,8 +512,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_register_rejects_second_user(self):
         """Second registration should fail in single-user mode."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -510,8 +531,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_register_missing_fields(self):
         """Missing username or password should return 422."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -524,8 +545,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
     # --- Login tests ---
     async def test_login_valid_credentials(self):
         """Valid login should return token."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -546,8 +567,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_login_invalid_username(self):
         """Non-existent username should return 401."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -556,12 +577,12 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "password": "StrongPass123!",
         })
         self.assertEqual(resp.status_code, 401)
-        self.assertIn("Invalid username or password", resp.json()["detail"])
+        self.assertIn("username or password is not right", resp.json()["detail"])
 
     async def test_login_wrong_password(self):
         """Wrong password should return 401."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -575,13 +596,13 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "password": "WrongPass123!",
         })
         self.assertEqual(resp.status_code, 401)
-        self.assertIn("Invalid username or password", resp.json()["detail"])
+        self.assertIn("username or password is not right", resp.json()["detail"])
 
     # --- /me endpoint tests ---
     async def test_me_endpoint_with_valid_token(self):
         """Valid token should return user info."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -594,7 +615,7 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "password": "StrongPass123!",
         })
         token = login_resp.json()["access_token"]
-        csrf_token = login_resp.json()["csrf_token"]
+        login_resp.json()["csrf_token"]
 
         resp = client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
         self.assertEqual(resp.status_code, 200)
@@ -605,8 +626,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_me_endpoint_with_cookie(self):
         """Cookie-based auth should work for /me."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -629,8 +650,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_me_endpoint_without_auth_returns_401(self):
         """Unauthenticated request to /me should return 401."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -640,10 +661,11 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
     # --- Forgot password tests ---
     async def test_forgot_password_existing_user_dev_mode(self):
         """Forgot password should return token in dev mode."""
-        from fastapi.testclient import TestClient
-        from backend.main import app
         from unittest.mock import patch
+
         from backend.config import settings
+        from backend.main import app
+        from fastapi.testclient import TestClient
 
         # Ensure we're in development mode by patching settings
         with patch.object(settings, 'ENV', 'development'):
@@ -664,8 +686,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_forgot_password_nonexistent_user(self):
         """Forgot password for nonexistent user should return vague message."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -678,8 +700,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
     # --- Reset password tests ---
     async def test_reset_password_valid_token(self):
         """Valid reset token should allow password change."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -707,8 +729,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reset_password_invalid_token(self):
         """Invalid token should be rejected."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -717,12 +739,12 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "new_password": "NewStrongPass456!",
         })
         self.assertEqual(resp.status_code, 400)
-        self.assertIn("Invalid or expired", resp.json()["detail"])
+        self.assertIn("reset code is not right or has expired", resp.json()["detail"])
 
     async def test_reset_password_token_single_use(self):
         """Reset token should only work once."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -748,8 +770,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_reset_password_weak_new_password(self):
         """Weak new password should be rejected."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -770,8 +792,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
     # --- Logout tests ---
     async def test_logout_invalidates_token(self):
         """Logout should invalidate the session token."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -799,8 +821,8 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_logout_clears_session(self):
         """Logout should clear server-side session."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -812,7 +834,7 @@ class AuthEndpointTests(unittest.IsolatedAsyncioTestCase):
             "username": "clearsessionuser",
             "password": "StrongPass123!",
         })
-        token = login_resp.json()["access_token"]
+        login_resp.json()["access_token"]
         csrf_token = login_resp.json()["csrf_token"]
         cookies = login_resp.cookies
 
@@ -843,8 +865,8 @@ class AuthStatusTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_status_registration_open_when_no_users(self):
         """Registration should be open when no users exist."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -855,8 +877,8 @@ class AuthStatusTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_status_registration_closed_when_user_exists(self):
         """Registration should be closed when user exists."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -884,9 +906,14 @@ class PasswordSecurityTests(unittest.TestCase):
 
     def test_password_verification_uses_hmac_compare_digest(self):
         """Password comparison should use constant-time comparison."""
-        import backend.auth as auth
         import inspect
-        source = inspect.getsource(auth.login)
+
+        from backend import auth
+        # RAH-B: verification moved into _verify_password (exact
+        # password, or the same paste without its edge space);
+        # login must use it and it must compare constant-time.
+        self.assertIn("_verify_password", inspect.getsource(auth.login))
+        source = inspect.getsource(auth._verify_password)
         self.assertIn("hmac.compare_digest", source)
 
     def test_token_hash_uses_sha256(self):
@@ -953,8 +980,8 @@ class SessionManagementTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_logout_deletes_server_session(self):
         """Logout should delete server-side session record."""
-        from fastapi.testclient import TestClient
         from backend.main import app
+        from fastapi.testclient import TestClient
 
         client = TestClient(app)
 
@@ -1033,6 +1060,10 @@ def _make_mock_db(scalar_returns):
     """Create a mock db session whose ``scalar`` returns are consumed in order."""
     mock_db = AsyncMock()
     mock_db.scalar.side_effect = scalar_returns
+    # RAE-B: username lookup falls back to a case-insensitive
+    # scalars() query; no case-variant user in these mocks.
+    mock_db.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[])))
     mock_db.commit = AsyncMock()
 
     mock_scalars = MagicMock()
@@ -1177,6 +1208,10 @@ def _make_mock_dbCoverage(scalar_returns, execute_returns=None):
     """Create a mock db session with specified scalar return values."""
     mock_db = AsyncMock()
     mock_db.scalar.side_effect = scalar_returns
+    # RAE-B: username lookup falls back to a case-insensitive
+    # scalars() query; no case-variant user in these mocks.
+    mock_db.scalars = AsyncMock(
+        return_value=MagicMock(all=MagicMock(return_value=[])))
     mock_db.commit = AsyncMock()
 
     if execute_returns is not None:
@@ -1211,6 +1246,7 @@ class RegisterPasswordValidationTests(unittest.TestCase):
     def test_register_password_no_uppercase(self):
         """Registration fails with password missing uppercase (line 197)."""
         import asyncio
+
         from backend.auth import register
         from fastapi import HTTPException
 
@@ -1231,6 +1267,7 @@ class RegisterPasswordValidationTests(unittest.TestCase):
     def test_register_password_no_lowercase(self):
         """Registration fails with password missing lowercase (line 199)."""
         import asyncio
+
         from backend.auth import register
         from fastapi import HTTPException
 
@@ -1250,6 +1287,7 @@ class RegisterPasswordValidationTests(unittest.TestCase):
     def test_register_password_no_digit(self):
         """Registration fails with password missing digit (line 201)."""
         import asyncio
+
         from backend.auth import register
         from fastapi import HTTPException
 
@@ -1273,6 +1311,7 @@ class LoginInvalidCredentialsTests(unittest.TestCase):
     def test_login_invalid_credentials(self):
         """Login fails with invalid credentials (line 222)."""
         import asyncio
+
         from backend.auth import login
         from fastapi import HTTPException
 
@@ -1297,6 +1336,7 @@ class ForgotPasswordTests(unittest.TestCase):
     def test_forgot_password_user_not_found(self):
         """Forgot password returns vague message for non-existent user (line 253)."""
         import asyncio
+
         from backend.auth import forgot_password
 
         mock_db = _make_mock_dbCoverage([None])  # user not found
@@ -1317,6 +1357,7 @@ class ResetPasswordValidationTests(unittest.TestCase):
     def test_reset_password_no_uppercase(self):
         """Reset password fails without uppercase (line 311)."""
         import asyncio
+
         from backend.auth import reset_password
         from fastapi import HTTPException
 
@@ -1336,6 +1377,7 @@ class ResetPasswordValidationTests(unittest.TestCase):
     def test_reset_password_no_lowercase(self):
         """Reset password fails without lowercase (line 313)."""
         import asyncio
+
         from backend.auth import reset_password
         from fastapi import HTTPException
 
@@ -1355,6 +1397,7 @@ class ResetPasswordValidationTests(unittest.TestCase):
     def test_reset_password_no_digit(self):
         """Reset password fails without digit (line 315)."""
         import asyncio
+
         from backend.auth import reset_password
         from fastapi import HTTPException
 
@@ -1380,6 +1423,7 @@ class ProductionModeTests(unittest.TestCase):
     def test_forgot_password_production_mode_logs_token(self, mock_settings, mock_logger):
         """In production mode, token is logged not returned (lines 282-288)."""
         import asyncio
+
         from backend.auth import forgot_password
         from backend.schemas import ForgotPasswordIn
 
@@ -1418,6 +1462,7 @@ class GetCurrentUserTests(unittest.TestCase):
     def test_get_current_user_no_token(self):
         """No token raises 401 (line 165-166)."""
         import asyncio
+
         from backend.auth import get_current_user
         from fastapi import HTTPException
 
@@ -1437,6 +1482,7 @@ class GetCurrentUserTests(unittest.TestCase):
     def test_get_current_user_invalid_token(self):
         """Invalid token raises 401 (lines 175-176)."""
         import asyncio
+
         from backend.auth import get_current_user
         from fastapi import HTTPException
 
@@ -1447,6 +1493,10 @@ class GetCurrentUserTests(unittest.TestCase):
         mock_result = MagicMock()
         mock_result.first.return_value = None
         mock_db.execute = AsyncMock(return_value=mock_result)
+        # Batch 6: get_current_user falls through to a device-token lookup
+        # (db.scalar) after the session lookup misses. An AsyncMock's
+        # scalar would return a truthy MagicMock, so mock it as no device.
+        mock_db.scalar = AsyncMock(return_value=None)
 
         async def test():
             with self.assertRaises(HTTPException) as ctx:
@@ -1459,18 +1509,19 @@ class GetCurrentUserTests(unittest.TestCase):
     def test_get_current_user_from_cookie(self):
         """Valid cookie token returns user (lines 156-177)."""
         import asyncio
+
         from backend.auth import get_current_user
 
         mock_request = MagicMock()
         mock_request.cookies.get.return_value = "valid_token"
 
         mock_user = MagicMock(username="testuser")
-        mock_session = MagicMock(user_id=1, token_hash=_hash_token("valid_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
+        __mock_session = MagicMock(user_id=1, token_hash=_hash_token("valid_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
 
         mock_db = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.first.return_value = (mock_session, mock_user)
-        mock_db.execute = AsyncMock(return_value=mock_result)
+        # FIX29-B: session lookup selects the User only (db.scalar);
+        # the AuthSession entity is no longer hydrated per request.
+        mock_db.scalar = AsyncMock(return_value=mock_user)
 
         async def test():
             user = await get_current_user(mock_request, authorization=None, db=mock_db)
@@ -1481,18 +1532,19 @@ class GetCurrentUserTests(unittest.TestCase):
     def test_get_current_user_from_header(self):
         """Valid Authorization header returns user (lines 161-177)."""
         import asyncio
+
         from backend.auth import get_current_user
 
         mock_request = MagicMock()
         mock_request.cookies.get.return_value = None
 
         mock_user = MagicMock(username="testuser")
-        mock_session = MagicMock(user_id=1, token_hash=_hash_token("header_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
+        __mock_session = MagicMock(user_id=1, token_hash=_hash_token("header_token"), expires_at=datetime.now(UTC) + timedelta(hours=1))
 
         mock_db = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.first.return_value = (mock_session, mock_user)
-        mock_db.execute = AsyncMock(return_value=mock_result)
+        # FIX29-B: session lookup selects the User only (db.scalar);
+        # the AuthSession entity is no longer hydrated per request.
+        mock_db.scalar = AsyncMock(return_value=mock_user)
 
         async def test():
             user = await get_current_user(mock_request, authorization="Bearer header_token", db=mock_db)
@@ -1505,21 +1557,20 @@ class CleanExpiredSessionsTests(unittest.TestCase):
     """Tests for _clean_expired_sessions function (lines 91-98)."""
 
     def test_clean_expired_sessions_deletes_expired(self):
-        """Expired sessions are deleted (lines 94-98)."""
+        """Expired sessions are deleted in one bulk DELETE (FIX13-SEC:
+        this runs on every login/register; it used to load + delete
+        row by row)."""
         import asyncio
+
         from backend.auth import _clean_expired_sessions
 
-        mock_expired_session1 = MagicMock()
-        mock_expired_session2 = MagicMock()
-
         mock_db = AsyncMock()
-        mock_result = MagicMock()
-        mock_result.scalars.return_value.all.return_value = [mock_expired_session1, mock_expired_session2]
-        mock_db.execute = AsyncMock(return_value=mock_result)
+        mock_db.execute = AsyncMock(return_value=MagicMock())
 
         async def test():
             await _clean_expired_sessions(mock_db)
-            self.assertEqual(mock_db.delete.call_count, 2)
+            mock_db.execute.assert_awaited_once()
+            self.assertEqual(mock_db.delete.call_count, 0)
             mock_db.commit.assert_called_once()
 
         asyncio.run(test())
@@ -1531,6 +1582,7 @@ class CreateSessionTests(unittest.TestCase):
     def test_create_session_creates_new_session(self):
         """Creates new session and returns token (lines 101-118)."""
         import asyncio
+
         from backend.auth import _create_session
 
         mock_user = MagicMock(id=1, username="testuser")
@@ -1564,6 +1616,7 @@ class CreateSessionTests(unittest.TestCase):
     def test_create_session_without_response(self):
         """Works when no response object provided (lines 120-144)."""
         import asyncio
+
         from backend.auth import _create_session
 
         mock_user = MagicMock(id=1, username="testuser")
@@ -1591,6 +1644,7 @@ class VerifyCsrfTests(unittest.TestCase):
     def test_verify_csrf_skip_get_requests(self):
         """GET requests skip CSRF check (line 70-71)."""
         import asyncio
+
         from backend.auth import verify_csrf
 
         mock_request = MagicMock()
@@ -1605,6 +1659,7 @@ class VerifyCsrfTests(unittest.TestCase):
     def test_verify_csrf_skip_skip_paths(self):
         """CSRF skip paths bypass check (lines 72-73)."""
         import asyncio
+
         from backend.auth import verify_csrf
 
         mock_request = MagicMock()
@@ -1619,6 +1674,7 @@ class VerifyCsrfTests(unittest.TestCase):
     def test_verify_csrf_no_cookie_returns(self):
         """No CSRF cookie means no check needed (line 77-78)."""
         import asyncio
+
         from backend.auth import verify_csrf
 
         mock_request = MagicMock()
@@ -1634,6 +1690,7 @@ class VerifyCsrfTests(unittest.TestCase):
     def test_verify_csrf_missing_header_raises(self):
         """Missing header raises 403 (lines 80-85)."""
         import asyncio
+
         from backend.auth import verify_csrf
         from fastapi import HTTPException
 
@@ -1654,6 +1711,7 @@ class VerifyCsrfTests(unittest.TestCase):
     def test_verify_csrf_invalid_token_raises(self):
         """Invalid token raises 403 (lines 87-88)."""
         import asyncio
+
         from backend.auth import verify_csrf
         from fastapi import HTTPException
 
@@ -1674,6 +1732,7 @@ class VerifyCsrfTests(unittest.TestCase):
     def test_verify_csrf_valid_token_passes(self):
         """Valid token passes (line 88)."""
         import asyncio
+
         from backend.auth import verify_csrf
 
         mock_request = MagicMock()
@@ -1694,8 +1753,8 @@ class LogoutTests(unittest.TestCase):
     def test_logout_deletes_session_and_cookies(self):
         """Deletes server session and clears cookies (lines 362-375)."""
         import asyncio
+
         from backend.auth import logout
-        from fastapi import HTTPException
 
         mock_request = MagicMock()
         mock_request.cookies.get.return_value = "valid_token"
@@ -1722,6 +1781,7 @@ class LogoutTests(unittest.TestCase):
     def test_logout_with_header_token(self):
         """Uses Authorization header when no cookie (lines 363-364)."""
         import asyncio
+
         from backend.auth import logout
 
         mock_request = MagicMock()
@@ -1747,6 +1807,7 @@ class LogoutTests(unittest.TestCase):
     def test_logout_no_token_just_clears_cookies(self):
         """No token just clears cookies (lines 365-375)."""
         import asyncio
+
         from backend.auth import logout
 
         mock_request = MagicMock()
@@ -1768,19 +1829,25 @@ class LogoutTests(unittest.TestCase):
         asyncio.run(test())
 
 
+class _FakeRequest:
+    headers = {}
+    cookies = {}
+
+
 class AuthStatusTestsCoverage(unittest.TestCase):
     """Tests for auth_status endpoint (line 182)."""
 
     def test_auth_status_no_users(self):
         """When no users, registration is open (line 182)."""
         import asyncio
+
         from backend.auth import auth_status
 
         mock_db = AsyncMock()
         mock_db.scalar = AsyncMock(return_value=0)
 
         async def test():
-            result = await auth_status(mock_db)
+            result = await auth_status(_FakeRequest(), mock_db)  # FIX7-SUBMIT signature
             self.assertTrue(result.registration_open)
 
         asyncio.run(test())
@@ -1788,13 +1855,14 @@ class AuthStatusTestsCoverage(unittest.TestCase):
     def test_auth_status_users_exist(self):
         """When users exist, registration is closed (line 182)."""
         import asyncio
+
         from backend.auth import auth_status
 
         mock_db = AsyncMock()
         mock_db.scalar = AsyncMock(return_value=1)
 
         async def test():
-            result = await auth_status(mock_db)
+            result = await auth_status(_FakeRequest(), mock_db)  # FIX7-SUBMIT signature
             self.assertFalse(result.registration_open)
 
         asyncio.run(test())
@@ -1805,8 +1873,9 @@ class HashTests(unittest.TestCase):
 
     def test_hash_password_consistency(self):
         """Same password and salt produces same hash."""
-        from backend.auth import _hash_password, _hash_token, _issue_token
         import os
+
+        from backend.auth import _hash_password
 
         # Use environment variable for test password, fallback to generated one
         test_password = os.environ.get("E2E_TEST_PASSWORD", "AutoGeneratedTestPass123!")
@@ -1826,7 +1895,7 @@ class HashTests(unittest.TestCase):
 
     def test_issue_token_length(self):
         """Token has expected length."""
-        from backend.auth import _issue_token, _issue_csrf_token
+        from backend.auth import _issue_csrf_token, _issue_token
 
         token = _issue_token()
         csrf = _issue_csrf_token()
