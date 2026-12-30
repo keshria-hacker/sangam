@@ -40,10 +40,12 @@ def test_documents_confirmations_and_duplicates():
     # Render check / reproduce judge the saved version, but said
     # nothing when unsaved words differed.
     assert "unsaved words were not checked" in s
-    # A sub-view that failed to load was a dead end; the media lane
-    # marked a failed mount as mounted, so it stayed empty forever.
-    assert "data-create-retry" in s
-    assert "data-media-retry" in s
+    # Create and Media now use the same retry handling as every workspace.
+    tabs = _read("js/features/tabs/tabs.js")
+    assert "retry.textContent = `Retry ${tab.title}`" in tabs
+    retry = tabs.split("retry.addEventListener('click'", 1)[1].split("container.replaceChildren", 1)[0]
+    assert "void renderTool()" in retry
+    assert "container.removeAttribute('aria-busy')" in tabs
     # Print used the saved title and a possibly stale preview.
     assert "ceTitle" in s and "printTitle" in s
 

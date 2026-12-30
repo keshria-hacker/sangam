@@ -171,7 +171,7 @@ export async function renderHome(bodyEl) {
   capEl.querySelectorAll('[data-capability]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const tool = CAPABILITIES[Number(btn.dataset.capability)][3];
-      if (tool === 'create') showToolSub('create', 'data-createsub', 'writing');
+      if (tool === 'create') showTool('create.writing');
       else showTool(tool);
     });
   });

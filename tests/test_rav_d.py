@@ -102,16 +102,18 @@ def test_podcast_and_studio_never_play_error_pages():
     assert part.index("error page") < part.index("createObjectURL")
 
 
-def test_document_back_and_tab_switch_confirms_guarded():
+def test_document_back_and_workspace_close_confirm_before_discard():
     hub = _read("js/features/create/hub.js")
     close = hub.split("const closeEditor = async")[1].split(
         "#ceBack")[0]
     assert close.index("closeConfirmOpen = true") < close.index(
         "showConfirmDialog")
-    show = hub.split("const show = async (id)")[1].split(
-        "wireSectionTabs")[0]
-    assert show.index("showConfirmOpen = true") < show.index(
-        "showConfirmDialog")
+    # Switching tools keeps the editor mounted. Only closing can discard it.
+    tabs = _read("js/features/tabs/tabs.js")
+    closing = tabs.split("async function closeTabs(")[1].split("async function mountTab(")[0]
+    assert closing.index("mounts.some(hasUnsavedDocument)") < closing.index("showConfirmDialog")
+    assert closing.index("if (!approvedClose) return") < closing.index("discardWorkspaceDocumentDrafts")
+    assert closing.index("if (!approvedClose) return") < closing.index("stopJob(job.id)")
 
 
 def test_research_switch_and_plan_back_confirms_guarded():

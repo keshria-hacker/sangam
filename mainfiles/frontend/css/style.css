@@ -2717,13 +2717,11 @@ body[data-animations="off"] *{animation:none !important; transition:none !import
   }
 }
 
-/* Batch 1 UX consolidation: picker descriptions, first-run setup, Work page */
+/* First-run setup */
 .setup-panel { border: 1px solid var(--border); border-radius:var(--radius-12); padding: var(--space-10); margin: var(--space-8) 0; background: var(--bg-secondary); }
 .setup-panel h2 { margin: 0 0 var(--space-4); }
 .setup-banner { display: flex; gap: var(--space-5); align-items: center; border: 1px solid var(--border); border-radius:var(--radius-10); padding: var(--space-5) var(--space-6); margin: var(--space-6) 0; background: var(--bg-secondary); }
 .setup-banner span { flex: 1; }
-.work-page .work-subbody { margin-top: var(--space-6); }
-.work-page .work-section-body.hidden { display: none; }
 
 .lan-banner {
   background: var(--warning);
@@ -2993,8 +2991,7 @@ body[data-pref-show-message-avatars="false"] .msg-avatar{display:none;}
 
 /* One calm content measure inside tabs. */
 .tool-tab-body{--sg-measure:1080px;}
-.tool-tab-body > .work-page,.tool-tab-body > .create-page,
-.tool-tab-body > .agents-page,.tool-tab-body > .calendar-page,
+.tool-tab-body > .calendar-page,
 .tool-tab-body > .email-page{
   max-width:var(--sg-measure); margin-inline:auto; width:100%; box-sizing:border-box;
 }

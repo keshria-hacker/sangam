@@ -67,7 +67,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_headroom_at_least_3kb_budget_unchanged():
     total = _first_load_gz()
-    assert total == 421_300, total  # Web layout, 455,000 B budget
+    assert total == 421_225, total  # Web layout, 455,000 B budget
     assert 455_000 - total >= 3_000, total
 
 

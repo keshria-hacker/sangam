@@ -41,5 +41,6 @@ def test_keyboard_archive_restore_keeps_focus():
 
 def test_welcome_heart_and_sidebar_law_stand():
     assert "chalk: 'welcome-krishna-chalk'" in WELCOME
-    assert "return 'chalk';" in WELCOME
+    assert "return 'motif';" in WELCOME
+    assert "if (v && v in WELCOME_ART) return v;" in WELCOME
     assert "auth-overlay--welcome-scene" in WELCOME

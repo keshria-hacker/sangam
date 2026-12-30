@@ -183,7 +183,8 @@ export function renderDesignTab(bodyEl) {
       <div class="ds-main">
         <div class="ds-brief-row">
           <label for="dsBrief">Design brief</label>
-          <textarea id="dsBrief" name="brief" rows="4" placeholder="Describe the page, e.g. a coffee subscription site" aria-label="Design brief"></textarea>
+          <span class="sr-only" id="dsBriefHelp">Describe a page or pick an example brief above the design guide. The preview appears below on a phone, beside this form on a wide screen.</span>
+          <textarea id="dsBrief" aria-describedby="dsBriefHelp" name="brief" rows="4" placeholder="Describe the page, e.g. a coffee subscription site" aria-label="Design brief"></textarea>
           <div class="ds-brief-actions">
             <button class="btn-secondary" id="dsNew" type="button" title="Start a new design project"><i class="fa-solid fa-plus" aria-hidden="true"></i> New design</button>
             <button class="btn-secondary hidden" id="dsStop" type="button" aria-label="Stop generating this design"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>

@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Routed Compare and Writing shortcuts directly to their workspace tabs.
+  Removed unused Work layout styles and added screen-reader guidance
+  for locating the Design preview on mobile and desktop.
+
 - Updated the browser restart test to verify a saved document and its
   duplicate reopen side by side while a blank Documents tab stays open.
 

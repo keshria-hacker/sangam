@@ -90,7 +90,8 @@ def test_agent_tools_and_policy_plain_words():
     assert "escapeHtml(toolLabel(t))" in js
     assert "POLICY_LABELS[state.policy]" in js
     assert "Instructions for this agent" in js
-    assert "label: 'Prompt studio'" in js
+    tools = _read("js/features/tabs/features.js")
+    assert "id: 'work.prompts', dest: 'work', title: 'Prompt studio'" in tools
     for jargon in ("every tool call", "tool calling'", "no tool calling", "system prompt below", "bound procedures",
                    "Prompt IDE',", "dry-run preview", "escapeHtml(state.policy)"):
         assert jargon not in js, jargon

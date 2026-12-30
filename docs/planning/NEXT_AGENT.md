@@ -1,5 +1,9 @@
 # Sangam — next agent handover
 
+For the boot size check, run tests/test_ras_f.py, tests/test_rat_f.py
+and tests/test_rat_judge.py alongside the exact measurements.
+The Teams loader and Prompt studio label live in tabs/features.js.
+
 In verify_browser_restart, keep the blank Documents tab, saved editor
 and duplicate distinct. The dedicated --zoom-only run seeds a saved file.
 Check both panes after restart before testing the zoom extension.

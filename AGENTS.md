@@ -198,9 +198,10 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (421,300 B gz with Mono,
-   33,700 B headroom; never
-   raise it to pass).
+   455,000 B gz (421,225 B gz with Mono,
+   33,775 B headroom). Tests also enforce a tighter 421,262 B
+   regression ceiling. Run test_ras_f.py, test_rat_f.py and
+   test_rat_judge.py before changing boot assets. Keep both limits.
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after
    verification.

@@ -2,12 +2,12 @@
 
 Local Chromium passed 409 workspace checks. The targeted Python suite
 passed 238 tests. The restart fixture now pins the saved document and
-restores both editors after a fresh launch. Local Chromium timed out
-waiting for the separate zoom extension.
+restores both editors after a fresh launch. GitHub's browser release
+checks passed on e72a79235, including the zoom extension.
 
 Mono is the default web appearance. Existing saved themes still apply.
-The web shell measures 421,300 compressed bytes against the 455,000-byte
-budget. Create lists 11 tools and Work lists 19. Each tool opens in a
+The web shell measures 421,225 compressed bytes, below the 421,262-byte
+regression ceiling and 455,000-byte overall budget. Create lists 11 tools and Work lists 19. Each tool opens in a
 separate workspace tab and loads on first use. Directory search prioritizes
 tool names over matching category headings. The same tab opens from
 the directory, palette or a deep link. Settings categories scroll within
