@@ -129,19 +129,6 @@ function focusOpener(bodyEl, selector, wrap) {
 // hand retry after a lost response replays instead of duplicating
 // the agent or minting a second share link. Rotated after any
 // definitive answer.
-// FIX7-SCREENS: My agents and the delegate picker both load the
-// agent list when Work opens — share one in-flight answer instead
-// of two identical requests. Only the in-flight window is shared,
-// so a create/edit reload always reads fresh.
-let agentsInFlight = null;
-function fetchAgents() {
-  if (!agentsInFlight) {
-    agentsInFlight = apiFetch('/agents').then((r) => r.json())
-      .finally(() => { agentsInFlight = null; });
-  }
-  return agentsInFlight;
-}
-
 const agentIntents = new Map();
 function agentIntentKey(scope) {
   if (!agentIntents.has(scope)) {
@@ -221,7 +208,7 @@ function modelSupportsTools(model) {
 
 
 /** P8-BIG-1 delegate surface: background hand-off to a saved agent. */
-async function wireDelegatePanel(bodyEl) {
+function wireDelegatePanel(bodyEl) {
   const panel = bodyEl.querySelector('#hubDelegate');
   if (!panel) return;
   const select = panel.querySelector('[data-delegate-agent]');
@@ -275,19 +262,6 @@ async function wireDelegatePanel(bodyEl) {
     }
   }
 
-  try {
-    const data = await fetchAgents();
-    const agents = Array.isArray(data) ? data : (data.agents || []);
-    select.innerHTML = agents.length
-      ? agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')
-      : '<option value="">Create an agent first (above)</option>';
-    select.disabled = !agents.length;
-    select.title = agents.length ? '' : 'Create an agent first (above)';
-  } catch {
-    select.innerHTML = '<option value="">Could not load agents</option>';
-  } finally {
-    select.removeAttribute('aria-busy');
-  }
   refreshRuns();
 
   // P32-AUTO-AGENT: one idempotency key per delegate intent
@@ -1128,11 +1102,31 @@ async function openBuilder4(bodyEl) {
 }
 
 
+// One read updates both views. A refresh after a mutation must never
+// join an older read or let its result overwrite the newly saved list.
+const agentListReads = new WeakMap();
+
 async function loadMine(bodyEl) {
   const wrap = bodyEl.querySelector('#hubMine');
+  const select = bodyEl.querySelector('[data-delegate-agent]');
+  agentListReads.get(wrap)?.abort();
+  const read = new AbortController();
+  agentListReads.set(wrap, read);
+  const current = () => wrap.isConnected && !read.signal.aborted;
   try {
-    const agents = await fetchAgents();
-    rememberCount('my-agents', Array.isArray(agents) ? agents.length : 0);
+    const data = await (await apiFetch('/agents', { signal: read.signal })).json();
+    if (!current()) return;
+    const agents = Array.isArray(data) ? data : (data.agents || []);
+    rememberCount('my-agents', agents.length);
+    const selected = select.value;
+    select.innerHTML = agents.length
+      ? agents.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')
+      : '<option value="">Create an agent first (above)</option>';
+    // A removed agent should never silently redirect the user's task.
+    if (selected && agents.length) select.value = selected;
+    select.disabled = !agents.length;
+    select.title = agents.length ? '' : 'Create an agent first (above)';
+    select.removeAttribute('aria-busy');
     if (!agents.length) {
       // REF-9 (M-P29, principle 4): the empty state names the job and
       // carries the one action that fills it, in the empty state itself.
@@ -1322,6 +1316,11 @@ async function loadMine(bodyEl) {
       });
     });
   } catch (e) {
+    if (!current()) return;
+    select.innerHTML = '<option value="">Could not load agents</option>';
+    select.disabled = true;
+    select.title = 'Could not load agents';
+    select.removeAttribute('aria-busy');
     wrap.innerHTML = `<p class="settings-hint" role="alert">Could not load agents: ${escapeHtml(e?.message || e)}</p>`;
   }
 }

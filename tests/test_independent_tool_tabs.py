@@ -49,3 +49,42 @@ def test_create_switches_without_replacing_editors():
         expect(page.locator('[data-tab-id="feat-create.design"]')).to_have_count(1)
         expect(page.locator('#toolTabList [role="tab"]')).to_have_count(3)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_saving_an_agent_refreshes_both_lists_before_the_initial_load_finishes():
+    with shell(1280, 800) as page:
+        page.evaluate("""async () => {
+            document.querySelector('#authOverlay').remove();
+            document.querySelector('.app-shell').inert = false;
+            document.querySelector('#surfaceStyles').media = 'all';
+            window.listReads = 0;
+            window.fetch = async (url, options) => {
+                if (!String(url).endsWith('/agents')) return Response.json([]);
+                if (options?.method === 'POST') return Response.json({id: 'new'}, {status: 201});
+                if (++window.listReads === 1) {
+                    // Simulate a transport that still delivers a response after cancellation.
+                    window.initialSignal = options.signal;
+                    await new Promise(resolve => { window.finishInitialRead = resolve; });
+                    return Response.json([]);
+                }
+                return Response.json([{id: 'new', name: 'Editor', tool_names: []}]);
+            };
+            const tabs = await import('/js/features/tabs/tabs.js');
+            tabs.initTabs();
+            tabs.showTool('work.agents');
+        }""")
+        page.wait_for_function('window.listReads === 1')
+        page.locator('#hubNew').click()
+        form = page.locator('#hubForm')
+        form.get_by_role('textbox', name='Name', exact=True).fill('Editor')
+        form.get_by_role('button', name='Create', exact=True).click()
+        mine = page.locator('#hubMine')
+        picker = page.locator('[data-delegate-agent]')
+        expect(mine).to_contain_text('Editor')
+        expect(picker).to_have_value('new')
+        assert page.evaluate('window.initialSignal.aborted')
+        page.evaluate('window.finishInitialRead()')
+        expect(page.locator('[id="tabbody-feat-work.agents"]')).not_to_have_attribute('aria-busy', 'true')
+        expect(mine).to_contain_text('Editor')
+        expect(picker).to_have_value('new')
+        assert page.evaluate('window.listReads') == 2

@@ -1,5 +1,9 @@
 # Sangam — next agent handover
 
+When testing Agents, delay the initial list, create an agent and check
+both the list and delegation menu before and after the old read returns.
+The regression test deliberately simulates a late reply after cancellation.
+
 After changing Chat streaming, run verify_stream_frame_measurements and
 the interrupted reply in verify_app_smoke.py. A fast response can finish
 before an import inside the send handler resolves.

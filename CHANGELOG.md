@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Newly saved agents appear in both My agents and the delegation menu
+  even when the workspace is still loading. Refreshing the list keeps
+  the selected agent when available.
+
 - Fixed missing stream health reports for fast replies when usage analytics
   is enabled. Analytics remains off by default.
 

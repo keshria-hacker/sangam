@@ -1,5 +1,9 @@
 # Sangam — current state (single source of truth)
 
+Agents now refreshes the list and delegation picker from the same
+response. A save cancels the old read. If a late response still arrives,
+it cannot remove the new agent from either view.
+
 Chat now reads the analytics factory synchronously at send time.
 This keeps opt-in reports for replies that finish before a dynamic
 import could resolve. The analytics module still loads after startup.

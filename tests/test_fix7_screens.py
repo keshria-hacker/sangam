@@ -47,8 +47,10 @@ def test_screen_open_duplicate_fetches_shared():
     assert media.count("apiFetch('/media-edit/capabilities')") == 1
     assert media.count("mediaCapabilities()") >= 3  # helper + 2 panels
     hub = read("js/features/agents/hub.js")
-    assert "function fetchAgents()" in hub
-    assert hub.count("await fetchAgents()") == 2
+    assert hub.count("apiFetch('/agents', { signal: read.signal })") == 1
+    load = hub.split("async function loadMine(bodyEl)", 1)[1].split("const agentFormReads", 1)[0]
+    assert "#hubMine" in load and "[data-delegate-agent]" in load
+    assert "if (!current()) return" in load
 
 
 def test_activity_quality_panel_loads_when_seen():

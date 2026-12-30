@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+Keep the agent list and delegation menu on one response. Check a save
+during the initial load with tests/test_independent_tool_tabs.py.
+
 Keep chat stream measurement opt-in. The lazy analytics module registers
 a factory in core/state.js. Start a sample synchronously on send and
 verify both immediate replies and withdrawn consent.
