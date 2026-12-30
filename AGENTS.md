@@ -11,7 +11,9 @@ Work and Create are search directories. Register each tool in
 tabs/features.js and list it in tabs/directory.js. Use its feature ID
 for shortcuts, saved tabs and tests. Check deferred loading, switching,
 independent drafts and close confirmation in verify_workspace_tabs.py
-and tests/test_independent_tool_tabs.py.
+and tests/test_independent_tool_tabs.py. In restart tests, target the
+saved document by its tab ID. Opening a saved output leaves the initial
+blank Documents tab in place.
 
 When testing rejection of changed input, assert the fixture really changed.
 A constant replacement can match the original.

@@ -1,5 +1,9 @@
 # Sangam — next agent handover
 
+In verify_browser_restart, keep the blank Documents tab, saved editor
+and duplicate distinct. The dedicated --zoom-only run seeds a saved file.
+Check both panes after restart before testing the zoom extension.
+
 For a quick phone check, open Create, type an Image prompt, then search
 Create for Design and enter a brief. Switch between tabs and check both
 drafts. Search for Data and Video to check the first keyboard result.

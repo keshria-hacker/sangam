@@ -1,5 +1,10 @@
 # Sangam — current state (single source of truth)
 
+Local Chromium passed 409 workspace checks. The targeted Python suite
+passed 238 tests. The restart fixture now pins the saved document and
+restores both editors after a fresh launch. Local Chromium timed out
+waiting for the separate zoom extension.
+
 Mono is the default web appearance. Existing saved themes still apply.
 The web shell measures 421,300 compressed bytes against the 455,000-byte
 budget. Create lists 11 tools and Work lists 19. Each tool opens in a

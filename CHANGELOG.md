@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Updated the browser restart test to verify a saved document and its
+  duplicate reopen side by side while a blank Documents tab stays open.
+
 - Open any of the 11 Create tools or 19 Work tools directly in a tab.
   Search either directory, keep multiple drafts open and put two tools
   side by side. Search matches tool names first, then descriptions and

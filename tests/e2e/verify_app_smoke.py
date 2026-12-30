@@ -6345,21 +6345,20 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             # Artifacts, then "Open in Documents" for the seeded row.
             page.get_by_role('button', name='See saved outputs', exact=True).click()
             page.get_by_role('button', name='Open in Documents: Smoke document').click()
-            expect(page.locator('#ceContent')).to_have_value('Saved from the first editor.')
-            # "Open in Documents" opens a NEW Documents instance for the
-            # artifact (tabs.js openArtifactWorkspace). D-P4-A2-2: the picker
-            # opened the Create destination tab, not a per-document tab, so
-            # this editor is instance 0 ("Documents"), and its duplicate is
-            # instance 1 ("Documents (2)"). Pin/duplicate/split that editor.
-            documents = page.locator('[data-tab-id="feat-create.documents"]')
+            # The blank Documents tab remains open. Pin the saved editor and
+            # split it with its duplicate, leaving the blank tab untouched.
+            expect(page.locator('[id="tabbody-feat-create.documents"] #createNewBtn')).to_be_attached()
+            editor = page.locator('[id="tabbody-feat-create.documents--1"]')
+            expect(editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
+            documents = page.locator('[data-tab-id="feat-create.documents--1"]')
             documents.click(button='right')
             page.get_by_role('menuitem', name='Pin tab').click()
-            expect(documents).to_have_attribute('aria-label', 'Documents, pinned')
+            expect(documents).to_have_attribute('aria-label', 'Documents (2), pinned')
             documents.click(button='right')
             page.get_by_role('menuitem', name='Duplicate Documents tab').click()
             documents.click()
             documents.press('Shift+F10')
-            page.get_by_role('menuitem', name='Show Documents (2) beside current tab').press('Enter')
+            page.get_by_role('menuitem', name='Show Documents (3) beside current tab').press('Enter')
             expect(page.locator('[data-split-pane="secondary"] #ceContent')).to_have_value('Saved from the first editor.')
 
         with open_profile() as context:
@@ -6367,9 +6366,9 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             page.goto(frontend_url)
             expect(page.locator('#authOverlay')).to_be_hidden(timeout=30000)
             # The pinned tab restored is the editor instance, not the hub.
-            documents = page.locator('[data-tab-id="feat-create.documents"]')
+            documents = page.locator('[data-tab-id="feat-create.documents--1"]')
             expect(documents).to_have_attribute('aria-selected', 'true')
-            expect(documents).to_have_attribute('aria-label', 'Documents, pinned')
+            expect(documents).to_have_attribute('aria-label', 'Documents (2), pinned')
             expect(page.locator('[data-split-pane="primary"] #ceContent')).to_have_value('Saved from the first editor.')
             expect(page.locator('[data-split-pane="secondary"] #ceContent')).to_have_value('Saved from the first editor.')
             print('PASS: a new Chromium process restores pinned Documents panes and their saved selections', flush=True)
@@ -6378,10 +6377,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:')
             pinned_chat = page.locator('#mainTab')
             pinned_chat.press('Shift+F10')
-            # Show the pinned editor instance beside Chat. D-P4-A2-2: the
-            # editor is instance 0 ("Documents"); the hub is the Create
-            # destination tab, so no second "Documents" entry exists.
-            page.get_by_role('menuitem', name='Show Documents beside current tab', exact=True).press('Enter')
+            page.get_by_role('menuitem', name='Show Documents (2) beside current tab', exact=True).press('Enter')
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'primary')
             documents.click()
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
@@ -6389,7 +6385,7 @@ def verify_browser_restart(frontend_url, backend_url, *, zoom_only=False):
             expect(documents).to_have_attribute('aria-selected', 'true', timeout=30000)
             expect(page.locator('#workspaceViews')).to_have_attribute('data-main-split', 'secondary')
             expect(page.locator('#messages')).to_contain_text('Smoke test reply. You said:', timeout=30000)
-            restored_editor = page.locator('[id="tabbody-feat-create.documents"]')
+            restored_editor = page.locator('[id="tabbody-feat-create.documents--1"]')
             expect(restored_editor.locator('#ceContent')).to_have_value('Saved from the first editor.')
             secondary_reply = page.locator('#messages [data-test-id="msg-assistant"]').last
             secondary_reply.get_by_role('button', name='More message actions').press('Enter')
