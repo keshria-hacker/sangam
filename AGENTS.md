@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+In verify_ui_polish_lazy_mounts, open Work once to test its default Agents
+section. Confirm retry by checking the New agent button inside the panel.
+
 When testing rejection of changed input, assert the fixture really changed.
 A constant replacement can match the original.
 

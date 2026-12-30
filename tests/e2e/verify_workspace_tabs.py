@@ -13720,7 +13720,9 @@ def verify_ui_polish_lazy_mounts(page, url):
     # A failed module load shows an error + Retry, and Retry recovers.
     page.route('**/js/features/agents/hub.js',
                lambda route: route.fulfill(status=500, body='fixture module error'))
-    page.evaluate("tabs.openToolTab('work.agents')")
+    # Work loads Agents by default. Also requesting the section schedules
+    # a second activation, which can retry a failed load before the click.
+    page.evaluate("tabs.openToolTab('work')")
     agents = panel('work.agents')
     # The Work hub's section error names the section (work.js
     # loadSection: 'Could not load Agents: ...'), unlike the tab-level
@@ -13731,7 +13733,9 @@ def verify_ui_polish_lazy_mounts(page, url):
     agents.get_by_role('button', name='Retry Agents').click()
     wait_mounted('work.agents')
     expect(agents.get_by_role('button', name='Retry Agents')).to_have_count(0)
-    expect(agents).to_contain_text('Agents')
+    # The outer Work navigation already says Agents even on failure.
+    expect(section_panel('work.agents').locator('#hubNew')).to_be_visible()
+    expect(section_panel('work.agents')).to_have_attribute('aria-busy', 'false')
     print('PASS: failed lazy mount shows an error with a Retry button that recovers')
 
 

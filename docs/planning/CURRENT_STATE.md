@@ -1,5 +1,10 @@
 # Sangam — current state (single source of truth)
 
+PR #27 follow-up. The Design command label passed the frontend branding
+check after shortening. All 30 focused tests passed. The Agents lazy-load
+retry check passed five consecutive Chromium runs after removing a second
+activation of the default section from the fixture.
+
 PR #27 on 3517a7c42 passed both browser and security checks. The PR
 Python job reported a separate failure in the connector test. The connector
 and artifact tests now guarantee a changed sample. Both modules passed

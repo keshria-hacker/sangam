@@ -51,7 +51,7 @@ const NAVIGATION_COMMANDS = [
   { cmd: 'code', label: 'Open Code', desc: 'Open the Code workspace', run: () => openTool('work.code') },
   { cmd: 'write', label: 'Open Documents', desc: 'Draft and revise a document', run: () => openTool('create.documents') },
   { cmd: 'image', label: 'Open Image', desc: 'Generate and edit images', run: () => openTool('create.image') },
-  { cmd: 'design', label: 'Open Design', desc: 'Create or edit a design', run: () => openTool('create.design') },
+  { cmd: 'design', label: 'Design', desc: 'Create or edit a design', run: () => openTool('create.design') },
   { cmd: 'automations', label: 'Open Automations', desc: 'Schedule and manage recurring tasks', run: () => openTool('work.automations') },
   { cmd: 'calendar', label: 'Open Calendar', desc: 'View and plan events', run: () => openTool('work.calendar') },
   // REF-10 (D-REF-16-B): the promoted Data tab is slash-reachable too.

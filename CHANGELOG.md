@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Shortened the Design command label and verified the Agents retry against
+  a working control inside the recovered panel.
+
 - Removed random false failures in the connector and artifact verification
   tests by ensuring each altered sample differs from its original.
 
