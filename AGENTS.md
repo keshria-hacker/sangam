@@ -1,5 +1,8 @@
 # Sangam — agent entry point (read this first)
 
+For replay tests, retain the exact code used at enrollment. A fresh
+clock read can fall into a different 30-second interval.
+
 Keep the agent list and delegation menu on one response. Check a save
 during the initial load with tests/test_independent_tool_tabs.py.
 

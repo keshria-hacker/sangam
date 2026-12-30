@@ -1,5 +1,8 @@
 # Sangam changelog
 
+- Fixed an intermittent two-factor login test failure when the clock
+  crossed a 30-second boundary between enrollment and login.
+
 - Newly saved agents appear in both My agents and the delegation menu
   even when the workspace is still loading. Refreshing the list keeps
   the selected agent when available.

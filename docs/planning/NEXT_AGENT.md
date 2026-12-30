@@ -1,5 +1,8 @@
 # Sangam — next agent handover
 
+The two-factor login fixture returns the enrollment response, verification
+response and code it submitted. Use that code for the replay assertion.
+
 When testing Agents, delay the initial list, create an agent and check
 both the list and delegation menu before and after the old read returns.
 The regression test deliberately simulates a late reply after cancellation.

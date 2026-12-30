@@ -1,5 +1,9 @@
 # Sangam — current state (single source of truth)
 
+The login replay test keeps the one-time code submitted at enrollment
+and reuses it after the negative login checks. Only the test fixture
+changed. The production authentication code is unchanged.
+
 Agents now refreshes the list and delegation picker from the same
 response. A save cancels the old read. If a late response still arrives,
 it cannot remove the new agent from either view.
