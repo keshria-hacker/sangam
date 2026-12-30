@@ -1,7 +1,8 @@
 # Sangam — next agent handover
 
-Check both PR #27 workflows after 163e40471. Shards 2 and 6 previously
-reported an empty chat response and a host-dependent hardware assertion.
+Mono is local on development. The owner requested no publication.
+Check Settings → Appearance → Ready looks with both Mono and Paper.
+The full memory tests need the cached MiniLM archive.
 
 For the web interface, start with [the refinement prompt](../SANGAM_UI_BRIEF.md).
 Run verify_centered_chat, verify_web_search_palette and

@@ -324,7 +324,7 @@ async function showFirstRunSetup() {
       <label>Your name <input type="text" id="setupName" class="provider-key-input" maxlength="80" autocomplete="name" placeholder="What should Sangam call you?"></label>
       <label>Language <select id="setupLang" class="provider-key-input" aria-label="Language"></select></label>
       <label>Theme <select id="setupTheme" class="provider-key-input" aria-label="Theme">
-        <option value="light">Paper (light)</option><option value="dark">Ink (dark)</option><option value="system">System</option><option value="contrast">High contrast</option><option value="oled">OLED black</option>
+        <option value="mono">Mono (default)</option><option value="light">Paper (light)</option><option value="dark">Ink (dark)</option><option value="system">System</option><option value="contrast">High contrast</option><option value="oled">OLED black</option>
       </select></label>
       <button type="button" class="btn-secondary" id="setupFirstPrompt"></button>
     </div>
@@ -370,8 +370,8 @@ async function showFirstRunSetup() {
     langSelect.append(opt);
   }
   langSelect.value = storedWelcomeLang();
-  themeSelect.value = ['dark', 'light', 'system', 'contrast', 'oled']
-    .includes(getSetting('theme')) ? getSetting('theme') : 'light';
+  themeSelect.value = ['mono', 'dark', 'light', 'system', 'contrast', 'oled']
+    .includes(getSetting('theme')) ? getSetting('theme') : 'mono';
   const paintSetupWords = () => {
     const code = langSelect.value;
     const name = nameInput.value.trim();

@@ -56,8 +56,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     # content validated by validate_surface_tweaks below, mirroring
     # shared/tweaks.js. The drift test pins the two sides.
     "surfaceTweaks": {"type": "string", "default": "{}"},
-    "theme": {"type": "select", "default": "light",
-              "options": ["light", "dark", "system", "contrast", "oled"]},  # P9 paper-first, mirrors settings_schema.js
+    "theme": {"type": "select", "default": "mono",
+              "options": ["mono", "light", "dark", "system", "contrast", "oled"]},
     "density": {"type": "select", "default": "comfortable",
                 "options": ["comfortable", "compact", "roomy"]},
     # P38-TABBAR: see-through tab bar by default; solid/tint + strength
@@ -68,8 +68,8 @@ SETTINGS_TABLE: dict[str, dict] = {
     # P38-SIDEBAR-BORDER: sidebar/main-panel edge line strength.
     "sidebarBorder": {"type": "select", "default": "soft",
                       "options": ["soft", "hidden", "clear"]},
-    "accentColor": {"type": "select", "default": "amber",
-                    "options": ["amber", "blue", "teal", "leaf", "plum", "clay"]},
+    "accentColor": {"type": "select", "default": "auto",
+                    "options": ["auto", "amber", "blue", "teal", "leaf", "plum", "clay"]},
     "fontFamily": {"type": "select", "default": "default",
                    "options": ["default", "system", "serif"]},
     "fontSize": {"type": "number", "default": 14, "min": 11, "max": 20},
@@ -161,7 +161,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     "uiScale": {"type": "number", "default": 1, "min": 0.9, "max": 1.5},
     "customFontFamily": {"type": "string", "default": ""},
     "monoFontFamily": {"type": "string", "default": ""},
-    "chatBackground": {"type": "select", "default": "scene-lotus-dawn", "options": ["none", "scene-lotus-dawn", "scene-diya", "scene-peacock-feather", "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan", "scene-marigold-bells", "scene-yamuna-flute", "scene-tulsi-sandhya", "scene-monsoon-courtyard", "scene-river-sunrise", "scene-moon-temple", "scene-rangoli-morning", "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram", "god-vishnu", "god-shiv", "god-ganesh", "god-durga", "god-lakshmi", "gradient", "dots", "grid", "image"]},
+    "chatBackground": {"type": "select", "default": "none", "options": ["none", "scene-lotus-dawn", "scene-diya", "scene-peacock-feather", "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan", "scene-marigold-bells", "scene-yamuna-flute", "scene-tulsi-sandhya", "scene-monsoon-courtyard", "scene-river-sunrise", "scene-moon-temple", "scene-rangoli-morning", "god-hanuman", "god-kali", "god-saraswati", "god-shri-ram", "god-vishnu", "god-shiv", "god-ganesh", "god-durga", "god-lakshmi", "gradient", "dots", "grid", "image"]},
     "chatBackgroundImage": {"type": "string", "default": ""},
     "chatBackgroundOpacity": {"type": "number", "default": 0.35, "min": 0, "max": 1},
     "chatBackgroundBlur": {"type": "number", "default": 0, "min": 0, "max": 24},
@@ -237,7 +237,7 @@ SETTINGS_TABLE: dict[str, dict] = {
     "customCssEnabled": {"type": "boolean", "default": False},
     # P9-WELCOME: welcome greeting/artwork/shloka on/off (mirrors settings_schema.js).
     "welcomeGreeting": {"type": "boolean", "default": True},
-    "welcomeArt": {"type": "select", "default": "chalk", "options": ["chalk", "oil", "motif"]},
+    "welcomeArt": {"type": "select", "default": "motif", "options": ["chalk", "oil", "motif"]},
     # P38-ARTIFACT-PANEL: side panel beside chat (mirrors settings_schema.js).
     "artifactOpenMode": {"type": "select", "default": "beside", "options": ["beside", "tab"]},
     "panelSide": {"type": "select", "default": "right", "options": ["right", "left"]},
@@ -493,9 +493,9 @@ def validate_custom_theme_tokens(value) -> bool:
 
 
 _SAVED_THEME_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
-_SAVED_THEME_MODES = ("dark", "light", "system", "contrast", "oled")
+_SAVED_THEME_MODES = ("mono", "dark", "light", "system", "contrast", "oled")
 # FIN-3 (D-FIN-3-4): the optional accent preset captured in a saved theme.
-_SAVED_THEME_ACCENTS = ("amber", "blue", "teal", "leaf", "plum", "clay")
+_SAVED_THEME_ACCENTS = ("auto", "amber", "blue", "teal", "leaf", "plum", "clay")
 # P39-UI32-CUSTOM: the optional tab-bar look captured in a saved theme
 # (P38-TABBAR leftover), mirroring shared/saved_themes.js.
 _SAVED_THEME_TAB_BAR_STYLES = ("transparent", "solid", "tint")

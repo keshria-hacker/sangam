@@ -31,8 +31,9 @@
 .studio-accent-swatches{display:inline-flex; flex-wrap:wrap; gap:var(--space-2);}
 .studio-swatch{display:inline-flex; align-items:center; gap:var(--space-2);}
 .studio-swatch::before{content:''; width:1em; height:1em; border-radius:50%; background:var(--swatch-color); border:1px solid var(--border);}
-:root [data-accent-swatch="amber"]{--swatch-color:#96501A;}
-:root[data-theme="dark"] [data-accent-swatch="amber"]{--swatch-color:#D99A62;}
+:root [data-accent-swatch="auto"],:root [data-accent-swatch="amber"]{--swatch-color:#8A4B12;}
+:root[data-mono] [data-accent-swatch="auto"]{--swatch-color:#101010;}
+:root:is([data-theme="dark"],[data-theme="oled"]) :is([data-accent-swatch="auto"],[data-accent-swatch="amber"]){--swatch-color:#DFA66B;}
 :root [data-accent-swatch="blue"]{--swatch-color:#255C9E;}
 :root[data-theme="dark"] [data-accent-swatch="blue"]{--swatch-color:#8EC0FF;}
 :root [data-accent-swatch="teal"]{--swatch-color:#006B62;}

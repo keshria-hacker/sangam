@@ -38,11 +38,11 @@ def read(rel):
     return (FE / rel).read_text(encoding="utf-8")
 
 
-def test_manifest_matches_paper_identity():
+def test_manifest_matches_mono_identity():
     manifest = json.loads(read("manifest.json"))
     assert manifest["name"] == "Sangam — your all-in-one AI workspace"
     assert "LLM" not in manifest["description"]
-    assert manifest["theme_color"] == manifest["background_color"] == "#F3EDE0"
+    assert manifest["theme_color"] == manifest["background_color"] == "#FAFAF8"
     assert "Universal AI Chat Platform" not in read("index.html")
     assert "Universal AI Chat Platform" not in read("js/app.js")
     assert "Universal AI Chat Platform" not in read("css/style.css")
@@ -137,7 +137,7 @@ def test_status_lines_announce():
 def test_setup_shows_real_theme_and_named_providers():
     setup = read("js/features/setup/setup.js")
     assert '<option value="contrast">High contrast</option>' in setup
-    assert "includes(getSetting('theme')) ? getSetting('theme') : 'light'" in setup
+    assert "includes(getSetting('theme')) ? getSetting('theme') : 'mono'" in setup
     assert "label: pid" not in setup and "'OpenAI'" in setup
     assert "private AI workspace" not in setup
     assert "under two minutes" not in setup

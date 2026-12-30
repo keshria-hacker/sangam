@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+Mono is the default web theme. Keep the first paint in index.html,
+the manifest and appearance.js in sync. Run tests/test_mono_theme.py
+for fresh and cached colours, preset switching and contrast.
+
 Model advisor API tests should supply a known GPU inventory. Hosted
 runners may list a display adapter without reporting any video memory.
 
@@ -189,8 +193,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (420,917 B gz after web navigation refinement,
-   34,083 B headroom; never
+   455,000 B gz (421,193 B gz with Mono,
+   33,807 B headroom; never
    raise it to pass).
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG
    when behaviour or evidence changes; scoped commit after

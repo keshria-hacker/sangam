@@ -14,19 +14,22 @@ belongs in `CHANGELOG.md`, not in this file.
 All tokens live in `mainfiles/frontend/css/style.css`: `:root` for
 the shared scale, `[data-theme="light"]` for Paper,
 `[data-theme="dark"]` for Ink, `[data-theme="oled"]` for OLED
-black, and the `[data-high-contrast]` set layered on dark. Five
-modes, one `theme` setting (default Paper), applied in
-`mainfiles/frontend/js/features/settings/appearance.js`:
+black, and the `[data-high-contrast]` set layered on dark. Mono
+uses `[data-mono]` with `[data-theme="light"]` so native controls
+and syntax highlighting follow light mode. The HTML pre-paint
+script and `js/features/settings/appearance.js` resolve the same
+six modes.
 
 | Mode | Meaning |
 |---|---|
-| Paper (`light`) | Warm chalk-paper ground — the default |
+| Mono (`mono`) | Default warm white ground, grey panels and black controls |
+| Paper (`light`) | Warm chalk-paper ground |
 | Ink (`dark`) | Deep ink-paper ground |
 | System (`system`) | Resolves via `prefers-color-scheme` |
 | High contrast (`contrast`) | Dark tokens + high-contrast set, black page ground; ignores accent overrides |
 | OLED black (`oled`) | True-black ground (`--bg-base: #000`) |
 
-The header toggle cycles all five and names the new theme in a
+The header toggle cycles all six and names the new theme in a
 toast. Density is a separate app-wide setting — compact /
 comfortable / roomy via `body[data-density]`, re-scaling the
 spacing grid without shrinking phone touch targets below 44px.
@@ -70,8 +73,8 @@ given the wrong kind of value is refused.
 
 ### Accent derivation and contrast guard
 
-Accent presets (amber default, plus blue/teal and further swatches
-in the Theme Studio's Accent section) and a free accent picker both
+The default accent (`auto`) follows the theme. Accent swatches
+and the custom colour picker in Theme Studio both
 write `--accent`, so derivation and the AA guard apply unchanged;
 the section shows the derived soft/on-accent values with their
 measured contrast ratio live. When `--accent` is overridden and
@@ -93,16 +96,15 @@ background-image link.
 
 ## Colour, type, spacing, radii
 
-- `--bg-base`: page ground — Paper `#F3EDE0` chalk paper, Ink
-  `#1C1A17` deep ink paper, OLED `#000` (values read from the CSS,
-  2026-12-25). `--surface` is the card/panel background,
-  `--bg-elevated` serves hover/focus states.
+- Mono uses `#FAFAF8` for the page, `#F2F2EF` for panels,
+  `#FFFFFF` for raised surfaces and `#191919` for primary text.
+  Paper uses `#F3EDE0`, Ink uses `#1C1A17` and OLED uses `#000`
+  for the page.
 - `--text-primary` / `--text-secondary` / `--text-tertiary` are
   the text steps; `--border` / `--border-soft` the hairlines;
   `--focus-ring` the 2px focus outline.
-- `--accent`: marigold, theme-aware — light `#8A4B12`, dark
-  `#DFA66B`. Measured 2026-12-25 from the token pairs: 5.81:1 on
-  chalk paper, 8.11:1 on ink paper. Small accent text on
+- `--accent` is `#101010` in Mono, `#8A4B12` on Paper and
+  `#DFA66B` on Ink. Small accent text on
   low-alpha accent tints uses `--accent-soft` / `--accent-text`,
   not the accent itself. `--danger` uses `--danger-rgb` for alpha.
 - Font scale `--text-micro` (9px) to `--text-hero` (32px), whole
@@ -145,11 +147,10 @@ checked against the CSS on 2026-12-25.
   unsaved until their own Save.
 
 ### Welcome and login
-- `.welcome-screen`: the pure first screen — chalk artwork
-  (Sri Krishna teaching the Bhagavad Gita by default, empty chalk
-  scenes as backgrounds, devotional artwork secondary), greeting,
-  one step into sign-in. Click/tap on the empty scene or Enter
-  advances; controls on the scene never advance by accident.
+- The welcome panel shows the diya motif by default. The Paper
+  preset pairs the chalk painting with the lotus background.
+  Users can select their own artwork. Enter or a tap on the empty
+  scene advances to sign-in. Controls keep their own actions.
 - Login/reset forms: wrong code marks and focuses the code field
   alone; corrected usernames carry between forms; a repeated
   reset is a live form with no stale success; copy-code labels

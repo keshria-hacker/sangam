@@ -35,12 +35,12 @@ def test_design_home_groups_every_part():
     assert "no white box, no black box" in TT
     assert ".studio-preview-reply{background:transparent" in (ROOT/"mainfiles/frontend/css/surfaces.css").read_text(encoding="utf-8")  # RAM-F deferred
 
-def test_presets_calm_full_look_paper_first():
+def test_presets_calm_full_look_mono_first():
     ids=re.findall(r"\{ id: '([\w-]+)'", TT.split("const THEME_PRESETS")[1].split("];")[0])
-    assert ids[0]=="paper-light" and "reading-room" in ids and "focus-compact" in ids
+    assert ids[:2]==["mono","paper-light"] and "reading-room" in ids and "focus-compact" in ids
     assert "look:" in TT and "preset.look" in TT
     assert "replaces the colours you set yourself" in TT  # confirm before destroying custom colours
-    assert "(getSetting('accentColor') || 'amber') === preset.accent" in TT  # current check honest
+    assert "(getSetting('accentColor') || getDefault('accentColor')) === preset.accent" in TT  # current check honest
 
 def test_reset_is_actually_everything_design():
     # P51B5-D: reset derives from LOOK_KEYS (+ named extras).

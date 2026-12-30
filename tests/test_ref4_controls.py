@@ -317,9 +317,9 @@ def _toast_text(pg):
 # ------------------------------------------------------------------ D-REF-13
 
 
-def test_theme_toggle_cycles_all_five_with_toast(page):
+def test_theme_toggle_cycles_all_modes_with_toast(page):
     """D-REF-13: Dark -> Light -> System -> High contrast -> OLED black
-    (P7-11b added OLED to the cycle), toast each time.
+    -> Mono, toast each time.
 
     D-SB-2: the sidebar-footer toggle is gone, so the cycle is driven
     through its surviving path — the Ctrl+Shift+T shortcut (same
@@ -330,7 +330,8 @@ def test_theme_toggle_cycles_all_five_with_toast(page):
     page.wait_for_timeout(1200)
     for expected, label in (("light", "Theme: Light"), ("system", "Theme: System"),
                             ("contrast", "Theme: High contrast"),
-                            ("oled", "Theme: OLED black"), ("dark", "Theme: Dark")):
+                            ("oled", "Theme: OLED black"), ("mono", "Theme: Mono"),
+                            ("dark", "Theme: Dark")):
         page.keyboard.press("Control+Shift+T")
         page.wait_for_timeout(300)
         assert _get_setting(page, "theme") == expected

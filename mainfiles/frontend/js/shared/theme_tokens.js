@@ -338,12 +338,16 @@ export function deriveFocusRingForGrounds(accentRgb, grounds) {
   return rgbToHex(...best.rgb);
 }
 
+// Base, panel and raised surface in the same order as the token names.
+const FOCUS_GROUNDS = {
+  mono: [[250, 250, 248], [242, 242, 239], [255, 255, 255]],
+  light: [[243, 237, 224], [248, 243, 232], [252, 249, 241]],
+  dark: [[28, 26, 23], [35, 32, 27], [42, 38, 32]],
+  oled: [[0, 0, 0], [5, 5, 5], [10, 10, 10]],
+};
+
 function focusGrounds(map, themeName) {
-  const defaults = themeName === 'oled'
-    ? [[0, 0, 0], [5, 5, 5], [10, 10, 10]]
-    : (themeName === 'dark'
-      ? [[28, 26, 23], [35, 32, 27], [42, 38, 32]]
-      : [[243, 237, 224], [248, 243, 232], [252, 249, 241]]);
+  const defaults = FOCUS_GROUNDS[themeName] || FOCUS_GROUNDS.light;
   const names = ['--bg-base', '--bg-surface', '--bg-elevated'];
   let anyCustom = false;
   const grounds = names.map((name, i) => {
@@ -378,7 +382,7 @@ export function applyThemeTokens(stored) {
   // explicitly override; explicit values above already won. The effective
   // theme is the resolved data-theme attribute (appearance.js sets it
   // before calling here; contrast resolves to dark).
-  const themeName = root.getAttribute('data-theme');
+  const themeName = root.hasAttribute?.('data-mono') ? 'mono' : root.getAttribute('data-theme');
   const dark = themeName === 'dark' || themeName === 'oled';
   const derived = deriveAccentTokens(map['--accent'], dark);
   if (derived) {
@@ -391,14 +395,10 @@ export function applyThemeTokens(stored) {
     const accentRgb = parseColorToRgb(map['--accent']);
     root.style.setProperty('--accent-rgb', accentRgb.slice(0, 3).join(', '));
     if (!Object.prototype.hasOwnProperty.call(map, '--focus-ring')) {
-      const bg = parseColorToRgb(map['--bg-base'] || '');
-      const bgRgb = bg && bg[3] >= 1 ? bg.slice(0, 3)
-        : themeName === 'oled' ? [0, 0, 0]
-        : dark ? [28, 26, 23] : [243, 237, 224];
       const fg = focusGrounds(map, themeName);
-      root.style.setProperty('--focus-ring', fg.anyCustom
+      root.style.setProperty('--focus-ring', fg.anyCustom || themeName === 'mono'
         ? deriveFocusRingForGrounds(accentRgb.slice(0, 3), fg.grounds)
-        : deriveFocusRing(accentRgb.slice(0, 3), bgRgb));
+        : deriveFocusRing(accentRgb.slice(0, 3), fg.grounds[0]));
     }
   } else {
     root.style.removeProperty('--accent-rgb');

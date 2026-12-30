@@ -306,9 +306,9 @@ def test_tokenised_sites_use_text_primary():
 
 
 def test_hex_total_in_shipped_stylesheets():
-    # Measured on development 0002bbea1. Usage outside tokens is checked separately.
+    # Includes the Mono palette and accent swatch. Usage outside tokens is checked separately.
     total = sum(len(HEX_RE.findall(line)) for line in _lines())
-    assert total == 462, f"{total} hex literals (expected 462)"
+    assert total == 484, f"{total} hex literals (expected 484)"
 
 
 def test_no_hex_outside_token_blocks_except_waived():
@@ -350,9 +350,9 @@ WAIVED_SCRIMS = [
 
 
 def test_rgb_total_in_shipped_stylesheets():
-    # Button feedback consolidation. Usage outside tokens is checked separately.
+    # Includes six Mono surface and shadow values. Usage outside tokens is checked separately.
     total = sum(len(RGBA_RE.findall(line)) for line in _lines())
-    assert total == 217, f"{total} rgb()/rgba() occurrences (expected 217)"
+    assert total == 223, f"{total} rgb()/rgba() occurrences (expected 223)"
 
 
 def test_numeric_rgba_outside_token_blocks_is_only_the_waived_scrims():

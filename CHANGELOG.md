@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Made Mono the default web theme with warm white pages, grey panels,
+  charcoal text and a line-drawn welcome motif. Paper remains available
+  with its marigold controls and lotus artwork.
+
 - Tested the model advisor with three hardware inventories. Isolated the
   chat pagination database setting and checked the empty-chat HTTP status.
 

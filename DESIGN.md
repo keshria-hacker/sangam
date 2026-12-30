@@ -12,14 +12,12 @@ file: state the principle here, not the round that produced it.
 
 ## Visual theme and atmosphere
 
-Sangam feels like a calm paper notebook with hand-drawn chalk
-artwork: warm paper ground by default, ink-dark alternative, one
-marigold accent, generous whitespace, quiet surfaces. The welcome
-screen carries the chalk Sri Krishna teaching the Bhagavad Gita;
-empty chalk scenes are the default backgrounds and devotional
-artwork is a secondary choice. The interface stays plain so the
-artwork can carry the soul. Assistant output is transparent — text
-directly on the background, no white or black box around a reply.
+Mono is the default. Charcoal text and near-black controls echo the
+Sangam mark. Warm white keeps the workspace quiet, soft grey separates
+the sidebar, and white lifts the message box. The welcome screen uses
+the line-drawn diya. Paper restores the chalk painting, lotus background
+and marigold controls. Keep artwork optional and preserve saved choices.
+Assistant replies sit directly on the background.
 
 Minimal, clean, comfortable, for everyone from beginner to
 developer. **Plain language first, developer depth one click
@@ -59,8 +57,7 @@ to sign-in" focuses the next field actually needed.
 
 ## Colour roles
 
-- `--bg-base` is the paper/ink page ground. Panels sit on it; they
-  do not float above a gradient.
+- `--bg-base` sets the page background underneath the panels.
 - `--bg-surface`, `--bg-elevated*`, `--surface-raised`, and
   `--surface-sunken` separate resting, raised, hover, and inset
   areas. A panel inside a panel flattens into a group instead of
@@ -68,8 +65,8 @@ to sign-in" focuses the next field actually needed.
 - `--text-primary` carries the message, `--text-secondary`
   supports it, `--text-tertiary` labels it. Body text is never
   decorative grey.
-- `--accent` (marigold) marks the one primary action and small
-  moments of warmth — never a background wash for whole screens.
+- `--accent` marks primary actions and selected states. The theme
+  supplies its colour unless the user selects an accent.
   Accent-coloured foreground marks (links, toggles, active tabs,
   icons, badges, state dots/bars, chart strokes, the typing caret)
   take `--accent-text`, the accent mixed toward the ink, so a pale
@@ -97,21 +94,17 @@ the palette wins over a hand-set custom colour while the mode is on
 mode off restores the custom colour), and the focus ring follows
 the palette.
 
-Contrast is WCAG AA in both themes, measured from computed styles.
-A custom accent is derived/guarded so text on it stays readable
-(see `docs/DESIGN.md`). Measured 2026-12-25 from the token pairs:
-light accent `#8A4B12` on paper `#F3EDE0` is 5.81:1; dark accent
-`#DFA66B` on ink `#1C1A17` is 8.11:1.
+Measure WCAG AA contrast using the actual backgrounds for each
+theme. Keep focus visible when users pick their own accent. See
+`docs/DESIGN.md` for the colour tokens.
 
 ## Themes and density
 
-Five theme modes, one setting: **Paper** (light, the default),
-**Ink** (dark), **System** (follows `prefers-color-scheme`),
-**High contrast** (dark tokens plus the high-contrast set, black
-page ground), and **OLED black** (true-black ground). The header
-toggle cycles all five and names the new theme in a toast. A theme
-change restyles every surface, including artwork backgrounds and
-the tab bar — no screen keeps the old theme's colours.
+The six modes are **Mono** (default), **Paper** (warm light),
+**Ink** (dark), **System** (follows the device), **High contrast**
+and **OLED black**. The header toggle cycles through the modes
+and announces each choice. A ready look also sets artwork and
+accent. Changing only the mode preserves those separate settings.
 
 Density is compact / comfortable / roomy, applied app-wide through
 `body[data-density]`; it re-scales the spacing grid, it does not

@@ -21,7 +21,7 @@ def _read(rel):
 
 def test_artwork_slot_and_placeholder():
     welcome = _read("features/auth/welcome.js")
-    # Chalk artwork locked by Abhishek; oil + motif are options.
+    # The motif is the default. The chalk painting is still available.
     assert "welcome-krishna-chalk" in welcome
     assert "artworkSrcset" in welcome  # responsive desktop+mobile
     for name in ("welcome-krishna-chalk-480.webp",
@@ -103,7 +103,7 @@ def test_auth_and_setup_wiring():
 def test_chalk_backgrounds_lazy_and_optional():
     manifest = _read("shared/artwork.js")
     core = _read("shared/artwork_core.js")  # P51B89-C: split out
-    assert "DEFAULT_BACKGROUND = 'scene-lotus-dawn'" in core
+    assert "DEFAULT_BACKGROUND = 'none'" in core
     for art_id in ("scene-lotus-dawn", "scene-diya", "scene-peacock-feather",
                    "scene-temple-himalaya", "scene-ganga-ghat", "scene-banyan",
                    "scene-marigold-bells", "scene-yamuna-flute",
@@ -121,12 +121,12 @@ def test_chalk_backgrounds_lazy_and_optional():
     assert 'data-pref-chat-background^="god-"' in css
     schema = _read("shared/settings_schema.js")
     assert "key: 'welcomeArt'" in schema
-    assert "default: 'scene-lotus-dawn'" in schema  # scenes are the theme
+    assert "default: 'none'" in next(line for line in schema.splitlines() if "key: 'chatBackground'" in line)
     assert "{ v: 'none', l: \"None\" }" in schema  # None always available
     backend = (ROOT / "mainfiles" / "backend" / "schema_migration.py").read_text(
         encoding="utf-8")
     assert '"welcomeArt"' in backend and '"god-shri-ram"' in backend
-    assert '"default": "scene-lotus-dawn"' in backend
+    assert '"chatBackground": {"type": "select", "default": "none"' in backend
     picker = _read("features/settings/artwork_section.js")
     # P11-UI4: plain group labels — the artwork_* i18n keys were never
     # in the catalogue and rendered as raw key names.
@@ -144,4 +144,4 @@ def test_paper_theme_matches_chalk_artwork():
     assert "Paper (light)" in schema and "Ink (dark)" in schema
     backend = (ROOT / "mainfiles" / "backend" / "schema_migration.py").read_text(
         encoding="utf-8")
-    assert '"theme": {"type": "select", "default": "light"' in backend
+    assert '"theme": {"type": "select", "default": "mono"' in backend

@@ -35,7 +35,7 @@
  * - Desktop (pywebview) never registers this worker and removes
  *   any existing registration — see js/shared/service_worker.js.
  */
-const SHELL_VERSION = '20261223a';
+const SHELL_VERSION = '20261223b';
 const CACHE = 'sangam-shell-' + SHELL_VERSION;
 const STATIC_PATTERNS = [
   /\/css\//, /\/js\//, /\/assets\//,

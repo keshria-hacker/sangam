@@ -1,5 +1,10 @@
 # Sangam — current state (single source of truth)
 
+Mono is the default web appearance. Existing saved themes still apply.
+The first load measures 421,193 compressed bytes against the 455,000-byte
+budget. The workspace browser suite reported 409 passes. Two separate
+memory tests lacked the MiniLM archive and passed with local test vectors.
+
 The hardware and pagination checks passed in separate local runs before
 and after fixture changes. The revised modules passed 33 tests. The
 original empty-chat failure on 163e40471 did not reproduce locally.
@@ -23,8 +28,7 @@ provider key migration and Docker structure.
 Web navigation on development. Search in the new-tab menu ranks tool
 names ahead of page descriptions. Chat has direct commands for Design,
 Automations and Calendar. The tablet composer and welcome row share a
-center in both reading directions. Startup measures 420,917 compressed
-bytes against the 455,000-byte budget.
+center in both reading directions.
 
 All 1,309 selected tests passed across the isolated run and the rerun
 of the controls module with shared Chromium discovery. The workspace

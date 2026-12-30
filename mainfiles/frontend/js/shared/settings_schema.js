@@ -56,10 +56,10 @@ export const SETTINGS_SCHEMA = [
     default: '{}', category: 'general' },
 
   // ---- Appearance ----
-  { key: 'theme', label: 'Theme', description: 'Colour theme — light mode or dark mode. Paper (light) matches the hand-drawn chalk artwork and is the default; Ink (dark) is deep charcoal paper.', type: 'select',
-    options: [{ v: 'light', l: 'Paper (light)' }, { v: 'dark', l: 'Ink (dark)' }, { v: 'system', l: 'System' },
+  { key: 'theme', label: 'Theme', description: 'Mono pairs warm white with charcoal. Choose System to follow your device.', type: 'select',
+    options: [{ v: 'mono', l: 'Mono (default)' }, { v: 'light', l: 'Paper (light)' }, { v: 'dark', l: 'Ink (dark)' }, { v: 'system', l: 'System' },
               { v: 'contrast', l: 'High contrast' }, { v: 'oled', l: 'OLED black' }],
-    default: 'light', category: 'appearance' },
+    default: 'mono', category: 'appearance' },
   { key: 'density', label: 'Density', description: 'How much space sits between things on screen.', type: 'select',
     options: [{ v: 'comfortable', l: 'Comfortable' }, { v: 'compact', l: 'Compact' }, { v: 'roomy', l: 'Roomy' }],
     default: 'comfortable', category: 'appearance' },
@@ -79,8 +79,8 @@ export const SETTINGS_SCHEMA = [
     options: [{ v: 'soft', l: 'Soft (faint)' }, { v: 'hidden', l: 'Hidden' }, { v: 'clear', l: 'Clear' }],
     default: 'soft', category: 'appearance' },
   { key: 'accentColor', label: 'Accent color', description: 'Choose the accent used for controls and links.', type: 'select',
-    options: [{ v: 'amber', l: 'Marigold' }, { v: 'blue', l: 'Blue' }, { v: 'teal', l: 'Teal' }, { v: 'leaf', l: 'Leaf' }, { v: 'plum', l: 'Plum' }, { v: 'clay', l: 'Clay' }],
-    default: 'amber', category: 'appearance' },
+    options: [{ v: 'auto', l: 'Theme default' }, { v: 'amber', l: 'Marigold' }, { v: 'blue', l: 'Blue' }, { v: 'teal', l: 'Teal' }, { v: 'leaf', l: 'Leaf' }, { v: 'plum', l: 'Plum' }, { v: 'clay', l: 'Clay' }],
+    default: 'auto', category: 'appearance' },
   { key: 'fontFamily', label: 'Font family', description: 'Choose the interface font family.', type: 'select',
     options: [{ v: 'default', l: 'Sangam' }, { v: 'system', l: 'System' }, { v: 'serif', l: 'Serif' }],
     default: 'default', category: 'appearance' },
@@ -106,7 +106,7 @@ export const SETTINGS_SCHEMA = [
     default: true, category: 'appearance' },
   { key: 'welcomeArt', label: 'Welcome artwork', description: 'Artwork in the welcome frame: Sri Krishna teaching the Bhagavad Gita, hand-drawn in dry chalk or oil, or a simple diya motif.', type: 'select',
     options: [{ v: 'chalk', l: 'Krishna & the Gita — dry chalk' }, { v: 'oil', l: 'Krishna & the Gita — oil' }, { v: 'motif', l: 'Diya motif (simple)' }],
-    default: 'chalk', category: 'appearance' },
+    default: 'motif', category: 'appearance' },
   // P38-CUSTOMIZE: plain-language controls for surfaces that were fixed
   // (line height was the recorded DESIGN.md known gap; sidebar layout was
   // device-only localStorage; message times/avatars always shown).
@@ -413,7 +413,7 @@ export const SETTINGS_SCHEMA = [
   { key: 'uiScale', label: "Interface size", description: "Make everything on screen bigger or smaller — text, spacing and icons together (0.9\u20131.5\u00d7).", type: 'number', default: 1, min: 0.9, max: 1.5, step: 0.05, category: 'appearance' },
   { key: 'customFontFamily', label: "Custom font family", description: "Any installed font name, e.g. Georgia or JetBrains Mono. Empty uses the font chosen in Design your Sangam.", type: 'string', default: '', category: 'appearance' },
   { key: 'monoFontFamily', label: "Code font family", description: "Any installed monospace font name for code. Empty uses the default.", type: 'string', default: '', category: 'appearance' },
-  { key: 'chatBackground', label: "Background artwork", description: "Hand-drawn chalk artwork behind all of Sangam (or only chat — see Background shows). Scenes are the main theme (lotus dawn by default); devotional images are there if you want them. Pick with pictures in Background artwork below.", type: 'select', options: [{ v: 'none', l: "None" }, { v: 'scene-lotus-dawn', l: "Lotus at dawn — chalk" }, { v: 'scene-diya', l: "Diya — chalk" }, { v: 'scene-peacock-feather', l: "Peacock feather — chalk" }, { v: 'scene-temple-himalaya', l: "Temple & Himalaya — chalk" }, { v: 'scene-ganga-ghat', l: "Ganga ghat — chalk" }, { v: 'scene-banyan', l: "Banyan tree — chalk" }, { v: 'scene-marigold-bells', l: "Marigold & bells — chalk" }, { v: 'scene-yamuna-flute', l: "Yamuna & flute — chalk" }, { v: 'scene-tulsi-sandhya', l: "Tulsi at sandhya — chalk" }, { v: 'scene-monsoon-courtyard', l: "Monsoon courtyard — chalk" }, { v: 'scene-river-sunrise', l: "River at sunrise — chalk" }, { v: 'scene-moon-temple', l: "Moon over temple pond — chalk" }, { v: 'scene-rangoli-morning', l: "Rangoli morning — chalk" }, { v: 'god-hanuman', l: "Sri Hanuman — chalk" }, { v: 'god-kali', l: "Maa Kali — chalk" }, { v: 'god-saraswati', l: "Maa Saraswati — chalk" }, { v: 'god-shri-ram', l: "Sri Ram — chalk" }, { v: 'god-vishnu', l: "Vishnu Bhagawan — chalk" }, { v: 'god-shiv', l: "Shiv ji — chalk" }, { v: 'god-ganesh', l: "Ganesh ji — chalk" }, { v: 'god-durga', l: "Maa Durga — chalk" }, { v: 'god-lakshmi', l: "Maa Lakshmi — chalk" }, { v: 'gradient', l: "Gradient" }, { v: 'dots', l: "Dots" }, { v: 'grid', l: "Grid" }, { v: 'image', l: "Image" }], default: 'scene-lotus-dawn', category: 'appearance' },
+  { key: 'chatBackground', label: "Background artwork", description: "Keep the background plain or choose artwork for chat or the whole app.", type: 'select', options: [{ v: 'none', l: "None" }, { v: 'scene-lotus-dawn', l: "Lotus at dawn — chalk" }, { v: 'scene-diya', l: "Diya — chalk" }, { v: 'scene-peacock-feather', l: "Peacock feather — chalk" }, { v: 'scene-temple-himalaya', l: "Temple & Himalaya — chalk" }, { v: 'scene-ganga-ghat', l: "Ganga ghat — chalk" }, { v: 'scene-banyan', l: "Banyan tree — chalk" }, { v: 'scene-marigold-bells', l: "Marigold & bells — chalk" }, { v: 'scene-yamuna-flute', l: "Yamuna & flute — chalk" }, { v: 'scene-tulsi-sandhya', l: "Tulsi at sandhya — chalk" }, { v: 'scene-monsoon-courtyard', l: "Monsoon courtyard — chalk" }, { v: 'scene-river-sunrise', l: "River at sunrise — chalk" }, { v: 'scene-moon-temple', l: "Moon over temple pond — chalk" }, { v: 'scene-rangoli-morning', l: "Rangoli morning — chalk" }, { v: 'god-hanuman', l: "Sri Hanuman — chalk" }, { v: 'god-kali', l: "Maa Kali — chalk" }, { v: 'god-saraswati', l: "Maa Saraswati — chalk" }, { v: 'god-shri-ram', l: "Sri Ram — chalk" }, { v: 'god-vishnu', l: "Vishnu Bhagawan — chalk" }, { v: 'god-shiv', l: "Shiv ji — chalk" }, { v: 'god-ganesh', l: "Ganesh ji — chalk" }, { v: 'god-durga', l: "Maa Durga — chalk" }, { v: 'god-lakshmi', l: "Maa Lakshmi — chalk" }, { v: 'gradient', l: "Gradient" }, { v: 'dots', l: "Dots" }, { v: 'grid', l: "Grid" }, { v: 'image', l: "Image" }], default: 'none', category: 'appearance' },
   { key: 'chatBackgroundImage', label: "Background image", description: "Web address of your own background image, used when Background artwork is Your own image. Edit it in Background artwork.", type: 'string', default: '', category: 'appearance' },
   { key: 'chatBackgroundOpacity', label: "Background strength", description: "How strongly the background artwork shows (0\u20131). Text stays readable at every choice.", type: 'number', default: 0.35, min: 0, max: 1, step: 0.05, category: 'appearance' },
   { key: 'chatBackgroundBlur', label: "Background blur", description: "Blur for the background artwork, in pixels.", type: 'number', default: 0, min: 0, max: 24, step: 1, category: 'appearance' },

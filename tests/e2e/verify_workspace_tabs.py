@@ -12777,12 +12777,9 @@ def verify_ink_paper_visual_language(page, url):
     # transparent. #pageProbe uses the same tokens the body rule uses
     # (background:var(--bg-base); color:var(--text-primary)).
     for theme, expected in (
-        # Light accent is #96501A (D-UI-11: #B8651B failed WCAG AA at
-        # 3.79:1; the contrast fix predates this batch — the old
-        # rgb(184, 101, 27) expectation was stale since the UI-polish
-        # batch, proven failing identically on the pre-batch baseline).
-        # P9-WELCOME: paper theme matching the chalk artwork is the
-        # default — warmer paper/surface, deeper ink, accent #8A4B12.
+        ('mono', {'bg': 'rgb(250, 250, 248)', 'surface': 'rgb(242, 242, 239)',
+                  'text': 'rgb(25, 25, 25)', 'accent': 'rgb(16, 16, 16)',
+                  'selected': 'rgba(16, 16, 16, 0.08)'}),
         ('light', {'bg': 'rgb(243, 237, 224)', 'surface': 'rgb(248, 243, 232)',
                    'text': 'rgb(38, 32, 25)', 'accent': 'rgb(138, 75, 18)',
                    'selected': 'rgba(138, 75, 18, 0.08)'}),
@@ -12790,7 +12787,12 @@ def verify_ink_paper_visual_language(page, url):
                   'text': 'rgb(239, 231, 216)', 'accent': 'rgb(223, 166, 107)',
                   'selected': 'rgba(223, 166, 107, 0.08)'}),
     ):
-        page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
+        page.evaluate("""mode => {
+            const root = document.documentElement;
+            root.dataset.theme = mode === 'mono' ? 'light' : mode;
+            root.toggleAttribute('data-mono', mode === 'mono');
+            root.dataset.accent = 'auto';
+        }""", theme)
         # body has a 200ms background/color transition: reading computed
         # styles immediately would catch the start values, not the tokens.
         page.wait_for_timeout(300)
@@ -12819,7 +12821,7 @@ def verify_ink_paper_visual_language(page, url):
         # Body text never computes to the accent in either theme.
         assert styles['bodyText'] != expected['accent']
         assert styles['chatText'] != expected['accent']
-    print('PASS: ink/paper surfaces compute to the tokens in light and dark themes, and the accent colours only the primary action')
+    print('PASS: Mono, Paper and Ink surfaces compute to their tokens, and the accent colours only the primary action')
 
 
 def verify_responsive_workspace_sweep(page, url):
@@ -15044,7 +15046,7 @@ def verify_theme_tokens(page, url):
         assert len(saved['themes']) == 1 and saved['themes'][0]['name'] == 'Probe theme', saved
         assert saved['themes'][0]['tokens']['--accent'] == '#7FB069', saved
         # FIN-3 (D-FIN-3-4): the saved theme captures the accent preset.
-        assert saved['themes'][0]['accent'] == 'amber', saved
+        assert saved['themes'][0]['accent'] == 'auto', saved
         print('PASS: saved theme created from current settings (name, mode, tokens, accent preset)')
         accent.fill('#111111')
         accent.dispatch_event('change')
