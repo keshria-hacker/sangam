@@ -69,10 +69,18 @@ def list_extensions() -> ExtensionListOut:
     return ExtensionListOut(extensions=[_to_out(m.name) for m in extensions.list_all()])
 
 
+def _check_toggle(name: str) -> None:
+    _ensure_initialized()
+    if name == "capability:analytics" and extensions.get(name) is not None:
+        raise HTTPException(status_code=409, detail=(
+            "Analytics is managed by the analytics feature flag and your privacy settings."
+        ))
+
+
 @router.post("/extensions/{name}/enable", response_model=ExtensionToggleOut)
 def enable_extension(name: str) -> ExtensionToggleOut:
     """Enable an extension by registry name."""
-    _ensure_initialized()
+    _check_toggle(name)
     if not extensions.enable(name):
         raise HTTPException(status_code=404, detail=f"Extension not found: {name}")
     return ExtensionToggleOut(name=name, enabled=True)
@@ -81,7 +89,7 @@ def enable_extension(name: str) -> ExtensionToggleOut:
 @router.post("/extensions/{name}/disable", response_model=ExtensionToggleOut)
 def disable_extension(name: str) -> ExtensionToggleOut:
     """Disable an extension by registry name."""
-    _ensure_initialized()
+    _check_toggle(name)
     if not extensions.disable(name):
         raise HTTPException(status_code=404, detail=f"Extension not found: {name}")
     return ExtensionToggleOut(name=name, enabled=False)

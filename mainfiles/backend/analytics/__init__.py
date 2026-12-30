@@ -23,7 +23,7 @@ def register_analytics_extension() -> bool:
             version="1.0.0",
             kind=ExtensionKind.CAPABILITY,
             description="Opt-in local usage analytics with a private dashboard.",
-            enabled_by_default=True,
+            enabled_by_default=False,
         )
     )
     return True

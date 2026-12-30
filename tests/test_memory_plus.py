@@ -250,7 +250,10 @@ def _api_client(tmp_path, monkeypatch):
     monkeypatch.setattr(rag_mod, "_client", None)
     monkeypatch.setattr(rag_mod, "_collection", None)
     mem_mod.reset_memory_for_testing()
-    settings.DATABASE_URL = f"sqlite+aiosqlite:///{tmp_path}/test.db"
+    # Schema creation and TestClient requests use separate event loops.
+    # Do not pass pooled async connections between them.
+    monkeypatch.setenv("SANGAM_DB_POOL", "0")
+    monkeypatch.setattr(settings, "DATABASE_URL", f"sqlite+aiosqlite:///{tmp_path}/test.db")
     assert "history/sangam.db" not in str(settings.DATABASE_URL)
     reset_engine_for_testing()
 

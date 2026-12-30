@@ -187,6 +187,13 @@ class ExtensionRegistry:
         manifest = self._manifests.get(name)
         if manifest is None:
             return False
+        if name == "capability:analytics":
+            # This catalogue reports availability. A stored extension
+            # override cannot replace the feature flag or account consent.
+            # Keep standalone registry imports independent of app configuration.
+            from ..feature_flags import is_enabled  # noqa: PLC0415, TID252
+
+            return is_enabled("analytics")
         return self._overrides.get(name, manifest.enabled_by_default)
 
     def enable(self, name: str) -> bool:

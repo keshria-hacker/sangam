@@ -165,11 +165,35 @@ async def test_optional_user_id_anonymous(tmp_path):
         assert await optional_user_id(Req(), db) is None
 
 
-def test_analytics_extension_registered():
-    from backend.extensions import extensions
+def test_analytics_extension_registered(tmp_path, monkeypatch):
+    import backend.extensions as catalogue
+    from backend import feature_flags
+    from backend.api_routes import extensions_routes
+    from backend.config import settings
+    from backend.extensions.registry import ExtensionRegistry
+    from fastapi import HTTPException
 
+    monkeypatch.setattr(feature_flags, "OVERRIDES_PATH", tmp_path / "flags.json")
+    registry = ExtensionRegistry(tmp_path / "extensions.json")
+    monkeypatch.setattr(catalogue, "extensions", registry)
+    monkeypatch.setattr(extensions_routes, "extensions", registry)
+    name = "capability:analytics"
     assert register_analytics_extension() is True
-    assert extensions.get("capability:analytics") is not None
+    assert registry.get(name).enabled_by_default is False
+
+    # A legacy registry override cannot grant consent or supersede the flag.
+    monkeypatch.setattr(settings, "FEATURE_ANALYTICS", False)
+    registry.enable(name)
+    assert not feature_flags.is_enabled("analytics")
+    assert not registry.is_enabled(name)
+    assert not extensions_routes.list_extensions().extensions[0].enabled
+    for toggle in (extensions_routes.enable_extension, extensions_routes.disable_extension):
+        with pytest.raises(HTTPException) as error:
+            toggle(name)
+        assert error.value.status_code == 409
+    monkeypatch.setattr(settings, "FEATURE_ANALYTICS", True)
+    assert extensions_routes.list_extensions().extensions[0].enabled
+    assert not ae.is_telemetry_opted_in("{}")
 
 
 # --- API ---------------------------------------------------------------------

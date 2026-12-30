@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+For delivery assertions, configure quiet hours on the test account. SQLite fixtures
+that span independent asyncio loops can use SANGAM_DB_POOL=0 to avoid sharing
+connections across loops.
+
 For web interface work see [the refinement prompt](docs/SANGAM_UI_BRIEF.md).
 Check tool ranking and focus with verify_centered_chat. Use a short scratch
 path for Linux browser tests so Chromium can create its profile socket.

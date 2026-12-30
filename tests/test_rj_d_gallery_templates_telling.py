@@ -120,6 +120,11 @@ def test_manual_run_notification_not_called_scheduled(tmp_path, monkeypatch):
     assert bodies, "manual run should notify"
     assert not any("scheduled" in body for body in bodies), bodies
     assert any("Calendar events today: 0" in body for body in bodies)
+    # The digest holds info during quiet hours. Exercise immediate
+    # delivery regardless of the runner's clock, using this account only.
+    prefs = client.put("/api/telling/settings", headers=h, json={
+        "settings": {"quiet_start": None, "quiet_end": None}})
+    assert prefs.status_code == 200, prefs.text
     # The next-open telling digest carries the finished update;
     # the strip must parse the collect response as JSON to show it.
     collect = client.post("/api/telling/collect", headers=h, json={})

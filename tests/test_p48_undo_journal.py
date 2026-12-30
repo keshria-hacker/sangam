@@ -35,6 +35,9 @@ def _api_client(tmp_path, monkeypatch, db_name="p48undo.db"):
     from backend.main import create_app
     from fastapi.testclient import TestClient
 
+    # The fixture crosses asyncio.run, TestClient and the tool loop.
+    # Keep the file database but close connections on each check-in.
+    monkeypatch.setenv("SANGAM_DB_POOL", "0")
     monkeypatch.setattr(settings, "DATABASE_URL",
                         f"sqlite+aiosqlite:///{tmp_path}/{db_name}")
     reset_engine_for_testing()

@@ -1,13 +1,16 @@
 # Sangam — next agent handover
 
+For PR #27, check both push and pull_request workflows. The manual
+notification test failed during quiet hours. Memory consolidation and undo
+passed locally even before fixture isolation. Check shards 3 and 5.
+
 For the web interface, start with [the refinement prompt](../SANGAM_UI_BRIEF.md).
 Run verify_centered_chat, verify_web_search_palette and
 verify_composer_menu_ownership after changing tool navigation. Wait for
 the destination tab to become active before checking its selected section.
 Hidden tabs retain their selections.
 
-Hosted checks passed for 05f744419. The latest navigation changes are
-local. The local network cannot download the Chroma archive.
+Hosted checks passed for 05f744419. The local network cannot download the Chroma archive.
 
 The graph keyboard fixture now resolves node metadata after opening a
 connection. Preserve this order to catch stale responses.

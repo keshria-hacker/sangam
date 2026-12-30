@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- The extension catalogue follows the analytics feature flag. Extension
+  toggles cannot change analytics consent. Stabilized the manual notification
+  test during quiet hours and isolated SQLite connections in two fixtures.
+
 - Search the new-tab menu in any word order. Direct matches open the
   tool first, and Clear restores the previous list and scroll position.
   Welcome shortcuts line up with the composer on tablets and wider screens.

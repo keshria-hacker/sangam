@@ -1,5 +1,11 @@
 # Sangam — current state (single source of truth)
 
+PR #27 on development. The manual workflow test reproduced a held digest
+entry during UTC quiet hours. The test sets immediate delivery on its own
+account. Undo and memory tests now use separate connections across event
+loops. All 79 focused tests passed locally, including analytics opt-in,
+provider key migration and Docker structure.
+
 Web navigation on development. Search in the new-tab menu ranks tool
 names ahead of page descriptions. Chat has direct commands for Design,
 Automations and Calendar. The tablet composer and welcome row share a
