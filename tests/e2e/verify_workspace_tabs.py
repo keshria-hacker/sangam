@@ -1539,12 +1539,16 @@ def verify_centered_chat(page, url):
                 for selector in ('#composer', '#welcomeScreen h1'):
                     box = page.locator(selector).bounding_box()
                     assert abs(box['x'] + box['width'] / 2 - width / 2) <= 1, (width, direction, box)
-                if opened and width < 1380:
+                if opened and width <= 900:
                     expect(sidebar).to_have_attribute('aria-modal', 'true')
                     expect(page.locator('#sidebarDrawerClose')).to_be_focused()
                     page.keyboard.press('Escape')
                     expect(toggle).to_be_focused()
                 else:
+                    if opened:
+                        expect(sidebar).not_to_have_attribute('aria-modal', 'true')
+                        expect(page.locator('.main-panel')).not_to_have_attribute('inert', '')
+                        expect(page.locator('#mainTab')).to_be_enabled()
                     toggle.click()
     page.evaluate("document.documentElement.dir = 'ltr'")
     # A short phone used to leave Send alone below an unlabeled More.

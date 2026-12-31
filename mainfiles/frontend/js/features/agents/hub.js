@@ -2017,7 +2017,7 @@ export async function renderTasksView(container) {
   container.innerHTML = `
     <div class="hub-tasks">
       <header>
-        <h2>Goals and tasks</h2>
+        <h2>My tasks</h2>
         <label class="directory-search">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input type="search" data-goal-task-search aria-label="Search goals and tasks"

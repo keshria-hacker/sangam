@@ -4,6 +4,7 @@
  * toggle: one setSidebarOpen — desktop persists, mobile drawer transient.
  */
 
+import { initDesktopPanels } from './desktop_panels.js';
 import { apiFetch } from '../../shared/http.js';
 import { showToast } from '../../shared/toast.js';
 import { escapeHtml, bucketFor } from '../../shared/utils.js';
@@ -44,8 +45,8 @@ let historySearchTimer;
 let archivedView = false;
 let historyFilters = {};
 let lastHistoryRender = null; // FIX47-D: identical-render skip
-// A default 280px rail and its opposite gutter leave 820px for chat.
-const mobileSidebarLayout = window.matchMedia('(max-width: 1379px)');
+// Wide chat remembers the desktop preference. Tool tabs and laptops open on demand.
+const compactLayout = window.matchMedia('(max-width: 1379px)');
 const phoneLayout = window.matchMedia('(max-width: 900px)');
 function visibleSidebarToggle() {
   return phoneLayout.matches ? elements.mobileSidebarToggle : elements.sidebarToggle;
@@ -54,7 +55,13 @@ const sidebarPreference = 'sangam-sidebar-layout';
 const sidebarMin = 220;
 const sidebarMax = 420;
 let sidebarWidth = 280;
-let sidebarOpen = true; // desktop preference, persisted; mobile drawer is transient
+let sidebarOpen = true;
+let overlayOpen = false;
+let hoverOpen = null;
+function transientSidebar() {
+  return compactLayout.matches || getActiveTabId() !== 'main'
+    || !!document.querySelector('#workspaceViews[data-main-split]');
+}
 let releaseDrawerFocus;
 
 // P48-UI41: normalise malformed rows at every ingress so good
@@ -96,11 +103,11 @@ export function initElements() {
 
 // Inert/expanded/label always agree with what is visible, both layouts.
 function applySidebarState() {
-  const mobile = mobileSidebarLayout.matches;
+  const mobile = phoneLayout.matches;
   const open = mobile
     ? Boolean(elements.sidebar?.classList.contains('mobile-open'))
-    : sidebarOpen;
-  elements.appShell?.classList.toggle('sidebar-closed', mobile || !sidebarOpen);
+    : hoverOpen ?? (transientSidebar() ? overlayOpen : sidebarOpen);
+  elements.appShell?.classList.toggle('sidebar-closed', mobile || !open);
   elements.sidebar?.toggleAttribute('inert', !open);
   const label = open ? 'Close sidebar' : 'Open sidebar';
   elements.sidebarToggle?.setAttribute('aria-expanded', String(open));
@@ -126,18 +133,23 @@ function applySidebarState() {
 }
 
 export function setSidebarOpen(open) {
-  if (mobileSidebarLayout.matches) {
+  if (phoneLayout.matches) {
     if (open) openMobileSidebar(); else closeMobileSidebar();
     return;
   }
-  sidebarOpen = open;
-  saveSidebarLayout();
+  hoverOpen = null;
+  if (transientSidebar()) {
+    overlayOpen = open;
+  } else {
+    sidebarOpen = open;
+    saveSidebarLayout();
+  }
   applySidebarState();
 }
 
 export function openMobileSidebar() {
   const sidebar = elements.sidebar;
-  if (!sidebar || !mobileSidebarLayout.matches || sidebar.classList.contains('mobile-open')) return;
+  if (!sidebar || !phoneLayout.matches || sidebar.classList.contains('mobile-open')) return;
   sidebar.classList.add('mobile-open');
   pushOverlayHistory(closeMobileSidebar); // RL-E: Back closes it
   elements.sidebarScrim?.classList.add('show');
@@ -149,8 +161,10 @@ export function openMobileSidebar() {
 }
 
 export function closeMobileSidebar() {
+  overlayOpen = false;
+  hoverOpen = null;
   popOverlayHistory(closeMobileSidebar);
-  const mobile = mobileSidebarLayout.matches;
+  const mobile = phoneLayout.matches;
   const focusInside = mobile && elements.sidebar?.contains(document.activeElement);
   releaseDrawerFocus?.();
   releaseDrawerFocus = null;
@@ -201,6 +215,7 @@ function initSidebarLayout() {
     if (key === 'sidebarStartsOpen' || key === '*') {
       const next = getSetting('sidebarStartsOpen');
       if (typeof next === 'boolean' && next !== sidebarOpen) {
+        hoverOpen = null;
         sidebarOpen = next;
         applySidebarState();
       }
@@ -224,7 +239,7 @@ function initSidebarLayout() {
       visibleSidebarToggle()?.focus();
     }
   }
-  mobileSidebarLayout.addEventListener('change', onSidebarBreakpoint);
+  compactLayout.addEventListener('change', onSidebarBreakpoint);
   phoneLayout.addEventListener('change', onSidebarBreakpoint);
 
   const handle = elements.sidebarResize;
@@ -1473,7 +1488,16 @@ export function initSidebar() {
   });
   elements.mobileNewChat?.addEventListener('click', async function() { if (await newChatGuarded()) closeMobileSidebar(); });
   initSidebarLayout();
-  elements.sidebarToggle?.addEventListener('click', () => setSidebarOpen(mobileSidebarLayout.matches || !sidebarOpen));
+  elements.sidebarToggle?.addEventListener('click', () => {
+    setSidebarOpen(elements.sidebarToggle.getAttribute('aria-expanded') !== 'true');
+  });
+  if (elements.appShell && elements.sidebar && elements.sidebarToggle) {
+    initDesktopPanels(elements, open => {
+      hoverOpen = open;
+      if (!open) overlayOpen = false;
+      applySidebarState();
+    }, transientSidebar);
+  }
   elements.mobileSidebarToggle?.addEventListener('click', () => {
     setSidebarOpen(!elements.sidebar?.classList.contains('mobile-open'));
   });
@@ -1564,6 +1588,13 @@ export function initSidebar() {
     // overlay's Escape handler (profile popup, shortcuts help) runs
     // first and restores focus into the sidebar, and re-reading focus
     // here then closed the drawer on the same Escape.
+    if (e.key === 'Escape' && !e.defaultPrevented && !phoneLayout.matches
+        && elements.sidebarToggle?.getAttribute('aria-expanded') === 'true'
+        && (elements.sidebar?.contains(e.target) || e.target === elements.sidebarToggle)) {
+      e.preventDefault();
+      setSidebarOpen(false);
+      elements.sidebarToggle.focus();
+    }
     if (e.key === 'Escape' && !e.defaultPrevented && elements.sidebar?.classList.contains('mobile-open')
         && elements.sidebar.contains(e.target)) {
       // RAE browserfix: one Escape, one layer. Consume it (like

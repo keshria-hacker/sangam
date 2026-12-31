@@ -14,6 +14,14 @@ and follow-up assessments. They record the part of each idea used or set
 aside. A guide links existing capabilities. It does not ship the upstream
 application or claim feature parity.
 
+## Desktop preview workflow
+
+The landing-page workflow uses the existing design rules from references
+5, 94 and 103. Both panels share Sangam’s type, surface and spacing tokens.
+A reader can open the HTML demo or preview a chat example. A developer
+can inspect the exact source and save a copy to edit in Documents.
+No external code or assets are required for the demo.
+
 ## Work
 
 | Guide | Source numbers | Decision |

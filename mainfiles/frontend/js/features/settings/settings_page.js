@@ -414,6 +414,7 @@ const CUSTOM_CONTROLS = {
     ['Message actions', 'Copy, Regenerate and friends under each message — in Design your Sangam.', '[data-design-key="messageActionsVisibility"]', 'message actions copy regenerate visibility messageactionsvisibility'],
     ['Attach button', 'Show or hide the attach button beside the message box — in Design your Sangam.', '[data-design-key="composerShowAttach"]', 'show attach button hide attachment file composershowattach'],
     ['Message box', 'Message box size, corners, see-through, tint and buttons — in Design your Sangam.', '[data-design-key="composerSize"]', 'message box composer size buttons translucent glass composersize'],
+    ['Sidebar controls', 'Open chats and artifacts from the window edges or just the buttons.', '[data-design-key="sidebarHover"]', 'automatic sidebar hover manual edge artifacts preview sidebarhover'],
     ['Sidebar starts open', 'Open the sidebar when Sangam starts on a wide screen — in Design your Sangam.', '[data-design-key="sidebarStartsOpen"]', 'sidebar starts open closed hide collapse sidebarstartsopen'],
     ['Tab bar look', 'See-through, Solid bar or Soft colour tint at the top — in Design your Sangam.', '[data-tabbar-style]', 'tab bar look style see-through translucent glass solid tint tabbarstyle'],
     ['Side panel position', 'Which side of the chat the panel opens on — in Design your Sangam.', '[data-design-key="panelSide"]', 'side panel position left right panelside left handed one hand one handed reach thumb'],

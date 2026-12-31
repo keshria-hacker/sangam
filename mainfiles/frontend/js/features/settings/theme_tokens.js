@@ -1203,6 +1203,7 @@ export function renderThemeTokensSection(container) {
       // P51B84-SETTINGS: Top bar had two editors on this page (here
       // and the Tab bar block below, with strength + preview). The
       // Tab bar block below is the one place.
+      ['sidebarHover', 'Sidebar controls', [[true, 'Hover or button'], [false, 'Button only']]],
       ['sidebarStartsOpen', 'Sidebar starts', [[true, 'Open'], [false, 'Closed']]],
       ['homeRecentChats', 'Recent chats on Home', [['3', '3'], ['5', '5'], ['8', '8']]],
       ['displayChatTitleInTab', 'Chat title in browser tab', [[true, 'Show'], [false, 'Hide']]],

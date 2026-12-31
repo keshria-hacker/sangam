@@ -59,7 +59,7 @@ def _first_load_gz() -> int:
 
 def test_first_load_reclaimed_budget_unchanged():
     total = _first_load_gz()
-    assert total == 421_181, total  # Web layout, 455,000 B budget
+    assert total == 420_938, total  # Web layout, 455,000 B budget
     assert 455_000 - total >= 20_000, total
 
 

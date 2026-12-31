@@ -412,7 +412,7 @@ SAFE_SETTINGS = frozenset({
     "cornerStyle", "letterSpacing", "messageSpacing",
     "chatBackground", "chatBackgroundOpacity", "chatBackgroundBlur",
     "backgroundScope", "welcomeArt", "welcomeGreeting",
-    "welcomeShloka", "sidebarWidth", "sidebarStartsOpen",
+    "welcomeShloka", "sidebarWidth", "sidebarStartsOpen", "sidebarHover",
     "accessibilityMode", "colourVision", "hapticFeedback",
     # Composer
     "composerSendKey", "composerSize", "composerTransparency",

@@ -109,7 +109,7 @@ export const LOOK_BOOLEAN_KEYS = ['reduceMotion', 'chatBubble',
   // P51B2-D: replies on background/bubble, message pictures/times,
   // welcome greeting/shloka, sidebar start, message-box buttons.
   'assistantBubble', 'showMessageAvatars', 'showMessageTimes',
-  'welcomeGreeting', 'welcomeShloka', 'sidebarStartsOpen',
+  'welcomeGreeting', 'welcomeShloka', 'sidebarStartsOpen', 'sidebarHover',
   'composerShowAttach', 'composerShowSources', 'composerShowMode',
   'composerShowTools', 'composerShowTune', 'composerShowBackground',
   'composerShowTemporary', 'composerShowActivity',

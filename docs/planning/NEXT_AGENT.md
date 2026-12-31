@@ -1,5 +1,10 @@
 # Sangam — next agent handover
 
+Test the desktop edge panels in both directions with hover and Button only.
+Check the sidebar settings schema and its generated core together. Keep
+sandboxed previews separate from the editable document. Use the desktop
+sidebar tests for the chat-to-HTML save, draft preview and keyboard paths.
+
 Follow scripts/frontend/README.md to build the typed search and guide
 modules. Prioritize the desktop web workflow. Test guide saves with a lost
 response, a change of guide and an existing Tasks tab. Keep unsaved checks
@@ -51,7 +56,7 @@ The Python jobs annotate failed test names in batches. Browser failures
 include the last matching verifier frame. Check both on the latest run.
 
 For the history and resize
-tests use a 1440px desktop, as the sidebar becomes a drawer below 1380px.
+tests use a 1440px desktop. Below 1380px open the sidebar first.
 Keep the combined Python coverage gate at 66%.
 
 For button changes, run verify_centered_chat with mouse and touch.

@@ -338,6 +338,20 @@ The full capability map, with evidence, is in
   a clean tab row. Removed destinations always keep a working
   path somewhere you can find. **[Works without AI]**
 
+### Desktop sidebars
+
+Pause the pointer at the left edge for chats or the right edge for
+artifacts. Move back to your work to dismiss a hover panel. The buttons
+at the ends of the tab strip work with a mouse or keyboard. To turn off
+automatic opening, search Settings for **Sidebar controls** and choose
+**Button only**. Right-to-left layouts mirror the two edges.
+
+Try **Artifacts → HTML demo** and click **Add one**. **View source**
+shows the code. In a chat reply, choose **Preview** on an HTML code
+block to try it without saving. **Save and edit** creates an HTML page
+in Documents. Return to Chat to keep writing. In Documents, **Preview
+draft** shows the current text without saving changes.
+
 ### Chat
 
 - **Streaming replies** — answers appear word by word,

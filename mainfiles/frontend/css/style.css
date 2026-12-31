@@ -629,7 +629,6 @@ i.fa-solid,i.fa-regular,i.fa-brands{flex:none;}
   width:var(--sidebar-w); flex:0 0 auto; background:var(--surface-panel);
   position:relative;
   border-right:1px solid var(--border-soft);
-  transition:width var(--dur-med) var(--ease), margin var(--dur-med) var(--ease);
   overflow:hidden;
 }
 .sidebar-resize{
@@ -655,10 +654,8 @@ body[data-pref-sidebar-border="clear"] .app-shell .sidebar{border-right-color:va
    mobile role, nothing more. Hidden on desktop (the sidebar is always
    visible there); shown in the mobile media query below. */
 .sidebar-drawer-close{display:none;}
-/* P23-UI-COMPACT sidebar toggle: floats below tab strip when closed; hidden on mobile. */
-.sidebar-toggle{position:absolute; top:var(--space-5); left:calc(var(--sidebar-w) - 48px); z-index:var(--z-sticky); color:var(--text-secondary); transition:left var(--dur-med) var(--ease), top var(--dur-med) var(--ease);}
+.sidebar-toggle{position:absolute;z-index:var(--z-sticky);color:var(--text-secondary);}
 .app-shell.sidebar-closed .sidebar{width:0; border-right:none;}
-.app-shell.sidebar-closed .sidebar-toggle{left:var(--space-4); top:56px; background:var(--surface-panel); border:1px solid var(--border-soft); box-shadow:var(--shadow-2);}
 .brand{display:flex; align-items:center; gap:var(--space-5);}
 .brand-name{font-family:var(--font-display); font-weight:700; font-size:var(--text-title); letter-spacing:-.02em;}
 
@@ -4329,28 +4326,31 @@ input[type="range"]{accent-color:var(--accent);}
   border-bottom-width:2px;border-radius:var(--radius-xs);
   padding:var(--space-px) var(--space-3);color:var(--text-secondary);}
 /* FIX13-UITABS: sidebar / tab strip / artifact panel — every c */
-/* One chrome axis: toggle right edge = column right edge, centre =
-   brand centre; logical inset so RTL mirrors instead of stranding
-   the toggle in the middle of the content. */
-.sidebar-toggle{left:auto;inset-inline-start:calc(var(--sidebar-w) - var(--space-5) - 40px);
-  top:calc(var(--space-6) + var(--space-1) - 2px);
-  transition:inset-inline-start var(--dur-med) var(--ease),top var(--dur-med) var(--ease);}
-/* Closed: the toggle joins the tab-strip row (same centre line as the
-   tabs) and the strip reserves its place — no floating chip over the
-   conversation. */
+#artifactsToggle{display:none;}
+/* Reserve both toggle slots in both states. The desktop sidebar overlays
+   the workspace below the strip and never participates in panel layout. */
 @media (min-width:901px){
-  .app-shell.sidebar-closed .sidebar-toggle{left:auto;inset-inline-start:var(--space-4);top:2px;
-    background:transparent;border-color:transparent;box-shadow:none;}
-  .app-shell.sidebar-closed .tab-strip{padding-inline-start:calc(var(--space-24) + var(--space-4));}
-  .tab-strip{transition:background var(--dur-med) var(--ease),padding-inline-start var(--dur-med) var(--ease);}
+  .sidebar-toggle{inset-inline-start:var(--space-4);}
+  .tab-strip{padding-inline:calc(var(--space-24) + var(--space-4));}
+  #artifactsToggle{display:inline-flex;position:absolute;inset-inline-end:var(--space-4);top:var(--space-1);z-index:var(--z-sticky);}
+  #artifactsDrawer:not([hidden]){
+    position:absolute;inset-block:var(--tabs-height,41px) 0;inset-inline-end:0;
+    width:min(46%,32rem);background:var(--surface-panel);z-index:var(--z-sticky);
+    border-inline-start:1px solid var(--border-soft);box-shadow:var(--shadow-2);
+    display:flex;flex-direction:column;overflow:hidden;
+  }
+  .app-shell .sidebar[inert]{pointer-events:none;}
+  .app-shell .sidebar{
+    position:absolute;inset-block:var(--tabs-height,41px) 0;inset-inline-start:0;
+    z-index:var(--z-sticky);transition:transform var(--dur-med) var(--ease);
+  }
+  .app-shell:not(.sidebar-closed) .sidebar{box-shadow:var(--shadow-2);}
+  .app-shell.sidebar-closed .sidebar{width:var(--sidebar-w);transform:translateX(-100%);}
+  [dir="rtl"] .app-shell.sidebar-closed .sidebar{transform:translateX(100%);}
+  .chat-view .composer-wrap{padding-inline:var(--space-8);}
 }
 @media (pointer:coarse){
-  .sidebar-toggle{inset-inline-start:calc(var(--sidebar-w) - var(--space-5) - 44px);
-    top:calc(var(--space-6) + var(--space-1) - 4px);}
   .sidebar .new-chat-btn{min-height:44px;}
-}
-@media (min-width:901px) and (pointer:coarse){
-  .app-shell.sidebar-closed .sidebar-toggle{top:6px;}
 }
 /* Tab strip rhythm: tabs and "+" one height, one centre line, bottoms
    flush with the hairline; 13px labels (was 12px, the smallest text
@@ -5708,35 +5708,6 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
 .msg-version-pager .msg-action-btn,
 .msg-actions > .msg-action-btn{min-width:44px}}
 
-/* Laptop drawer shares focus handling and Escape with the phone drawer.
-   Keep the desktop tab strip and its opener in place underneath. */
-@media (min-width:901px) and (max-width:1379px){
-  .app-shell.sidebar-closed .sidebar{
-    position:absolute;inset-block:0;inset-inline-start:0;
-    z-index:var(--z-dropdown);width:var(--sidebar-w);
-    transform:translateX(-100%);transition:transform var(--dur-med) var(--ease);
-  }
-  [dir="rtl"] .app-shell.sidebar-closed .sidebar{transform:translateX(100%);}
-  .app-shell.sidebar-closed .sidebar.mobile-open{transform:none;}
-  .sidebar-drawer-close{display:inline-flex;}
-  .sidebar-resize{display:none;}
-}
-
-/* Mirror the rail only for standalone chats. Split panes and tools own
-   their full workspace. Match the rail's animation, including live drags. */
-@media (min-width:901px){
-  .workspace-views:not([data-main-split]):has(~ .inspector-panel.hidden) > .chat-view{
-    margin-inline-end:var(--sidebar-w);
-    transition:margin-inline-end var(--dur-med) var(--ease);
-  }
-  .app-shell.sidebar-closed .workspace-views:not([data-main-split]) > .chat-view{
-    margin-inline-end:0;
-  }
-  .sidebar.is-resizing ~ .main-panel .workspace-views:not([data-main-split]) > .chat-view{
-    transition:none;
-  }
-  .chat-view .composer-wrap{padding-inline:var(--space-8);}
-}
 .chat-view .chat-scroll{scrollbar-gutter:stable both-edges;}
 .welcome-screen{container-type:inline-size;}
 .welcome-screen h1,.welcome-screen .welcome-sub{text-wrap:balance;}
@@ -5839,11 +5810,10 @@ label.btn-secondary{min-height:44px;display:inline-flex;align-items:center;justi
   .sidebar-inner{padding-top:var(--space-1);}
   .sidebar-header{padding-top:0;padding-bottom:var(--space-6);}
   .sidebar-toggle{top:var(--space-1);}
-  .app-shell.sidebar-closed .sidebar-toggle{top:var(--space-1);}
 }
 @media (min-width:901px) and (pointer:coarse){
   .sidebar-inner{padding-top:var(--space-3);}
-  .sidebar-toggle,.app-shell.sidebar-closed .sidebar-toggle{top:var(--space-2);}
+  .sidebar-toggle,#artifactsToggle{top:var(--space-2);}
 }
 .sidebar .new-chat-btn,.sidebar .sidebar-search{gap:var(--space-5);}
 .sidebar .new-chat-btn>i,.sidebar .sidebar-search>i{width:16px;text-align:center;}

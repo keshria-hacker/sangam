@@ -108,6 +108,16 @@ function addCodeDocumentActions(response, chatId, messageId) {
         finish?.();
       }
     });
+    if (/^html?$/i.test(language)) {
+      const preview = document.createElement('button');
+      preview.type = 'button';
+      preview.className = 'copy-code-btn preview-html-btn';
+      preview.textContent = 'Preview';
+      preview.setAttribute('aria-label', 'Preview HTML');
+      preview.addEventListener('click', () => preview.dispatchEvent(
+        new CustomEvent('sangam:preview-html', { bubbles: true, detail: content })));
+      controls.insertBefore(preview, controls.querySelector('.copy-code-word-btn'));
+    }
     // P8-CHAT-1: run Python blocks in the sandbox; edit a block in
     // place (previous reply kept as a version server-side).
     // FIX44-B

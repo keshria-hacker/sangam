@@ -29,14 +29,12 @@ def test_no_false_unsaved_dot_on_clean_tabs():
 
 
 def test_toggle_on_chrome_axis_and_logical():
-    # Right edge = column edge, centre = brand centre, RTL mirrors.
-    assert "inset-inline-start:calc(var(--sidebar-w) - var(--space-5) - 40px)" in BLOCK
-    assert "transition:inset-inline-start" in BLOCK
-    # Closed: toggle joins the tab-strip row, strip reserves its place.
-    assert ".app-shell.sidebar-closed .tab-strip{padding-inline-start:calc(var(--space-24) + var(--space-4));}" in BLOCK  # =56px, tokenised seam
-    assert ".app-shell.sidebar-closed .sidebar-toggle{left:auto;" in BLOCK
-    # Coarse 44px toggle keeps the same right edge.
-    assert "calc(var(--sidebar-w) - var(--space-5) - 44px)" in BLOCK
+    # The toggle and tab strip keep one logical inset in both states.
+    assert ".sidebar-toggle{inset-inline-start:var(--space-4);}" in BLOCK
+    assert ".tab-strip{padding-inline:calc(var(--space-24) + var(--space-4));}" in BLOCK
+    assert ".sidebar-closed .tab-strip" not in BLOCK
+    assert "inset-block:var(--tabs-height,41px) 0" in BLOCK
+    assert 'transform:translateX(100%)' in BLOCK
 
 
 def test_tab_strip_one_centre_line():

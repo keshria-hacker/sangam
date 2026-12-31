@@ -754,7 +754,7 @@ export async function renderDocumentsView(bodyEl, { artifactId = null, revisionI
     const m = TYPE_META[a.type] || TYPE_META.doc;
 
     wrap.innerHTML = `
-      <div class="create-editor">
+      <div class="create-editor" data-preview-type="${escapeHtml(a.type)}">
         <div class="create-ed-bar">
           <button class="icon-btn" id="ceBack" title="Back to list" aria-label="Back to list"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i></button>
           <input class="provider-key-input create-ed-title" id="ceTitle" value="${escapeHtml(a.title || '')}" placeholder="${m.placeholder}" aria-label="Title">

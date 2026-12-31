@@ -470,8 +470,17 @@ after comparing equivalent work including data transfer. Blood 0.0.28 is
 pre-alpha and needs Clang for native builds. It remains an isolated
 experiment outside the runtime and release toolchain.
 
-On 2026-12-30 there are **208 JS files under
-`mainfiles/frontend/js/`** — 1 entry (`app.js`), 3 core, 125
+The desktop shell reserves both edge buttons in the tab strip.
+`sidebar/desktop_panels.js` measures the strip and places both panels
+over the workspace below it. Buttons work independently of
+the saved preference for edge activation. Hover does not
+write the startup preference. The output drawer loads on demand, fetches
+recent metadata and requests content only on selection. HTML previews
+reuse the guarded sandbox without the storage bridge. Explicit saves
+use the keyed artifact endpoint and open the returned ID in Documents.
+
+There are **210 JS files under
+`mainfiles/frontend/js/`** — 1 entry (`app.js`), 3 core, 127
 feature, 72 shared, 7 vendored — plus `sw.js` at the frontend
 root. Third-party libraries are pinned, vendored copies under
 `js/vendor/`; the app loads nothing from a CDN at runtime.
