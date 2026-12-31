@@ -185,3 +185,7 @@ sangam-memory-notes/
 .sangam-browser-replays/
 .sangam-browser-profiles/
 .sangam-security-runs/
+
+# Pinned build tooling for the browser TypeScript modules.
+!scripts/frontend/package.json
+!scripts/frontend/package-lock.json

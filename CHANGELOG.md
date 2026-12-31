@@ -1,5 +1,25 @@
 # Sangam changelog
 
+- On desktop, pause at the left edge for chats or the right edge for
+  artifacts. Both buttons stay available. Choose **Button only** in
+  Settings to turn off hover. Opening a panel keeps tabs in place.
+- Preview HTML from chat, inspect the source, then choose **Save and edit**
+  to create a document. The artifacts panel also previews saved outputs
+  and the current draft. Try **HTML demo** without a model.
+
+- Save a Work or Create guide as a goal, including completed steps.
+  Open tools from the saved tasks and add follow-ups without a project.
+  Status changes refresh goal counts and respect your current filter.
+
+- Work and Create now offer 23 step-by-step guides. Open the tools you
+  need and check off each step as you finish it.
+- Find tools by task and move between results with the arrow keys.
+  Model search accepts a mix of names, IDs and capabilities in any order.
+
+- Models can show only local models likely to fit this computer. Memory
+  estimates appear beside model names without closing open details.
+- Fixed wrapping and spacing in shared toolbars for models, files and artifacts.
+
 - Fixed a desktop notification covering the inspector’s close button.
   Both can now be dismissed independently.
 

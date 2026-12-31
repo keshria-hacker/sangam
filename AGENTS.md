@@ -1,5 +1,21 @@
 # Sangam — agent entry point (read this first)
 
+Check desktop chat and artifact panels with tests/test_desktop_sidebar.py.
+Keep hover transient and the tab strip stationary. Regenerate settings_core.js
+with node scripts/generate_settings_core.mjs after changing settings_schema.js.
+
+Prioritize the PC web app. For guide saves run tests/test_guide_goals.py
+and tests/test_task_guides.py. Keep tool links restricted to registered IDs.
+Use the existing goal and task APIs and preserve retry keys on connection loss.
+
+Edit the two typed browser modules under scripts/frontend and commit the
+generated JS with them. Run tests/test_task_guides.py and the independent
+tool tab tests when editing directory navigation or model search.
+
+For Models, run verify_model_catalog_fit in tests/e2e/verify_workspace_tabs.py.
+Keep the open row and keyboard focus when the advisor responds. The 125 numbered
+given entries have three additional references in ALL_GIVEN_LINKS.md.
+
 Keep desktop notifications clear of the docked inspector. Run
 verify_app_smoke.py --hosted-media-only with the notification still
 visible when clicking Close inspector.
@@ -212,8 +228,8 @@ instruction; earlier push/delivery orders have expired.
 
    Test the built/frozen app first-open and main journeys
    before any ZIP or ready claim. First-load budget
-   455,000 B gz (421,181 B gz with Mono,
-   33,819 B headroom). Tests also enforce a tighter 421,262 B
+   455,000 B gz (420,938 B gz with Mono,
+   34,062 B headroom). Tests also enforce a tighter 421,262 B
    regression ceiling. Run test_ras_f.py, test_rat_f.py and
    test_rat_judge.py before changing boot assets. Keep both limits.
 5. Update CURRENT_STATE / NEXT_AGENT / this file / CHANGELOG

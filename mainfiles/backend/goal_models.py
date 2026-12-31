@@ -41,7 +41,7 @@ from .tolerant_types import TolerantInteger as Integer  # FIX3-REL
 GOAL_STATUSES = ("planned", "active", "done", "cancelled")
 TASK_STATUSES = ("backlog", "todo", "in_progress", "in_review", "blocked",
                  "done", "cancelled")
-WORK_REF_TYPES = ("team_run", "workflow", "notebook", "run", "other")
+WORK_REF_TYPES = ("team_run", "workflow", "notebook", "run", "tool", "other")
 # FIX16: the one priority vocabulary (tools/workflows already used
 # low/medium/high; the HTTP routes accepted anything, e.g. "bogus").
 TASK_PRIORITIES = ("low", "medium", "high")

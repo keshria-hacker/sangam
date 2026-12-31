@@ -338,6 +338,20 @@ The full capability map, with evidence, is in
   a clean tab row. Removed destinations always keep a working
   path somewhere you can find. **[Works without AI]**
 
+### Desktop sidebars
+
+Pause the pointer at the left edge for chats or the right edge for
+artifacts. Move back to your work to dismiss a hover panel. The buttons
+at the ends of the tab strip work with a mouse or keyboard. To turn off
+automatic opening, search Settings for **Sidebar controls** and choose
+**Button only**. Right-to-left layouts mirror the two edges.
+
+Try **Artifacts → HTML demo** and click **Add one**. **View source**
+shows the code. In a chat reply, choose **Preview** on an HTML code
+block to try it without saving. **Save and edit** creates an HTML page
+in Documents. Return to Chat to keep writing. In Documents, **Preview
+draft** shows the current text without saving changes.
+
 ### Chat
 
 - **Streaming replies** — answers appear word by word,
@@ -366,6 +380,10 @@ The full capability map, with evidence, is in
   Sangam does not pretend to listen for one.
 
 ### Models
+
+In the model catalogue, combine part of the name with a capability such as
+`vision` or `tools`. For local models, **Fits this computer** shows models
+estimated to fit in memory. It leaves the current chat model unchanged.
 
 - **Ollama local models** — free, private, on your computer.
   Quality depends on the model size your computer can run.
@@ -408,6 +426,15 @@ you want, and Sangam does it anywhere inside Sangam.
   **[Needs a model]** for the work itself.
 
 ### Work
+
+Open **Work → Task guides → Review a code change** for a checklist.
+Choose a tool beside a step to open it. Return to Work and check off
+the step yourself. Choose **Save to Tasks** to keep a copy of the steps
+and checkmarks as a new goal. Use **Open in Tasks** to continue, open a
+step’s tool or add follow-up tasks. **Start over** clears the guide and
+leaves the saved goal alone. Unsaved checks last until you close Work or reload.
+To jump straight to a tool, search for `pull request` or `scheduled backup`.
+Use the arrow keys to move between results and Enter to open one.
 
 - **Agents** — give an agent a goal; it plans, acts in the
   open, asks before risky steps, and shows its work.
@@ -452,6 +479,10 @@ you want, and Sangam does it anywhere inside Sangam.
   labels where proof is missing. **[Works without AI]**
 
 ### Create
+
+Try **Create → Task guides → Make a presentation** to move from an
+outline to slides. The guide opens tools without sending your work
+anywhere. You choose what to copy into each editor.
 
 Most creating works with no AI at all. AI help is an extra,
 never a gate.

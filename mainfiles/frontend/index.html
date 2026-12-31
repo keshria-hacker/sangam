@@ -177,7 +177,7 @@ if (location.protocol === 'file:') {
     <i class="fa-solid fa-table-columns" aria-hidden="true"></i>
   </button>
 
-    <aside class="sidebar" id="sidebar" aria-label="Chats and profile">
+    <aside class="sidebar" id="sidebar" aria-label="Chats and profile" inert>
     <div class="sidebar-inner">
 
       <div class="sidebar-header">
@@ -301,6 +301,10 @@ if (location.protocol === 'file:') {
         <span class="tab-action-label" data-i18n="open_new_tab">Open a new tab</span>
       </button>
     </div>
+    <button type="button" class="icon-btn" id="artifactsToggle" aria-label="Open artifacts" title="Open artifacts" aria-controls="artifactsDrawer" aria-expanded="false">
+      <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
+    </button>
+    <aside id="artifactsDrawer" aria-label="Artifacts and previews" hidden></aside>
     <p id="tabOrderStatus" class="sr-only" role="status"></p>
 
     <div class="approval-strip" id="approvalStrip" role="region"

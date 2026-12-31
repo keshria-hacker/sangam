@@ -1,5 +1,26 @@
 # Sangam — current state (single source of truth)
 
+Desktop edge panels leave tabs and workspace geometry unchanged. Wide
+chat remembers the startup setting. Tool tabs and laptops start with
+temporary panels closed. Sidebar controls in Design enable hover by
+default. Preview saved artifacts, an HTML demo or a Documents draft.
+HTML code in chat opens a local preview. Save and edit creates a document.
+Two focused suites passed 199 and 49 tests. The desktop and preview browser
+runs passed 50 checks. All 210 frontend modules parsed and linked. A separate
+memory test (test_p51b22_b.py) could not download MiniLM in this environment.
+
+Work and Create offer 23 guides with 69 steps. Save to Tasks copies a guide
+into a goal in one transaction. Continue in Tasks to open registered tools,
+change status or add follow-ups without a project. Directories and the model
+catalogue use a shared TypeScript index. See ARCHITECTURE.md §4.1 and
+[reference workflows](REFERENCE_WORKFLOWS.md).
+
+Models can filter the listed Ollama models by estimated memory fit. The
+advisor uses the existing hardware and model catalogue. No new downloads,
+model selection or provider requests occur when filtering. A late estimate
+keeps the open model and keyboard focus. Shared toolbars wrap again.
+The compressed first load is 420,938 bytes.
+
 Desktop notifications move beside the open inspector using its configured
 width. The stacked mobile view keeps its existing placement. The logical inset
 uses the panel width and the standard notification gap. All 30 local layout
@@ -23,7 +44,7 @@ restores both editors after a fresh launch. GitHub's browser release
 checks passed on e72a79235, including the zoom extension.
 
 Mono is the default web appearance. Existing saved themes still apply.
-The web shell measures 421,181 compressed bytes, below the 421,262-byte
+The web shell measures 420,938 compressed bytes, below the 421,262-byte
 regression ceiling and 455,000-byte overall budget. Create lists 11 tools and Work lists 19. Each tool opens in a
 separate workspace tab and loads on first use. Directory search prioritizes
 tool names over matching category headings. The same tab opens from
@@ -123,7 +144,7 @@ the design check retained one card-radius warning. Browser fixtures
 covered search, retry, ranking, drawers and drafts. No live API run.
 
 Centered chat update on development, based on 0002bbea1. Standalone
-chat stays centered. Below 1380px the sidebar is a temporary drawer.
+chat stays centered. Below 1380px the sidebar opens on demand.
 Welcome opens five existing tools. Prompt examples fill editable drafts.
 Verified with 109 selected frontend tests, two Chromium fixture checks
 (390–1600px, LTR and RTL), 204 linked modules and the design checker

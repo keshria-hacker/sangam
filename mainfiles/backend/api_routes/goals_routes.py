@@ -44,6 +44,7 @@ from ..goal_models import (
     task_list_out,
     task_out,
 )
+from ..single_call_once import KeyedIn, rollback_on_error, run_create_once
 from .common import refuse_duplicate_body_keys, refuse_unknown_query, router
 
 
@@ -470,6 +471,22 @@ async def _get_task(db: AsyncSession, user_id: str, task_id: str) -> Task:
 MAX_DESCRIPTION = 10_000
 
 
+class ChecklistStep(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    title: str = Field(min_length=1, max_length=200)
+    done: bool = False
+    tool: str | None = Field(default=None, max_length=128,
+                             pattern=r"^[a-z]+\.[a-z][a-z0-9-]*$")
+
+
+class GoalChecklist(KeyedIn):
+    model_config = ConfigDict(extra="forbid")
+
+    idempotency_key: str = Field(min_length=1, max_length=128, pattern=r"^\S+$")
+    steps: list[ChecklistStep] = Field(min_length=1, max_length=3)
+
+
 class GoalIn(BaseModel):
     # RAH-E: unknown/misspelt keys refuse plainly
     # instead of being silently dropped.
@@ -478,6 +495,7 @@ class GoalIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=MAX_DESCRIPTION)
     parent_id: str | None = None
+    checklist: GoalChecklist | None = None
 
 
 class GoalUpdateIn(BaseModel):
@@ -514,16 +532,51 @@ async def create_goal(
 ):
     await _goal_guards(request, set())
     parent_id = _clean_parent(payload.parent_id, "goal")
-    if parent_id is not None:
-        await _get_goal(db, user.id, parent_id)
-    row = Goal(id=_new_goal_id(), user_id=user.id,
-               title=_clean_title(payload.title, "goal"),
-               description=payload.description or "",
-               parent_id=parent_id)
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
-    return goal_out(row)
+    title = _clean_title(payload.title, "goal")
+    checklist = payload.checklist
+    steps = [(_clean_title(step.title, "task"), step.done, step.tool)
+             for step in checklist.steps] if checklist else []
+    owner = user.id
+
+    async def create():
+        if parent_id is not None:
+            await _get_goal(db, owner, parent_id)
+        row = Goal(id=_new_goal_id(), user_id=owner, title=title,
+                   description=payload.description or "", parent_id=parent_id)
+        db.add(row)
+        if steps:
+            await db.flush()
+            # Tasks lists are newest first. Insert the first step last.
+            db.add_all([
+                Task(id=_new_task_id(), user_id=owner, goal_id=row.id,
+                     title=name, status="done" if done else "todo",
+                     work_ref_type="tool" if tool else None, work_ref_id=tool)
+                for name, done, tool in reversed(steps)
+            ])
+        await db.commit()
+        await db.refresh(row)
+        return goal_out(row)
+
+    return await _create_once(
+        db, owner, checklist.idempotency_key if checklist else None,
+        "goal-checklist-create", "checklist", create)
+
+
+async def _create_once(db, owner, key, scope, label, create):
+    if not key:
+        return await create()
+
+    # Keep free-form titles and descriptions out of the replay record.
+    shown_once = {}
+
+    async def save():
+        shown_once.update(await create())
+        return {"id": shown_once["id"]}
+
+    return await run_create_once(
+        owner, scope=scope, label=label, kind="goal",
+        key=key, produce=rollback_on_error(db, save),
+        shown_once=shown_once)
 
 
 def _page(limit: int, offset: int) -> tuple[int, int]:
@@ -650,7 +703,7 @@ async def update_goal(
     return out
 
 
-class TaskIn(BaseModel):
+class TaskIn(KeyedIn):
     # RAH-E: unknown/misspelt keys refuse plainly
     # instead of being silently dropped.
     model_config = ConfigDict(extra="forbid")
@@ -692,7 +745,7 @@ def _check_work_ref(payload_work_ref_type: str | None) -> None:
             status_code=422,
             detail="Choose what this task is linked to: "
                    "a team run, a workflow, a notebook, "
-                   "a run, or something else.")
+                   "a run, a tool, or something else.")
 
 
 @router.post("/goals/{goal_id}/tasks", status_code=201)
@@ -720,10 +773,16 @@ async def create_task(
                assignee_team=_clean_optional(payload.assignee_team),
                work_ref_type=_clean_optional(payload.work_ref_type),
                work_ref_id=_clean_optional(payload.work_ref_id))
-    db.add(row)
-    await db.commit()
-    await db.refresh(row)
-    return task_out(row)
+
+    async def create():
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        return task_out(row)
+
+    return await _create_once(
+        db, user.id, payload.idempotency_key,
+        f"goal-task-create:{goal.id}", "goal task", create)
 
 
 @router.get("/goals/{goal_id}/tasks")

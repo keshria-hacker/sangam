@@ -4,6 +4,7 @@
  * Exports renderAgentHub(bodyEl). Parent wires it as a tab renderer.
  */
 import { apiFetch, getApiBaseUrl, parseSSE, plainApiMessage } from '../../shared/http.js';
+import { FEATURES } from '../tabs/features.js';
 import { getSetting } from '../../shared/settings_store.js';
 import { startJob, finishJob } from '../../core/jobs.js';
 import { showToast } from '../../shared/toast.js';
@@ -2015,15 +2016,16 @@ const GOAL_STATUS_LABELS = { planned: 'Planned', active: 'Being worked on',
 export async function renderTasksView(container) {
   container.innerHTML = `
     <div class="hub-tasks">
-      <h3 class="sp-section-title"><i class="fa-solid fa-list-check" aria-hidden="true"></i> Tasks</h3>
-      <p class="settings-hint">Your tasks across goals and projects. Changing a status here updates the task itself — it never starts a run.</p>
-      <label>Search goals and tasks
-        <input type="search" class="provider-key-input" data-goal-task-search
-          placeholder="Search by title or description…" maxlength="200">
-      </label>
+      <header>
+        <h2>My tasks</h2>
+        <label class="directory-search">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input type="search" data-goal-task-search aria-label="Search goals and tasks"
+            placeholder="Search goals and tasks…" maxlength="200">
+        </label>
+      </header>
       <div class="hub-goals">
-        <h3 class="sp-section-title"><i class="fa-solid fa-bullseye" aria-hidden="true"></i> Goals</h3>
-        <p class="settings-hint">Goals group your tasks. Select a goal to see only its tasks.</p>
+        <h3>Goals</h3>
         <form class="lib-prompt-controls" data-goal-create>
           <label>New goal
             <input type="text" class="provider-key-input" data-goal-title maxlength="200" required placeholder="Goal title" aria-label="New goal title">
@@ -2037,12 +2039,15 @@ export async function renderTasksView(container) {
         <ul data-goal-list></ul>
         <button type="button" class="btn-secondary btn-sm" data-goal-more hidden>Show more goals</button>
       </div>
-      <p class="settings-hint" data-goal-filter hidden>Showing tasks for goal “<span data-goal-filter-name></span>”. <button type="button" class="btn-secondary btn-sm" data-goal-clear>Show all tasks</button></p>
+      <div class="hub-task-toolbar">
+      <h3>Task list</h3>
+      <div data-goal-filter hidden><span class="sr-only">Showing tasks for goal </span><strong data-goal-filter-name></strong> <button type="button" class="btn-secondary btn-sm" data-goal-clear>Show all tasks</button></div>
       <form class="lib-prompt-controls" data-task-filter>
         <label>Show
           <select class="provider-key-input" data-task-show aria-label="Which tasks to show">
             <option value="open">Open tasks</option>
             <option value="all">All tasks</option>
+            <option value="backlog">Waiting to start</option>
             <option value="todo">To do</option>
             <option value="in_progress">In progress</option>
             <option value="in_review">In review</option>
@@ -2053,7 +2058,8 @@ export async function renderTasksView(container) {
         </label>
         <button type="button" class="btn-secondary btn-sm" data-task-refresh aria-label="Refresh tasks">Refresh</button>
       </form>
-      <form class="lib-prompt-controls" data-task-create>
+      </div>
+      <form class="lib-prompt-controls" data-task-create hidden>
         <label>New task
           <input type="text" class="provider-key-input" data-task-title maxlength="200" required placeholder="Task title" aria-label="New task title">
         </label>
@@ -2087,6 +2093,7 @@ export async function renderTasksView(container) {
   // goal even when the goal itself does not match the search.
   const knownGoals = new Map();
   let selectedGoalId = null;
+  let goalRequest = 0;
   let request = 0;
   // P19-EVERYDAY: paged lists with exact totals; status/goal/search
   // filter on the server so a page is never filtered after the fact.
@@ -2094,7 +2101,15 @@ export async function renderTasksView(container) {
   let taskLimit = 100;
   let goalTotal = 0;
   let taskTotal = 0;
-  let hasProjects = true;
+  let hasProjects = false;
+  let projectError = false;
+
+  function updateTaskTarget() {
+    createForm.hidden = !(selectedGoalId || hasProjects);
+    projectSel.closest('label').hidden = !!selectedGoalId;
+    createForm.querySelector('button[type="submit"]').textContent =
+      selectedGoalId ? 'Add to goal' : 'Add task';
+  }
 
   function goalById(id) {
     return knownGoals.get(id) || goals.find((g) => g.id === id) || null;
@@ -2111,6 +2126,7 @@ export async function renderTasksView(container) {
   function renderGoalFilter() {
     const goal = selectedGoalId ? goalById(selectedGoalId) : null;
     goalFilterEl.hidden = !goal;
+    updateTaskTarget();
     if (goal) goalFilterName.textContent = goal.title;
   }
 
@@ -2166,6 +2182,7 @@ export async function renderTasksView(container) {
         const desc = document.createElement('span');
         desc.className = 'settings-hint';
         // FIX43-D: list description is a 201-char preview.
+        desc.classList.add('hub-goal-description');
         desc.textContent = goal.description
           + (goal.description_truncated ? '…' : '');
         item.append(' ', desc);
@@ -2191,6 +2208,7 @@ export async function renderTasksView(container) {
         renderGoalFilter();
       };
       const editBtn = mkBtn('Edit', `Edit goal ${goal.title}`);
+      editBtn.classList.add('hub-goal-edit');
       editBtn.addEventListener('click', async () => {
         if (item.querySelector('[data-goal-edit-form]')) return;
         editBtn.disabled = true;
@@ -2364,19 +2382,21 @@ export async function renderTasksView(container) {
   }
 
   async function loadGoals() {
+    const current = ++goalRequest;
     goalStatusEl.textContent = 'Loading goals…';
     try {
       const qs = searchQuery();
       const data = await (await apiFetch(
         `/goals?limit=${goalLimit}${qs ? `&${qs}` : ''}`)).json();
-      if (!container.isConnected) return;
+      if (current !== goalRequest || !container.isConnected) return;
       goals = data.goals || [];
       goalTotal = data.total ?? goals.length;
       goals.forEach((g) => knownGoals.set(g.id, g));
       goalStatusEl.textContent = '';
       renderGoals();
+      renderGoalFilter();
     } catch (err) {
-      if (container.isConnected) goalStatusEl.textContent = `Could not load goals: ${err?.message || err}`;
+      if (current === goalRequest && container.isConnected) goalStatusEl.textContent = `Could not load goals: ${err?.message || err}`;
     }
   }
 
@@ -2388,10 +2408,9 @@ export async function renderTasksView(container) {
       statusEl.textContent = `Showing ${rows.length} of ${taskTotal} tasks.`;
     }
     if (!rows.length) {
-      // RI-A: one empty message, in the list. The status line used
-      // to repeat a second, different one above it.
-      statusEl.textContent = hasProjects ? ''
-        : 'Create a project first to add tasks here.';
+      statusEl.textContent = selectedGoalId || hasProjects ? ''
+        : projectError ? 'Could not load projects. Select a goal to add tasks.'
+        : 'Create or select a goal to add your first task.';
       list.innerHTML = `<li><p class="settings-hint">${searchInput.value.trim()
         ? 'No tasks match that search.'
         : selectedGoalId ? 'No tasks in this goal yet.'
@@ -2402,18 +2421,44 @@ export async function renderTasksView(container) {
       const item = document.createElement('li');
       const title = document.createElement('strong');
       title.textContent = task.title;
-      const badge = document.createElement('span');
-      badge.className = 'lib-kind';
-      badge.textContent = TASK_STATUS_LABELS[task.status] || task.status;
-      const priority = document.createElement('span');
-      priority.className = 'settings-hint';
-      priority.textContent = task.priority || '';
+      const summary = document.createElement('div');
+      summary.append(title);
+      const goal = task.goal_id ? goalById(task.goal_id) : null;
+      if (goal && !selectedGoalId) {
+        const goalLink = document.createElement('button');
+        goalLink.type = 'button';
+        goalLink.className = 'hub-goal-link';
+        goalLink.textContent = goal.title;
+        goalLink.setAttribute('aria-label', `Show tasks for goal ${goal.title}`);
+        goalLink.addEventListener('click', () => selectGoal(goal.id));
+        summary.append(goalLink);
+      }
+      item.append(summary);
+      if (task.priority && task.priority !== 'medium') {
+        const priority = document.createElement('span');
+        priority.className = 'settings-hint';
+        priority.textContent = `${task.priority} priority`;
+        item.append(priority);
+      }
+      // A stored reference is data. Only registered tools can become buttons.
+      const tool = task.work_ref_type === 'tool' && task.work_ref_id !== 'work.tasks'
+        ? FEATURES.find(feature => feature.id === task.work_ref_id) : null;
+      if (tool) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.className = 'btn-secondary btn-sm';
+        open.textContent = tool.title;
+        open.setAttribute('aria-label', `Open ${tool.title} for ${task.title}`);
+        open.addEventListener('click', async () => (await import('../tabs/tabs.js')).showTool(tool.id));
+        item.append(open);
+      }
       const select = document.createElement('select');
       select.className = 'provider-key-input';
       select.setAttribute('aria-label', `Status for ${task.title}`);
       select.replaceChildren(...TASK_STATUSES.map(
         (s) => new Option(TASK_STATUS_LABELS[s] || s, s)));
       select.value = task.status;
+      item.classList.toggle('is-done', task.status === 'done');
       select.addEventListener('change', async () => {
         const next = select.value;
         const previous = task.status;
@@ -2424,10 +2469,16 @@ export async function renderTasksView(container) {
             body: JSON.stringify({ status: next }),
           })).json();
           task.status = updated.status;
-          badge.textContent = TASK_STATUS_LABELS[updated.status] || updated.status;
+          item.classList.toggle('is-done', updated.status === 'done');
+          select.value = updated.status;
           showToast({ type: 'success',
             title: `Task: ${TASK_STATUS_LABELS[updated.status] || updated.status}` });
-          render();
+          if (task.goal_id) void loadGoals();
+          const filter = showSel.value;
+          if (filter === 'open' ? ['done', 'cancelled'].includes(task.status)
+            : filter !== 'all' && filter !== task.status) {
+            await loadTasks();
+          }
         } catch (err) {
           select.value = previous;
           showToast({ type: 'error', title: 'Could not update task', message: err?.message });
@@ -2435,18 +2486,7 @@ export async function renderTasksView(container) {
           select.disabled = false;
         }
       });
-      item.append(title, ' ', badge, ' ', priority);
-      const goal = task.goal_id ? goalById(task.goal_id) : null;
-      if (goal) {
-        const goalLink = document.createElement('button');
-        goalLink.type = 'button';
-        goalLink.className = 'hub-goal-link';
-        goalLink.textContent = goal.title;
-        goalLink.setAttribute('aria-label', `Show tasks for goal ${goal.title}`);
-        goalLink.addEventListener('click', () => selectGoal(goal.id));
-        item.append(' ', goalLink);
-      }
-      item.append(' ', select);
+      item.append(select);
       return item;
     }));
   }
@@ -2478,11 +2518,10 @@ export async function renderTasksView(container) {
       const projects = data.projects || [];
       hasProjects = projects.length > 0;
       projectSel.replaceChildren(...projects.map((p) => new Option(p.name, p.id)));
-      createForm.querySelector('button[type="submit"]').disabled = !projects.length;
     } catch {
-      projectSel.replaceChildren(new Option('Could not load projects', ''));
-      createForm.querySelector('button[type="submit"]').disabled = true;
+      projectError = true;
     }
+    updateTaskTarget();
   }
 
   showSel.addEventListener('change', () => { taskLimit = 100; void loadTasks(); });
@@ -2493,6 +2532,18 @@ export async function renderTasksView(container) {
     taskLimit += 100; void loadTasks();
   });
   let searchTimer = null;
+  container.querySelector('.hub-tasks').addEventListener('sangam:open-goal', ({ detail }) => {
+    // A saved checklist includes completed steps. Clear stale filters, keep form drafts.
+    clearTimeout(searchTimer);
+    searchInput.value = '';
+    showSel.value = 'all';
+    goalLimit = 100;
+    if (!knownGoals.has(detail.id)) knownGoals.set(detail.id, detail);
+    selectGoal(detail.id);
+    void loadGoals();
+    goalFilterEl.tabIndex = -1;
+    goalFilterEl.focus();
+  });
   searchInput.addEventListener('input', () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
@@ -2532,42 +2583,47 @@ export async function renderTasksView(container) {
     event.preventDefault();
     const title = titleInput.value.trim();
     const projectId = projectSel.value;
+    const goalId = selectedGoalId;
     if (!title) {
       showToast({ type: 'error', title: 'Name the task first.' });
       markInvalid(titleInput);
       return;
     }
-    if (!projectId) return;
+    if (!goalId && !projectId) return;
     const button = createForm.querySelector('button[type="submit"]');
     button.disabled = true;
     // P46 milestone seam: same per-intent idempotency key the
     // Projects workspace sends, so a lost response retries the
     // same intent instead of duplicating the task.
-    const scope = `task:${projectId}:${title}`;
+    const endpoint = goalId ? `/goals/${encodeURIComponent(goalId)}/tasks`
+      : `/projects/${encodeURIComponent(projectId)}/tasks`;
+    const scope = `${endpoint}:${title}`;
     if (!createForm._intentKeys) createForm._intentKeys = new Map();
     if (!createForm._intentKeys.has(scope)) {
       createForm._intentKeys.set(scope, globalThis.crypto?.randomUUID?.()
         || `k-${Date.now()}-${Math.random().toString(36).slice(2)}`);
     }
     try {
-      await apiFetch(`/projects/${encodeURIComponent(projectId)}/tasks`, {
+      await apiFetch(endpoint, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title, idempotency_key: createForm._intentKeys.get(scope) }),
       });
       createForm._intentKeys.delete(scope);
-      titleInput.value = '';
+      if (titleInput.value.trim() === title) titleInput.value = '';
+      if (goalId) void loadGoals();
       showToast({ type: 'success', title: 'Task added' });
       await loadTasks();
     } catch (err) {
-      if (!err?.status || err.status !== 409) createForm._intentKeys.delete(scope);
+      if (err?.status >= 400 && err.status < 500 && err.status !== 409) createForm._intentKeys.delete(scope);
       showToast({ type: 'error', title: 'Could not add task', message: err?.message });
     } finally {
       button.disabled = false;
     }
   });
   await loadProjects();
-  await loadGoals();
-  await loadTasks();
+  // A guide may have selected and loaded its goal while projects were loading.
+  if (!goalRequest) await loadGoals();
+  if (!request) await loadTasks();
 }
 
 /** Runs sub-view (REF-2, D-REF-1 + D-REF-17): a labelled filtered view

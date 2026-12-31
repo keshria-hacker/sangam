@@ -31,6 +31,7 @@ export const SETTINGS_CORE = [
   ["cornerStyle","select","soft",["sharp","soft","round"]],
   ["displayFontFamily","string","",[]],
   ["sidebarWidth","number",280,[]],
+  ["sidebarHover","boolean",true,[]],
   ["sidebarStartsOpen","boolean",true,[]],
   ["welcomeShloka","boolean",true,[]],
   ["showMessageTimes","boolean",false,[]],

@@ -1350,6 +1350,37 @@
 
 /* ---------- Library ---------- */
 .library{padding:var(--space-2);}
+/* Model catalogue shares a panel with Settings and can also open on its own. */
+.model-catalog{max-width:var(--sg-measure,1080px);margin-inline:auto;}
+.model-catalog .catalog-controls{
+  align-items:end;gap:var(--space-5);margin-block:var(--space-6);
+}
+.catalog-controls > label:not(.catalog-fit){
+  display:grid;gap:var(--space-2);flex:1 1 12rem;min-width:0;
+  color:var(--text-secondary);font-size:var(--text-sm);
+}
+.catalog-controls .provider-key-input{width:100%;min-width:0;height:max(44px,2.75em);}
+.catalog-controls .catalog-fit:not([hidden]){
+  display:flex;align-items:center;gap:var(--space-4);cursor:pointer;
+}
+.model-catalog .catalog-controls :is(.catalog-fit,[data-refresh]){min-height:44px;}
+.model-catalog [role="status"],.model-catalog .catalog-estimate,.model-catalog li p:last-child{
+  color:var(--text-secondary);font-size:var(--text-sm);
+}
+.model-catalog ul{list-style:none;padding:0;margin-block:var(--space-3);}
+.model-catalog li{border-block-start:1px solid var(--border-soft);}
+.model-catalog summary{
+  cursor:pointer;min-height:44px;padding:var(--space-5) var(--space-3);line-height:1.6;
+}
+.model-catalog summary:hover{background:var(--bg-hover);border-radius:var(--radius-sm);}
+.model-catalog .catalog-estimate:not(:empty){display:block;padding-inline-start:1.1em;}
+.model-catalog li details > :not(summary){margin:0 var(--space-3) var(--space-5);}
+.model-catalog li button{min-height:40px;}
+@media (max-width:640px){
+  .catalog-controls > label:not(.catalog-fit){flex-basis:100%;}
+  .catalog-controls [data-refresh],.model-catalog li button.btn-secondary{flex:auto;min-height:44px;}
+}
+
 /* Research cited report: the <pre> is a focusable named scroll region
    (role="region", tabindex 0), so long unbroken report lines scroll inside
    it at every width instead of overflowing the page. The narrow-width
@@ -3012,6 +3043,44 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
 .agents-subbody, .create-subbody, .code-subbody{margin-top:var(--space-8);}
 /* REF-12 (D-REF-11): Goals list inside Agents > Tasks. Goal titles and
    per-task goal links are text buttons, not new controls. */
+.hub-tasks{max-width:1040px;margin-inline:auto;padding-block:var(--space-8) var(--space-12)}
+.hub-tasks header,.hub-task-toolbar,.hub-tasks [data-goal-filter]:not([hidden]){
+  display:flex;align-items:center;gap:var(--space-6);flex-wrap:wrap
+}
+.hub-tasks header{justify-content:space-between;margin-bottom:var(--space-12)}
+.hub-tasks h2{margin:0;font-size:var(--text-title);letter-spacing:-.025em}
+.hub-tasks h3{margin:0;font-size:var(--text-base)}
+.hub-tasks .lib-prompt-controls{margin:0;gap:var(--space-6)}
+.hub-tasks :is([data-goal-create],[data-task-create]):not([hidden]){
+  align-items:end;margin-block:var(--space-6)
+}
+.hub-tasks .lib-prompt-controls label{
+  flex:1 1 14rem;min-width:0;
+  font-size:var(--text-sm);color:var(--text-secondary)
+}
+.hub-tasks :is([data-goal-create],[data-task-create]) .provider-key-input{
+  display:block;margin-top:var(--space-3);width:100%;min-width:0
+}
+.hub-tasks [data-task-filter]{margin-inline-start:auto}
+.hub-tasks [data-task-filter] label{display:flex;align-items:center;flex:auto;gap:var(--space-5)}
+.hub-tasks [data-goal-filter]{font-size:var(--text-sm);overflow-wrap:anywhere}
+.hub-tasks [data-goal-filter]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:var(--space-2)}
+.hub-goal-item{border-top:1px solid var(--border);padding-block:var(--space-5)}
+.hub-goal-item .hub-goal-edit{margin-inline-start:auto}
+.hub-goal-item .hub-goal-title{max-width:100%;overflow-wrap:anywhere}
+.hub-goal-item .hub-goal-description{flex-basis:100%;order:1;overflow-wrap:anywhere}
+.hub-goal-item [data-goal-edit-form]{flex-basis:100%;order:2}
+.hub-tasks [data-task-list]{list-style:none;margin:0;padding:0}
+.hub-tasks [data-task-list] li{
+  display:flex;align-items:center;gap:var(--space-6);flex-wrap:wrap;
+  padding-block:var(--space-6);border-top:1px solid var(--border)
+}
+.hub-tasks [data-task-list] li>div{flex:1 1 18rem;min-width:0;display:grid;justify-items:start;gap:var(--space-3)}
+.hub-tasks [data-task-list] strong{font-size:var(--text-md);font-weight:500;line-height:1.5;overflow-wrap:anywhere}
+.hub-tasks [data-task-list] .is-done strong{color:var(--text-secondary);text-decoration:line-through}
+.hub-tasks [data-task-list] .hub-goal-link{color:var(--text-secondary);overflow-wrap:anywhere}
+.hub-tasks [data-task-list] select{flex:0 0 10rem;min-width:0;max-width:100%}
+.hub-tasks [data-task-list] .btn-secondary{min-width:8rem}
 .hub-goals{margin-bottom:var(--space-10);}
 .hub-goals [data-goal-list]{display:flex; flex-direction:column; gap:var(--space-4); list-style:none; margin:var(--space-2) 0 0; padding:0;}
 .hub-goal-item{display:flex; align-items:center; gap:var(--space-6); flex-wrap:wrap;}
@@ -4113,7 +4182,6 @@ details.sg-panel-collapse > summary,
 }
 .model-connection-status{flex:none;display:flex; align-items:center; gap:var(--space-3); padding:var(--space-3) var(--space-6); font-size:var(--text-meta); color:var(--text-secondary);}
 .model-connection-status .pulse-dot{flex:0 0 7px;}
-.model-connection-status 
 /* RAU-F: moved from eager style.css — artifact pages, files
    workspace, privacy review and artifact filters only render
    in tool/settings surfaces after sign-in + interaction,
@@ -4226,7 +4294,9 @@ label:has(>input[data-channel-event]),
 .approval-strip-item{display:flex; gap:var(--space-4); align-items:flex-start; justify-content:space-between; flex-wrap:wrap;}
 .approval-strip-main{display:flex; flex-direction:column; gap:var(--space-1); min-width:0;}
 .approval-strip-main .settings-hint{overflow-wrap:anywhere; margin:0;}
-.app-shell.sidebar-closed .approval-strip{padding-left:calc(var(--space-24) + var(--space-4));}
+@media (max-width:900px){
+  .app-shell.sidebar-closed .approval-strip{padding-left:calc(var(--space-24) + var(--space-4));}
+}
 .approval-strip-actions{display:flex; gap:var(--space-2); flex-wrap:wrap;}
 .approval-question{border:1px solid var(--border-soft); border-radius:var(--radius-sm); padding:var(--space-3); margin:var(--space-2) 0 0; display:flex; flex-direction:column; gap:var(--space-2);}
 .approval-option{display:flex; gap:var(--space-2); align-items:center;}
@@ -4728,10 +4798,46 @@ label:has(>input[data-channel-event]),
 .tool-directory{max-width:1040px;margin-inline:auto;padding-block:var(--space-8) var(--space-12);container-type:inline-size}
 .tool-directory header{display:flex;align-items:center;justify-content:space-between;gap:var(--space-6);flex-wrap:wrap;margin-bottom:var(--space-10)}
 .tool-directory h2{font-size:var(--text-title);letter-spacing:-.025em;margin:0}
+.directory-title{display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-6)}
+.directory-title [data-guides]{display:inline-flex;align-items:center;min-height:44px;gap:var(--space-4)}
+.directory-guides:not([hidden]){
+  display:flex;flex-wrap:wrap;align-items:end;gap:var(--space-6);
+  padding:var(--space-8);margin-bottom:var(--space-10);
+  border:1px solid var(--border);border-radius:var(--radius-12);background:var(--bg-surface)
+}
+.directory-guides>label{display:grid;gap:var(--space-3);min-width:0;flex:1 1 20rem;font-size:var(--text-sm)}
+.directory-guides select{
+  min-width:0;width:100%;min-height:44px;padding-inline:var(--space-5);
+  color:var(--text-primary);background:var(--input-bg);font:inherit;
+  border:1px solid var(--border-control);border-radius:var(--radius-sm)
+}
+.directory-guides output{font-size:var(--text-sm);color:var(--text-secondary);padding-block:var(--space-5)}
+.directory-guides ol{flex:1 0 100%;min-width:0;list-style:none;padding:0;margin:0}
+.directory-guides li{display:flex;align-items:center;gap:var(--space-5);padding-block:var(--space-3);border-top:1px solid var(--border)}
+.directory-guides li label{display:flex;align-items:center;gap:var(--space-5);cursor:pointer;min-height:44px;flex:1;line-height:1.5}
+.directory-guides input{flex:none;accent-color:var(--accent)}
+.directory-guides li:has(:checked) label{color:var(--text-secondary)}
+.directory-guides footer{
+  flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-5);
+  padding-top:var(--space-6);border-top:1px solid var(--border)
+}
+.directory-guides footer span{flex:1 1 14rem;color:var(--text-secondary);font-size:var(--text-sm);line-height:1.5}
+.directory-guides footer button.btn-sm{min-height:44px}
+.directory-guides footer button[aria-busy="true"]{cursor:progress}
+.directory-guides li label:has(:disabled){cursor:default}
+.directory-guides li button.btn-secondary{min-height:44px;min-width:8rem;max-width:100%;white-space:normal}
+@container (max-width:32rem){
+  .directory-title{justify-content:space-between;flex:1 1 100%}
+  .directory-guides:not([hidden]){padding:var(--space-6);gap:var(--space-4)}
+  .directory-guides output{padding:0}
+  .directory-guides li{flex-wrap:wrap;gap:var(--space-3);padding-block:var(--space-5)}
+  .directory-guides li label{flex-basis:100%}
+  .directory-guides li button{margin-inline-start:var(--space-12)}
+}
 .directory-search{display:flex;align-items:center;gap:var(--space-5);width:min(100%,19rem);min-height:44px;padding-inline:var(--space-6);background:var(--input-bg);border:1px solid var(--border-control);border-radius:var(--radius-10);color:var(--text-tertiary)}
 .directory-search input{border:none;background:transparent;min-width:0;flex:1;font:inherit;color:var(--text-primary);min-height:40px}
 .directory-search:focus-within{outline:2px solid var(--focus-ring);outline-offset:2px}
-.directory-search input:focus{outline:none}
+.tool-directory .directory-search input:focus{outline:none;box-shadow:none}
 .directory-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:var(--space-10) var(--space-16)}
 .directory-groups h3{font-size:var(--text-base);font-weight:600;margin:0;padding-bottom:var(--space-5);border-bottom:1px solid var(--border)}
 .directory-groups button:not([hidden]){display:flex;align-items:center;gap:var(--space-6);padding:var(--space-6) var(--space-4);min-height:68px;inline-size:100%;text-align:start;color:var(--text-primary);border:none;background:transparent;border-radius:var(--radius-sm);cursor:pointer;transition:background-color var(--dur-fast) var(--ease)}
@@ -4772,3 +4878,28 @@ label:has(>input[data-channel-event]),
   .sp-page .sp-main{min-width:0}
   .ds-preview .ds-preview-viewport[data-empty="true"]{min-height:140px}
 }
+
+.code-block-controls > .copy-code-btn.preview-html-btn:not(.run-code-btn){
+  width:auto;min-width:fit-content;padding-inline:var(--space-5);font-weight:600
+}
+@media (max-width:900px){
+  .code-block-controls .preview-html-btn{display:none}
+}
+/* On-demand output previews share the desktop sidebar's top edge. */
+#artifactsDrawer:not([hidden]){padding:var(--space-8);gap:var(--space-6);overflow:auto}
+#artifactsDrawer header,#artifactsDrawer .artifact-actions:not([hidden]){
+  display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-4)
+}
+#artifactsDrawer :is(h2,h3){margin:0;margin-inline-end:auto;font-size:var(--text-title);overflow-wrap:anywhere}
+#artifactsDrawer h3{font-size:var(--text-body)}
+#artifactsDrawer [role="status"]{margin:0}
+#artifactsDrawer [role="status"]:empty,#artifactsDrawer .artifact-recent:empty{display:none}
+#artifactsDrawer .artifact-recent{display:grid;gap:var(--space-3);min-height:0;overflow:auto}
+#artifactsDrawer:has([data-options]:not([hidden])) .artifact-recent{max-height:22%}
+#artifactsDrawer .artifact-recent button{display:flex;justify-content:space-between;gap:var(--space-4);min-width:0;text-align:start}
+#artifactsDrawer .artifact-recent span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#artifactsDrawer small{color:var(--text-secondary);text-transform:uppercase}
+#artifactsDrawer .artifact-display:not(:empty){flex:1;min-height:12rem;overflow:auto;border:1px solid var(--border);border-radius:var(--radius-10);background:var(--bg-elevated)}
+#artifactsDrawer .artifact-display iframe{display:block;border:0;width:100%;height:100%;background:white}
+#artifactsDrawer .artifact-display.assistant-response{padding:var(--space-6)}
+#artifactsDrawer .artifact-display pre{margin:0;max-height:none}

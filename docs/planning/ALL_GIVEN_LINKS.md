@@ -1,4 +1,12 @@
-# Sangam — all given links/projects (125)
+# Sangam — all given links/projects (125) plus three additions
+
+See [reference workflows](REFERENCE_WORKFLOWS.md) for the task guides,
+engineering checks and scope decisions for all 128 entries.
+
+**128 numbered references as of 2026-12-30.** The original 125 entries
+retain their source numbering. [Read the three additions and two repeat
+reviews](#additional-references). The separate OpenUltron link is under
+#115. All 113 distinct URLs in the supplied text were already recorded.
 
 Written 2026-12-20 (Phase 51 batch 18, agent F); re-verified batches
 19–22 (agent F), swarm H, swarm I, batch 24 (agent F) and
@@ -373,7 +381,7 @@ re-sends a post link, add it here verbatim.
   reference already recorded; not a new numbered entry, not
   #115/#116 Mark-LVIII. Counted zero extra times; credit A138.
 
-## Count check
+## Count check for the original list
 
 - #1–#89 original photo list (89 unique, 4 duplicates counted once;
   corrected names #19 archify `tt-a1i`, #22 Fooocus).
@@ -384,7 +392,44 @@ re-sends a post link, add it here verbatim.
 - #117–#122 UI-reference posts 2026-12-19; #123, #124 and #125
   given 2026-12-27 (post-recount). **Grand total given: 125**
   (119 URL rows, 118 unique URLs, 6 name-only).
-- The list is not closed: when the owner gives more, append the
-  next number here verbatim, verify live, credit in the register,
-  and update the count in this file, `HANDOVER.md` and `RESUME.md`
-  (coordinator seam) together.
+
+## Additional references
+
+Reviewed on 2026-12-30. The 125-entry list remains the historical baseline.
+Three additional projects bring the total to **128**. The projects below
+are design references. No upstream code or installers were added to Sangam.
+
+### #126 — [blood-browser](https://github.com/context-dot-dev/blood-browser)
+
+MIT, `f0302b6f`. For web research, prefer a readable text result and
+source links before offering a screenshot or PDF. Evaluate this against
+the existing browser tools in #27 and #125 before adding a runtime.
+Sangam continues to use Playwright for browser checks.
+
+### #127 — [all-uncensored-ai](https://github.com/51bodila/all-uncensored-ai)
+
+MIT, `77f01c89`. The relevant idea is to show whether a model fits
+before the user chooses it. The Models catalogue uses Sangam's own
+advisor and existing local models. See A141. The filter never starts
+an installation or changes the chat model.
+
+### #128 — [ARTEX](https://github.com/BaaRai/ARTEX)
+
+AGPL-3.0, `bed6181f`. Reference for presenting evidence in defensive
+reports only. Keep the observed result, suggested fix and verification
+status distinct. No integration or tooling imported.
+
+### Repeat reviews
+
+- **#107** [DeskDive](https://github.com/lymvista/DeskDive), Apache-2.0,
+  `68349a83`. Show where work runs and keep control with the user.
+  Filtering never selects a model. Gateways have no local fit verdict.
+- **#123** [100x-engineer-skill](https://github.com/DeadInternetStudios/100x-engineer-skill.git),
+  MIT, `9b1c8be5`. Reproduce a real interruption before editing. In the
+  catalogue, open a model, focus its action and finish a delayed estimate.
+  The same action must retain focus. See `verify_model_catalog_fit`.
+
+For ChatGPT, Claude, Codex and Muse, use the task comparisons in
+[the reference assessment](REFERENCE_ASSESSMENT.md) and
+[the web brief](../SANGAM_UI_BRIEF.md). Keep search, details and model
+choice in one view, with no extra navigation or branding.

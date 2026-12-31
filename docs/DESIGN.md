@@ -157,6 +157,12 @@ checked against the CSS on 2026-12-25.
   restore; focus lands on the next field actually needed.
 
 ### Navigation: sidebar, tabs, phone drawer
+- On desktop the tab row reserves both buttons. The chat and artifact
+  panels start below its measured height. Pause within six pixels of the
+  appropriate edge for 150 ms to open. Allow 220 ms on exit so crossing
+  an edge briefly does not interrupt work. Mirror the edges for RTL.
+  Hover and the buttons use the same expanded state. Keep hidden panels
+  out of the keyboard order.
 - `.sidebar`: brand, **New chat**, **Search chats**, history
   (`.chat-item` rows), profile — the sidebar law; no other
   destinations. Width via the resize separator; no collapsed

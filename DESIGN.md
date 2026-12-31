@@ -147,6 +147,10 @@ Sidebar law, tabs, and the artifacts panel:
   opens/closes it (remembered on desktop, a drawer on phones);
   the toggle is chrome, not a destination. No duplicate page-title
   bar under the tab strip — the tab names the page.
+- **Desktop edge panels** open beneath a fixed tab strip. Reserve a
+  button at each end in both states. Chat history and artifact previews
+  overlay the workspace so tabs, forms and the composer keep their positions.
+  Hover is optional. Keyboard users can operate both panels with the buttons.
 - **Tabs** are the workspace: main chat stays pinned, tools open
   as tabs beside it, and the strip scrolls with visible cues when
   it overflows. Tabs use roving tabindex with arrow/Home/End
