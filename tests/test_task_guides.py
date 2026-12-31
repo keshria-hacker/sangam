@@ -161,3 +161,112 @@ def test_tab_picker_and_directories_agree_on_everyday_searches():
                 directory.get_by_role('searchbox').fill(text)
                 result = directory.locator('[data-open-tool]:visible').first
                 expect(result).to_have_attribute('data-open-tool', f'{dest}.{tool}')
+
+
+def test_guide_save_survives_lost_response_and_opens_real_tasks(tmp_path, monkeypatch):
+    from tests.test_rao_e import _auth, _client
+
+    client = _client(tmp_path, monkeypatch, 'browser_guide.db')
+    headers = _auth(client)
+    attempts = []
+
+    def serve(route):
+        req = route.request
+        path = req.url.removeprefix('http://localhost')
+        result = client.request(req.method, path, headers=headers,
+                                json=req.post_data_json if req.post_data else None)
+        if req.method == 'POST' and path == '/api/goals':
+            attempts.append((req.post_data_json, result.status_code))
+            if len(attempts) == 1:
+                return route.abort()
+        route.fulfill(status=result.status_code, json=result.json())
+
+    with shell(1440, 960) as page:
+        page.evaluate('window.realFetch = window.fetch')
+        host = _open(page, 'work')
+        page.route('**/api/goals**', serve)
+        page.route('**/api/tasks**', serve)
+        page.evaluate('window.fetch = window.realFetch')
+        host.locator('[data-guides]').click()
+        guide = host.locator('.directory-guides')
+        guide.locator('select').select_option(label='Review a code change')
+        guide.get_by_role('checkbox').first.check()
+        guide.get_by_role('button', name='Save to Tasks').press('Enter')
+        guide.get_by_role('button', name='Retry save').click()
+        go = guide.get_by_role('button', name='Open in Tasks')
+        expect(go).to_be_visible()
+        assert [status for _, status in attempts] == [201, 200]
+        assert attempts[0][0] == attempts[1][0]
+        expect(guide.get_by_role('checkbox').first).to_be_disabled()
+        go.click()
+        view = page.locator('.hub-tasks')
+        expect(view.locator('[data-goal-filter-name]')).to_have_text('Review a code change')
+        expect(view.locator('[data-goal-list] li')).to_have_count(1)
+        rows = view.locator('[data-task-list] li')
+        expect(rows).to_have_count(3)
+        expect(rows.first).to_contain_text('1. Write the expected result')
+        expect(rows.first.locator('select')).to_have_value('done')
+        expect(rows.last.locator('select')).to_have_value('todo')
+        draft = view.locator('[data-goal-title]')
+        draft.fill('Another project')
+        view.locator('[data-task-show]').select_option('open')
+        expect(rows).to_have_count(2)
+        view.locator('[data-goal-task-search]').fill('something unrelated')
+        expect(rows.locator('select')).to_have_count(0)
+        work = page.locator('[data-tab-id="tool-work"]')
+        work.click()
+        go.click()
+        expect(view.locator('[data-goal-task-search]')).to_have_value('')
+        expect(draft).to_have_value('Another project')
+        expect(rows).to_have_count(3)
+        expect(view.locator('[data-goal-filter]')).to_be_focused()
+        status = rows.locator('select')
+        assert len({round(control.bounding_box()['x']) for control in status.all()}) == 1
+        rows.first.get_by_role('button', name='Open Spec wizard', exact=False).click()
+        expect(page.locator('[data-tab-id="feat-work.spec"]')).to_be_visible()
+        page.locator('[data-tab-id="feat-work.tasks"]').click()
+        expect(draft).to_have_value('Another project')
+        expect(view.locator('[data-task-project]')).to_be_hidden()
+        view.locator('[data-task-title]').fill('Ask for a review')
+        view.get_by_role('button', name='Add to goal').click()
+        expect(rows).to_have_count(4)
+        expect(rows.first).to_contain_text('Ask for a review')
+        expect(view.locator('[data-goal-list]')).to_contain_text('3 open of 4 tasks')
+        view.locator('[data-task-show]').select_option('open')
+        expect(rows).to_have_count(3)
+        rows.first.locator('select').select_option('done')
+        expect(rows).to_have_count(2)
+        expect(view.locator('[data-goal-list]')).to_contain_text('2 open of 4 tasks')
+        work.click()
+        guide.get_by_role('button', name='Start over').click()
+        expect(guide.get_by_role('checkbox').first).to_be_focused()
+        expect(guide.get_by_role('status')).to_have_text('0 of 3 complete')
+        assert len(attempts) == 2
+
+
+def test_guide_save_is_scoped_to_the_original_selection():
+    with shell(1280, 800) as page:
+        host = _open(page, 'create')
+        host.locator('[data-guides]').click()
+        guide = host.locator('.directory-guides')
+        selector = guide.locator('select')
+        selector.select_option(label='Design a landing page')
+        page.evaluate("""() => {
+            const fallback = window.fetch;
+            window.fetch = (url, opts) => {
+                if (url !== '/api/goals') return fallback(url, opts);
+                writes.push(JSON.parse(opts.body));
+                return new Promise(resolve => window.finishSave = () => resolve(Response.json({id:'new-goal'})));
+            };
+        }""")
+        save = guide.get_by_role('button', name='Save to Tasks')
+        save.evaluate('el => { el.click(); el.click(); }')
+        expect(guide.get_by_role('checkbox').first).to_be_disabled()
+        selector.select_option(label='Create a poster')
+        page.evaluate('finishSave()')
+        expect(save).to_be_enabled()
+        expect(guide.get_by_role('checkbox').first).to_be_enabled()
+        selector.select_option(label='Design a landing page')
+        expect(guide.get_by_role('button', name='Open in Tasks')).to_be_visible()
+        assert guide.evaluate('el => el.scrollWidth <= el.clientWidth')
+        assert [payload['title'] for payload in page.evaluate('writes')] == ['Design a landing page']

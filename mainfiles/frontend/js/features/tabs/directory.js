@@ -1,8 +1,9 @@
 /** Lightweight launchers. Only a tool's own tab loads its renderer. */
 import { catalogSearch } from '../../shared/catalog_search.js';
+import { apiFetch } from '../../shared/http.js';
 import { escapeHtml } from '../../shared/utils.js';
 import { FEATURES, GROUP_LABELS, loadFeatureDescriptions, resolveFeature } from './features.js';
-import { getOpenWorkspaceTabs, showTool } from './tabs.js';
+import { getOpenWorkspaceTabs, showTool, whenSectionReady } from './tabs.js';
 
 const groups = {
   create: [
@@ -17,6 +18,26 @@ const groups = {
     ['Agents & models', 'agents', 'teams', 'compare', 'prompts', 'approvals'],
     ['Automate', 'workflows', 'automations', 'night', 'activity', 'history'],
   ],
+};
+
+const guideActions = {
+  async save(payload) {
+    const response = await apiFetch('/goals', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const { id } = await response.json();
+    if (typeof id !== 'string' || !id) throw new Error('Missing goal ID');
+    return id;
+  },
+  open(id, title) {
+    whenSectionReady(showTool('work.tasks'), mount => {
+      const view = mount.querySelector('.hub-tasks');
+      if (!view) return false;
+      view.dispatchEvent(new CustomEvent('sangam:open-goal', { detail: { id, title } }));
+      return true;
+    });
+  },
 };
 
 async function renderDirectory(host, dest) {
@@ -89,7 +110,7 @@ async function renderDirectory(host, dest) {
       ]);
       if (!panel.isConnected) return;
       panel.replaceChildren();
-      mountTaskGuides(panel, guides[dest], id => resolveFeature(id).title, showTool);
+      mountTaskGuides(panel, guides[dest], id => resolveFeature(id).title, showTool, guideActions);
       guidesLoaded = true;
       focusGuide(event);
     } catch {

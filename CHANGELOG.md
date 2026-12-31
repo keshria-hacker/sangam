@@ -1,5 +1,9 @@
 # Sangam changelog
 
+- Save a Work or Create guide as a goal, including completed steps.
+  Open tools from the saved tasks and add follow-ups without a project.
+  Status changes refresh goal counts and respect your current filter.
+
 - Work and Create now offer 23 step-by-step guides. Open the tools you
   need and check off each step as you finish it.
 - Find tools by task and move between results with the arrow keys.

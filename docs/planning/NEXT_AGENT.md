@@ -1,9 +1,9 @@
 # Sangam — next agent handover
 
 Follow scripts/frontend/README.md to build the typed search and guide
-modules. Test new guides against the feature registry, mobile layout,
-keyboard focus, per-guide checklists and existing draft tabs. Keep guide
-steps local to the mounted directory and free of automatic actions.
+modules. Prioritize the desktop web workflow. Test guide saves with a lost
+response, a change of guide and an existing Tasks tab. Keep unsaved checks
+local. Test goal follow-ups with no project, and tool links with an open draft.
 
 Check Models with verify_model_catalog_fit, verify_model_fit_recovery and
 verify_model_picker_recovery. Test a delayed estimate, a failed refresh and

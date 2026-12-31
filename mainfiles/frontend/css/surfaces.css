@@ -3043,6 +3043,44 @@ body[data-reduce-motion] .icon-btn.recording{animation:none;}
 .agents-subbody, .create-subbody, .code-subbody{margin-top:var(--space-8);}
 /* REF-12 (D-REF-11): Goals list inside Agents > Tasks. Goal titles and
    per-task goal links are text buttons, not new controls. */
+.hub-tasks{max-width:1040px;margin-inline:auto;padding-block:var(--space-8) var(--space-12)}
+.hub-tasks header,.hub-task-toolbar,.hub-tasks [data-goal-filter]:not([hidden]){
+  display:flex;align-items:center;gap:var(--space-6);flex-wrap:wrap
+}
+.hub-tasks header{justify-content:space-between;margin-bottom:var(--space-12)}
+.hub-tasks h2{margin:0;font-size:var(--text-title);letter-spacing:-.025em}
+.hub-tasks h3{margin:0;font-size:var(--text-heading)}
+.hub-tasks .lib-prompt-controls{margin:0;gap:var(--space-6)}
+.hub-tasks :is([data-goal-create],[data-task-create]):not([hidden]){
+  align-items:end;margin-block:var(--space-6)
+}
+.hub-tasks .lib-prompt-controls label{
+  flex:1 1 14rem;min-width:0;
+  font-size:var(--text-sm);color:var(--text-secondary)
+}
+.hub-tasks :is([data-goal-create],[data-task-create]) .provider-key-input{
+  display:block;margin-top:var(--space-3);width:100%;min-width:0
+}
+.hub-tasks [data-task-filter]{margin-inline-start:auto}
+.hub-tasks [data-task-filter] label{display:flex;align-items:center;flex:auto;gap:var(--space-5)}
+.hub-tasks [data-goal-filter]{font-size:var(--text-sm);overflow-wrap:anywhere}
+.hub-tasks [data-goal-filter]:focus-visible{outline:2px solid var(--focus-ring);outline-offset:var(--space-2)}
+.hub-goal-item{border-top:1px solid var(--border);padding-block:var(--space-5)}
+.hub-goal-item .hub-goal-edit{margin-inline-start:auto}
+.hub-goal-item .hub-goal-title{max-width:100%;overflow-wrap:anywhere}
+.hub-goal-item .hub-goal-description{flex-basis:100%;order:1;overflow-wrap:anywhere}
+.hub-goal-item [data-goal-edit-form]{flex-basis:100%;order:2}
+.hub-tasks [data-task-list]{list-style:none;margin:0;padding:0}
+.hub-tasks [data-task-list] li{
+  display:flex;align-items:center;gap:var(--space-6);flex-wrap:wrap;
+  padding-block:var(--space-6);border-top:1px solid var(--border)
+}
+.hub-tasks [data-task-list] li>div{flex:1 1 18rem;min-width:0;display:grid;justify-items:start;gap:var(--space-3)}
+.hub-tasks [data-task-list] strong{font-size:var(--text-md);font-weight:500;line-height:1.5;overflow-wrap:anywhere}
+.hub-tasks [data-task-list] .is-done strong{color:var(--text-secondary);text-decoration:line-through}
+.hub-tasks [data-task-list] .hub-goal-link{color:var(--text-secondary);overflow-wrap:anywhere}
+.hub-tasks [data-task-list] select{flex:0 0 10rem;min-width:0;max-width:100%}
+.hub-tasks [data-task-list] .btn-secondary{min-width:8rem}
 .hub-goals{margin-bottom:var(--space-10);}
 .hub-goals [data-goal-list]{display:flex; flex-direction:column; gap:var(--space-4); list-style:none; margin:var(--space-2) 0 0; padding:0;}
 .hub-goal-item{display:flex; align-items:center; gap:var(--space-6); flex-wrap:wrap;}
@@ -4771,6 +4809,14 @@ label:has(>input[data-channel-event]),
 .directory-guides li label{display:flex;align-items:center;gap:var(--space-5);cursor:pointer;min-height:44px;flex:1;line-height:1.5}
 .directory-guides input{flex:none;accent-color:var(--accent)}
 .directory-guides li:has(:checked) label{color:var(--text-secondary)}
+.directory-guides footer{
+  flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-5);
+  padding-top:var(--space-6);border-top:1px solid var(--border)
+}
+.directory-guides footer span{flex:1 1 14rem;color:var(--text-secondary);font-size:var(--text-sm);line-height:1.5}
+.directory-guides footer button.btn-sm{min-height:44px}
+.directory-guides footer button[aria-busy="true"]{cursor:progress}
+.directory-guides li label:has(:disabled){cursor:default}
 .directory-guides li button.btn-secondary{min-height:44px;min-width:8rem;max-width:100%;white-space:normal}
 @container (max-width:32rem){
   .directory-title{justify-content:space-between;flex:1 1 100%}

@@ -3,8 +3,10 @@
 In Work or Create, choose **Task guides** and pick a task. Each button opens
 the named Sangam tool. A checkmark records the user's decision. Opening a
 tool does not submit a prompt, run a job, send a message or mark a step done.
-The checklist stays with the open directory tab. Closing that tab or reloading
-clears it. Steps do not transfer files or text between tools.
+Closing the tab or reloading clears unsaved progress. **Save to Tasks**
+copies only the guide title, numbered instructions, tool IDs and checkmarks.
+Continue in **Tasks** to change statuses or add follow-ups. **Start over**
+resets the local checklist. Neither action transfers drafts or starts a run.
 
 Numbers refer to [the source list](ALL_GIVEN_LINKS.md). These groupings use
 the repository's existing [project reviews](requirements/REQ-A-GIVEN-PROJECTS.md)

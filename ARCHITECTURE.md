@@ -456,7 +456,12 @@ is needed to start Sangam. Developers edit the catalogue index and task
 guide renderer in [scripts/frontend](scripts/frontend/README.md). The existing
 CI verification job builds those two modules with TypeScript 5.9.3 and checks
 the output against the committed JavaScript. Guide steps load on first use.
-The checklists live in memory and expire when their directory unmounts.
+Checks live in memory until the user saves a copy. POST /api/goals
+accepts an optional checklist with a retry key and up to three steps.
+Goal and task rows commit together. The task list resolves tool references
+against the feature registry on display. A selected goal targets new tasks
+at POST /api/goals/{id}/tasks, which also accepts a retry key. Both routes
+store only the new ID for replay. The original guide never syncs edits.
 
 The migration keeps Python and FastAPI for provider adapters, persistence
 and routes. Catalogue filtering benefits from indexing once per refresh,

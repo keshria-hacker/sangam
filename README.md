@@ -415,7 +415,10 @@ you want, and Sangam does it anywhere inside Sangam.
 
 Open **Work → Task guides → Review a code change** for a checklist.
 Choose a tool beside a step to open it. Return to Work and check off
-the step yourself. The checklist lasts until you close Work or reload.
+the step yourself. Choose **Save to Tasks** to keep a copy of the steps
+and checkmarks as a new goal. Use **Open in Tasks** to continue, open a
+step’s tool or add follow-up tasks. **Start over** clears the guide and
+leaves the saved goal alone. Unsaved checks last until you close Work or reload.
 To jump straight to a tool, search for `pull request` or `scheduled backup`.
 Use the arrow keys to move between results and Enter to open one.
 

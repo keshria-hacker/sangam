@@ -1,5 +1,9 @@
 # Sangam — agent entry point (read this first)
 
+Prioritize the PC web app. For guide saves run tests/test_guide_goals.py
+and tests/test_task_guides.py. Keep tool links restricted to registered IDs.
+Use the existing goal and task APIs and preserve retry keys on connection loss.
+
 Edit the two typed browser modules under scripts/frontend and commit the
 generated JS with them. Run tests/test_task_guides.py and the independent
 tool tab tests when editing directory navigation or model search.
